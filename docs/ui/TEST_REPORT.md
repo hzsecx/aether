@@ -4,6 +4,8 @@ Date: 2026-12-18
 Worker: QA (Option C)
 Status: **QA verified - all executed suites green; explicit gaps listed below**
 
+> **Azerbaijani localization update (2026-12-18):** The UI is now fully Azerbaijani. The local browser suites were adapted to the Azerbaijani labels and re-run isolated against the final product (optionc-ui 50/50, e2e-multiuser 23/23, multiuser-e2e 24/24, legacy-smoke-isolated 7/7, ui-smoke 19/19; non-UI: terminal-runtime 9/9, optionc-api 28/28, multiuser-api 41/41, deploy-modes 11/11). See `docs/ui/LOCALIZATION_AZ.md` for new localization suites (`tests/test-localization-az.mjs` 7/7, `data/test-az-ui.mjs` 38/38), visible-English audit, and intentionally untranslated runtime content. Historical bullets below use the pre-localization English labels.
+
 ## Test environment
 
 - Windows x86_64, Node v24.18.0, headless Chrome driven through `data/cdp-helper.mjs` (CDP) with absolute profile paths under isolated temp dirs.

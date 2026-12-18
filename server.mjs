@@ -2793,10 +2793,10 @@ async function handleGithubWebhook(req, res) {
         if (cr.userId) {
           createNotification(cr.userId, {
             type: merged ? "change.pr_merged" : "change.pr_closed",
-            title: merged ? "Pull request merged" : "Pull request closed",
+            title: merged ? "Pull request birləşdirildi" : "Pull request bağlandı",
             body: merged
-              ? `Pull request #${cr.prNumber ?? ""} for your change request was merged`
-              : `Pull request #${cr.prNumber ?? ""} for your change request was closed`,
+              ? `Dəyişiklik sorğunuz üçün #${cr.prNumber ?? ""} pull request birləşdirildi`
+              : `Dəyişiklik sorğunuz üçün #${cr.prNumber ?? ""} pull request bağlandı`,
             level: merged ? "success" : "info",
             link: `review:${cr.id}`,
             meta: { changeRequestId: cr.id, prNumber: cr.prNumber, prState: state, prMerged: merged },
@@ -3419,8 +3419,8 @@ async function handleApi(req, res, url) {
       if (task.assigneeId && task.assigneeId !== user.id) {
         createNotification(task.assigneeId, {
           type: "task.assigned",
-          title: "Task assigned",
-          body: `${user.username} assigned you: ${task.title}`,
+          title: "Tapşırıq təyin edildi",
+          body: `${user.username} sizə tapşırıq verdi: ${task.title}`,
           level: "info",
           link: "tasks",
           meta: { taskId: task.id },
@@ -3463,8 +3463,8 @@ async function handleApi(req, res, url) {
         if (fields.assigneeId !== undefined && fields.assigneeId && fields.assigneeId !== oldAssignee && fields.assigneeId !== user.id) {
           createNotification(fields.assigneeId, {
             type: "task.assigned",
-            title: "Task assigned",
-            body: `${user.username} assigned you: ${task.title}`,
+            title: "Tapşırıq təyin edildi",
+            body: `${user.username} sizə tapşırıq verdi: ${task.title}`,
             level: "info",
             link: "tasks",
             meta: { taskId: task.id },
@@ -3835,8 +3835,8 @@ async function handleApi(req, res, url) {
         if (target.id !== user.id) {
           createNotification(target.id, {
             type: "permission.updated",
-            title: "Project permissions updated",
-            body: `Your permissions for ${project.name} were updated`,
+            title: "Layihə icazələri yeniləndi",
+            body: `${project.name} üçün icazələriniz yeniləndi`,
             level: "info",
             link: "projects",
             meta: { projectId, paths: cleanPaths },
@@ -4280,8 +4280,8 @@ async function handleApi(req, res, url) {
         saveChangeRequests();
         notifyActiveAdmins({
           type: "change.submitted",
-          title: "New change request",
-          body: `${user.username} submitted a change request for ${project.name}`,
+          title: "Yeni dəyişiklik sorğusu",
+          body: `${user.username} ${project.name} üçün dəyişiklik sorğusu təqdim etdi`,
           level: "info",
           link: `review:${crId}`,
           meta: { changeRequestId: crId, projectId: project.id },
@@ -4326,8 +4326,8 @@ async function handleApi(req, res, url) {
         if (cr.userId) {
           createNotification(cr.userId, {
             type: "change.rejected",
-            title: "Change request rejected",
-            body: cr.reviewComment ? `Rejected: ${cr.reviewComment}` : "Your change request was rejected",
+            title: "Dəyişiklik sorğusu rədd edildi",
+            body: cr.reviewComment ? `Rədd edildi: ${cr.reviewComment}` : "Dəyişiklik sorğunuz rədd edildi",
             level: "warning",
             link: `review:${cr.id}`,
             meta: { changeRequestId: cr.id },
@@ -4349,8 +4349,8 @@ async function handleApi(req, res, url) {
         if (cr.userId) {
           createNotification(cr.userId, {
             type: "change.approved",
-            title: "Change request approved",
-            body: cr.reviewComment ? `Approved: ${cr.reviewComment}` : "Your change request was approved",
+            title: "Dəyişiklik sorğusu təsdiqləndi",
+            body: cr.reviewComment ? `Təsdiqləndi: ${cr.reviewComment}` : "Dəyişiklik sorğunuz təsdiqləndi",
             level: "success",
             link: `review:${cr.id}`,
             meta: { changeRequestId: cr.id },
@@ -4382,8 +4382,8 @@ async function handleApi(req, res, url) {
           if (cr.userId) {
             createNotification(cr.userId, {
               type: "change.pushed",
-              title: "Change request pushed",
-              body: pushed.prUrl ? `Pushed ${pushed.branch} and opened ${pushed.prUrl}` : `Pushed branch ${pushed.branch}`,
+              title: "Dəyişiklik sorğusu göndərildi",
+              body: pushed.prUrl ? `${pushed.branch} göndərildi və ${pushed.prUrl} açıldı` : `${pushed.branch} budağı göndərildi`,
               level: "success",
               link: `review:${cr.id}`,
               meta: { changeRequestId: cr.id, branch: pushed.branch, prUrl: pushed.prUrl, prNumber: pushed.prNumber ?? null },
@@ -4407,7 +4407,7 @@ async function handleApi(req, res, url) {
           if (cr.userId) {
             createNotification(cr.userId, {
               type: "change.push_failed",
-              title: "Change request push failed",
+              title: "Dəyişiklik sorğusunu göndərmək alınmadı",
               body: cr.pushError,
               level: "error",
               link: `review:${cr.id}`,

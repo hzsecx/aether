@@ -188,7 +188,7 @@ const sessions = new Map();
 function blankSession(id, meta = {}) {
   return {
     id,
-    title: meta.title || `Session ${id.slice(-6)}`,
+    title: meta.title || `Sessiya ${id.slice(-6)}`,
     cwd: meta.cwd || "",
     configOptions: [],
     models: null,
@@ -335,7 +335,7 @@ function renderMarkdown(src) {
     const f = fences[Number(index)];
     const lang = (f.lang || "text").trim() || "text";
     out.push(
-      `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang)}</span><button class="copy-code" type="button">Copy</button></div><pre><code>${escapeHtml(f.code)}</code></pre></div>`
+      `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang)}</span><button class="copy-code" type="button">Kopyala</button></div><pre><code>${escapeHtml(f.code)}</code></pre></div>`
     );
   };
 
@@ -418,7 +418,7 @@ function contentText(content) {
   if (!content) return "";
   if (typeof content === "string") return content;
   if (content.type === "text") return content.text || "";
-  if (content.type === "image") return "[image]";
+  if (content.type === "image") return "[şəkil]";
   return "";
 }
 
@@ -428,7 +428,7 @@ function toolContentText(content) {
   for (const block of content) {
     if (block?.type === "content") parts.push(toolContentText(block.content));
     else if (block?.type === "text") parts.push(block.text || "");
-    else if (block?.type === "image") parts.push("[image]");
+    else if (block?.type === "image") parts.push("[şəkil]");
   }
   return parts.filter(Boolean).join("\n");
 }
@@ -484,7 +484,7 @@ function applyUpdate(s, u, opts = {}) {
           type: "image",
           mediaType,
           src: `data:${mediaType};base64,${content.data}`,
-          alt: "Image",
+          alt: "Şəkil",
           live: false,
           _dirty: true,
         });
@@ -517,7 +517,7 @@ function applyUpdate(s, u, opts = {}) {
           id: nextItemId++,
           type: "tool",
           toolId: u.toolCallId,
-          title: u.title || "Tool",
+          title: u.title || "Alət",
           kind: u.kind || "other",
           status: u.status || "pending",
           rawInput: u.rawInput,
@@ -573,7 +573,7 @@ function applyUpdate(s, u, opts = {}) {
       s.items.push({
         id: nextItemId++,
         type: "notice",
-        title: u.title || "Notice",
+        title: u.title || "Qeyd",
         text: u.description || "",
         severity: u.severity || "info",
         live: false,
@@ -672,8 +672,8 @@ function applyServerEvent(s, ev) {
       s.items.push({
         id: nextItemId++,
         type: "notice",
-        title: "Retry",
-        text: `Provider retry ${ev.attempt || 1}/${ev.max || "?"} — partial output rolled back.`,
+        title: "Yenidən cəhd",
+        text: `Provayder yenidən cəhdi ${ev.attempt || 1}/${ev.max || "?"}, qismən çıxış geri qaytarıldı.`,
         live: false,
         _dirty: true,
       });
@@ -700,14 +700,14 @@ function applyServerEvent(s, ev) {
       s._compactionEcho = true;
       const bits = [];
       if (ev.trigger) bits.push(String(ev.trigger).replace(/_/g, " "));
-      if (ev.tokens_saved != null) bits.push(`${formatNumber(ev.tokens_saved)} tokens saved`);
-      if (ev.messages_dropped != null) bits.push(`${ev.messages_dropped} messages dropped`);
-      if (ev.summary_chars != null) bits.push(`${formatNumber(ev.summary_chars)} char summary`);
+      if (ev.tokens_saved != null) bits.push(`${formatNumber(ev.tokens_saved)} token qənaət edildi`);
+      if (ev.messages_dropped != null) bits.push(`${ev.messages_dropped} mesaj atıldı`);
+      if (ev.summary_chars != null) bits.push(`${formatNumber(ev.summary_chars)} simvol xülasə`);
       s.items.push({
         id: nextItemId++,
         type: "notice",
-        title: "Context compacted",
-        text: bits.join(" · ") || "Context was compacted.",
+        title: "Kontekst sıxıldı",
+        text: bits.join(" · ") || "Kontekst sıxıldı.",
         live: false,
         _dirty: true,
       });
@@ -718,8 +718,8 @@ function applyServerEvent(s, ev) {
       s.items.push({
         id: nextItemId++,
         type: "notice",
-        title: "Turn stopped",
-        text: ev.message || String(ev.reason || "Stopped"),
+        title: "Növbə dayandırıldı",
+        text: ev.message || String(ev.reason || "Dayandırıldı"),
         live: false,
         _dirty: true,
       });
@@ -730,8 +730,8 @@ function applyServerEvent(s, ev) {
       s.items.push({
         id: nextItemId++,
         type: "notice",
-        title: "Provider guardrail",
-        text: ev.message || "The provider ended the turn without visible output.",
+        title: "Provayder məhdudiyyəti",
+        text: ev.message || "Provayder görünən çıxış olmadan növbəni bitirdi.",
         live: false,
         _dirty: true,
       });
@@ -833,7 +833,7 @@ function createAssistantEl(item) {
   if (!item.ts) item.ts = Date.now();
   const s = activeSession();
   const modelName = s ? getOption(s, "model")?.currentValue || "" : "";
-  meta.innerHTML = `<span class="msg-role">Aether</span>${modelName ? `<span class="msg-model">${escapeHtml(modelName)}</span>` : ""}<span>${escapeHtml(formatClock(item.ts))}</span><button class="msg-action" type="button" data-copy-msg="1" title="Copy message">Copy</button>`;
+  meta.innerHTML = `<span class="msg-role">Aether</span>${modelName ? `<span class="msg-model">${escapeHtml(modelName)}</span>` : ""}<span>${escapeHtml(formatClock(item.ts))}</span><button class="msg-action" type="button" data-copy-msg="1" title="Mesajı kopyala">Kopyala</button>`;
   bodyWrap.appendChild(meta);
   const body = document.createElement("div");
   body.className = "assistant-content";
@@ -852,10 +852,10 @@ function updateThoughtEl(item, root = item._el, s = null) {
   details.classList.toggle("live", Boolean(item.live));
   const summary = details.querySelector("summary");
   const label = item.live
-    ? "Thinking…"
+    ? "Düşünür…"
     : item.durationSecs != null
-      ? `Reasoning · ${formatDuration(item.durationSecs)}`
-      : "Reasoning";
+      ? `Düşünmə · ${formatDuration(item.durationSecs)}`
+      : "Düşünmə";
   if (summary.textContent !== label) summary.textContent = label;
   const body = details.querySelector(".thought-body");
   // Collapsed reasoning bodies stay empty until opened: large transcripts
@@ -882,7 +882,7 @@ function createThoughtEl(item, s) {
   details.className = "thought";
   details.dataset.thoughtId = String(item.id);
   const summary = document.createElement("summary");
-  summary.textContent = item.live ? "Thinking…" : "Reasoning";
+  summary.textContent = item.live ? "Düşünür…" : "Düşünmə";
   const content = document.createElement("div");
   content.className = "thought-body";
   details.append(summary, content);
@@ -920,16 +920,16 @@ function createToolEl(s, item) {
   head.type = "button";
   head.setAttribute("aria-expanded", open ? "true" : "false");
   const dur = item.durationMs != null ? formatDuration(item.durationMs / 1000) : "";
-  head.innerHTML = `<span class="tool-icon">${toolIconSvg(effectiveKind)}</span><span class="tool-name">${escapeHtml(item.title)}</span>${dur ? `<span class="tool-duration">${escapeHtml(dur)}</span>` : ""}<span class="tool-kind">${escapeHtml(item.kind || "")}</span><span class="tool-status">${escapeHtml(status.replace("_", " "))}</span><span class="tool-chevron">▸</span>`;
+  head.innerHTML = `<span class="tool-icon">${toolIconSvg(effectiveKind)}</span><span class="tool-name">${escapeHtml(item.title)}</span>${dur ? `<span class="tool-duration">${escapeHtml(dur)}</span>` : ""}<span class="tool-kind">${escapeHtml(item.kind || "")}</span><span class="tool-status">${escapeHtml(statusLabel(status))}</span><span class="tool-chevron">▸</span>`;
   card.appendChild(head);
   if (open) {
     const body = document.createElement("div");
     body.className = "tool-body";
     const sections = [];
-    if (inputText) sections.push(`<div><div class="tool-section-label">Input<button class="tool-copy" type="button" data-copy-tool="1">Copy</button></div><pre class="tool-pre">${escapeHtml(inputText)}</pre></div>`);
-    if (output) sections.push(`<div><div class="tool-section-label">Output<button class="tool-copy" type="button" data-copy-tool="1">Copy</button></div><pre class="tool-pre">${escapeHtml(output)}</pre></div>`);
-    if (error) sections.push(`<div><div class="tool-section-label">Error</div><pre class="tool-pre error">${escapeHtml(error)}</pre></div>`);
-    if (!sections.length) sections.push(`<div class="muted small">No details reported.</div>`);
+    if (inputText) sections.push(`<div><div class="tool-section-label">Giriş<button class="tool-copy" type="button" data-copy-tool="1">Kopyala</button></div><pre class="tool-pre">${escapeHtml(inputText)}</pre></div>`);
+    if (output) sections.push(`<div><div class="tool-section-label">Çıxış<button class="tool-copy" type="button" data-copy-tool="1">Kopyala</button></div><pre class="tool-pre">${escapeHtml(output)}</pre></div>`);
+    if (error) sections.push(`<div><div class="tool-section-label">Xəta</div><pre class="tool-pre error">${escapeHtml(error)}</pre></div>`);
+    if (!sections.length) sections.push(`<div class="muted small">Detal bildirilməyib.</div>`);
     body.innerHTML = sections.join("");
     card.appendChild(body);
   }
@@ -983,8 +983,8 @@ function createItemEl(s, item) {
       img.className = "chat-image";
       img.loading = "lazy";
       img.src = item.src;
-      img.alt = item.alt || "Image";
-      img.title = item.alt ? `${item.alt} (click to open)` : "Open image";
+      img.alt = item.alt || "Şəkil";
+      img.title = item.alt ? `${item.alt} (açmaq üçün klikləyin)` : "Şəkli aç";
       img.addEventListener("click", () => window.open(item.src, "_blank"));
       body.appendChild(img);
       wrap.append(makeAvatar(), body);
@@ -994,7 +994,7 @@ function createItemEl(s, item) {
       const d = document.createElement("div");
       d.className = "error-card";
       const strong = document.createElement("strong");
-      strong.textContent = item.title || "Error";
+      strong.textContent = item.title || "Xəta";
       const span = document.createElement("span");
       span.textContent = item.text;
       d.append(strong, span);
@@ -1097,22 +1097,22 @@ function formatNumber(n) {
 function formatDuration(secs) {
   const value = Number(secs);
   if (!Number.isFinite(value) || value <= 0) return "";
-  if (value >= 60) return `${Math.floor(value / 60)}m ${Math.round(value % 60)}s`;
-  return `${value.toFixed(1)}s`;
+  if (value >= 60) return `${Math.floor(value / 60)}dəq ${Math.round(value % 60)}san`;
+  return `${value.toFixed(1)}san`;
 }
 
 function formatTime(ms) {
   if (!ms) return "";
   const d = new Date(ms);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("az-AZ", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString("az-AZ", { month: "short", day: "numeric" });
 }
 
 function formatClock(ms) {
   if (!ms) return "";
   try {
-    return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return new Date(ms).toLocaleTimeString("az-AZ", { hour: "2-digit", minute: "2-digit" });
   } catch {
     return "";
   }
@@ -1128,23 +1128,23 @@ function renderSessionList() {
     return String(m.title || "").toLowerCase().includes(query) || String(m.id).toLowerCase().includes(query);
   });
   if (!sorted.length) {
-    el.sessionList.innerHTML = `<div class="muted small" style="padding:8px 9px">${query ? "No sessions match your search." : "No sessions yet."}</div>`;
+    el.sessionList.innerHTML = `<div class="muted small" style="padding:8px 9px">${query ? "Axtarışınıza uyğun sessiya yoxdur." : "Hələ sessiya yoxdur."}</div>`;
     return;
   }
   const pinned = sorted.filter((m) => pins.has(m.id));
   const rest = sorted.filter((m) => !pins.has(m.id));
   const groups = [];
-  if (pinned.length) groups.push({ label: "Pinned", items: pinned });
+  if (pinned.length) groups.push({ label: "Sabitlənmiş", items: pinned });
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const day = 86400000;
-  const buckets = { Today: [], Yesterday: [], "Last 7 days": [], Older: [] };
+  const buckets = { "Bu gün": [], "Dünən": [], "Son 7 gün": [], "Köhnə": [] };
   for (const m of rest) {
     const t = m.updatedAt || m.createdAt || 0;
-    if (t >= startOfToday) buckets.Today.push(m);
-    else if (t >= startOfToday - day) buckets.Yesterday.push(m);
-    else if (t >= startOfToday - 7 * day) buckets["Last 7 days"].push(m);
-    else buckets.Older.push(m);
+    if (t >= startOfToday) buckets["Bu gün"].push(m);
+    else if (t >= startOfToday - day) buckets["Dünən"].push(m);
+    else if (t >= startOfToday - 7 * day) buckets["Son 7 gün"].push(m);
+    else buckets["Köhnə"].push(m);
   }
   for (const [label, items] of Object.entries(buckets)) {
     if (items.length) groups.push({ label, items });
@@ -1159,13 +1159,13 @@ function renderSessionList() {
       } catch {
         localTitle = "";
       }
-      const shownTitle = localTitle || m.title || "Session";
+      const shownTitle = localTitle || m.title || "Sessiya";
       return `<div class="session-item ${active ? "active" : ""}" data-session-id="${escapeHtml(m.id)}" role="button" tabindex="0">
-        <div class="s-title">${s?.busy ? `<span class="live-dot" title="Agent running"></span>` : ""}${pinnedFlag ? `<span class="pin-mark" title="Pinned">★</span>` : ""}<span>${escapeHtml(shownTitle)}</span>
-          <button class="s-act" data-pin-id="${escapeHtml(m.id)}" title="${pinnedFlag ? "Unpin session" : "Pin session"}" type="button" aria-label="${pinnedFlag ? "Unpin session" : "Pin session"}">${pinnedFlag ? "★" : "☆"}</button>
-          <button class="s-act" data-rename-id="${escapeHtml(m.id)}" title="Rename session" type="button" aria-label="Rename session">✎</button>
-          <button class="s-act" data-fork-id="${escapeHtml(m.id)}" title="Fork session" type="button" aria-label="Fork session">⑂</button>
-          <button class="s-delete" data-delete-id="${escapeHtml(m.id)}" title="Forget session (removes it from this server)" type="button" aria-label="Forget session">✕</button>
+        <div class="s-title">${s?.busy ? `<span class="live-dot" title="Agent işləyir"></span>` : ""}${pinnedFlag ? `<span class="pin-mark" title="Sabitlənmiş">★</span>` : ""}<span>${escapeHtml(shownTitle)}</span>
+          <button class="s-act" data-pin-id="${escapeHtml(m.id)}" title="${pinnedFlag ? "Sessiyanın sabitlənməsini ləğv et" : "Sessiyanı sabitlə"}" type="button" aria-label="${pinnedFlag ? "Sessiyanın sabitlənməsini ləğv et" : "Sessiyanı sabitlə"}">${pinnedFlag ? "★" : "☆"}</button>
+          <button class="s-act" data-rename-id="${escapeHtml(m.id)}" title="Sessiyanı adlandır" type="button" aria-label="Sessiyanı adlandır">✎</button>
+          <button class="s-act" data-fork-id="${escapeHtml(m.id)}" title="Sessiyanı budaqla" type="button" aria-label="Sessiyanı budaqla">⑂</button>
+          <button class="s-delete" data-delete-id="${escapeHtml(m.id)}" title="Sessiyanı unut (bu serverdən silir)" type="button" aria-label="Sessiyanı unut">✕</button>
         </div>
         <div class="s-sub"><span>${escapeHtml(m.id.slice(-10))}</span>${m.projectId ? `<span>${escapeHtml(projectLabelSafe(m.projectId))}</span>` : ""}<span>${formatTime(m.updatedAt)}</span></div>
       </div>`;
@@ -1226,7 +1226,7 @@ function renderModelControls(s) {
     const options = [...(modelOpt.options || [])];
     const preferred = el.presetRow?.querySelector("[data-model]")?.dataset.model;
     if (preferred && !options.some((o) => o.value === preferred)) {
-      options.unshift({ value: preferred, name: `${preferred} (preferred)` });
+      options.unshift({ value: preferred, name: `${preferred} (üstün tutulan)` });
     }
     const sig = JSON.stringify([modelOpt.currentValue, options.map((o) => o.value)]);
     if (el.modelSelect.dataset.signature !== sig) {
@@ -1241,7 +1241,7 @@ function renderModelControls(s) {
       btn.classList.toggle("active", btn.dataset.model === modelOpt.currentValue);
     }
   } else {
-    el.modelSelect.innerHTML = `<option value="">No model</option>`;
+    el.modelSelect.innerHTML = `<option value="">Model yoxdur</option>`;
     el.modelSelect.disabled = true;
   }
 
@@ -1252,13 +1252,13 @@ function renderModelControls(s) {
     if (el.effortSelect.dataset.signature !== sig) {
       el.effortSelect.dataset.signature = sig;
       el.effortSelect.innerHTML = options
-        .map((o) => `<option value="${escapeHtml(o.value)}" ${o.value === effortOpt.currentValue ? "selected" : ""}>${escapeHtml(o.name || o.value)}</option>`)
+        .map((o) => `<option value="${escapeHtml(o.value)}" ${o.value === effortOpt.currentValue ? "selected" : ""}>${escapeHtml(effortOptionLabel(o.name || o.value))}</option>`)
         .join("");
     }
     el.effortSelect.disabled = s.busy;
-    el.effortSelect.title = `Reasoning effort: ${effortOpt.currentValue || ""}`;
+    el.effortSelect.title = `Düşünmə səyi: ${effortOptionLabel(effortOpt.currentValue || "")}`;
   } else {
-    el.effortSelect.innerHTML = `<option value="">No effort control</option>`;
+    el.effortSelect.innerHTML = `<option value="">Səy tənzimləyicisi yoxdur</option>`;
     el.effortSelect.disabled = true;
   }
 }
@@ -1275,19 +1275,19 @@ function renderContextPanel(s) {
     size > 0
       ? `${formatNumber(used)} / ${formatNumber(size)}`
       : s.lastUsage?.inputTokens != null
-        ? `${formatNumber(s.lastUsage.inputTokens)} in`
-        : "no usage yet";
-  el.ctxState.textContent = size > 0 ? `${formatNumber(Math.max(0, size - used))} free` : "";
+        ? `${formatNumber(s.lastUsage.inputTokens)} giriş`
+        : "hələ istifadə yoxdur";
+  el.ctxState.textContent = size > 0 ? `${formatNumber(Math.max(0, size - used))} qalan` : "";
 
   if (usage && typeof usage === "object") {
     const rows = [];
-    if (usage.inputTokens != null) rows.push(`<div class="usage-chip"><span>in</span><b>${formatNumber(usage.inputTokens)}</b></div>`);
-    if (usage.outputTokens != null) rows.push(`<div class="usage-chip"><span>out</span><b>${formatNumber(usage.outputTokens)}</b></div>`);
-    if (usage.cachedReadTokens != null) rows.push(`<div class="usage-chip"><span>cache</span><b>${formatNumber(usage.cachedReadTokens)}</b></div>`);
-    if (usage.cachedWriteTokens != null) rows.push(`<div class="usage-chip"><span>write</span><b>${formatNumber(usage.cachedWriteTokens)}</b></div>`);
-    el.turnUsage.innerHTML = rows.length ? rows.join("") : `<div class="muted small">No usage reported.</div>`;
+    if (usage.inputTokens != null) rows.push(`<div class="usage-chip"><span>giriş</span><b>${formatNumber(usage.inputTokens)}</b></div>`);
+    if (usage.outputTokens != null) rows.push(`<div class="usage-chip"><span>çıxış</span><b>${formatNumber(usage.outputTokens)}</b></div>`);
+    if (usage.cachedReadTokens != null) rows.push(`<div class="usage-chip"><span>keş</span><b>${formatNumber(usage.cachedReadTokens)}</b></div>`);
+    if (usage.cachedWriteTokens != null) rows.push(`<div class="usage-chip"><span>yazma</span><b>${formatNumber(usage.cachedWriteTokens)}</b></div>`);
+    el.turnUsage.innerHTML = rows.length ? rows.join("") : `<div class="muted small">İstifadə bildirilməyib.</div>`;
   } else {
-    el.turnUsage.innerHTML = `<div class="muted small">Usage appears after a reply.</div>`;
+    el.turnUsage.innerHTML = `<div class="muted small">İstifadə cavabdan sonra görünür.</div>`;
   }
 }
 
@@ -1295,13 +1295,13 @@ function renderPlanPanel(s) {
   const plan = s.plan || [];
   el.planCount.textContent = plan.length ? `${plan.filter((p) => p.status === "completed").length}/${plan.length}` : "";
   if (!plan.length) {
-    el.planList.innerHTML = `<div class="muted small">No plan yet.</div>`;
+    el.planList.innerHTML = `<div class="muted small">Hələ plan yoxdur.</div>`;
     return;
   }
   el.planList.innerHTML = plan
     .map((p) => {
       const status = p.status || "pending";
-      return `<div class="plan-item ${escapeHtml(status)}"><span class="plan-dot"></span><span class="plan-text">${escapeHtml(p.content || "")}${p.priority ? `<span class="plan-prio">${escapeHtml(p.priority)}</span>` : ""}</span></div>`;
+      return `<div class="plan-item ${escapeHtml(status)}"><span class="plan-dot"></span><span class="plan-text">${escapeHtml(p.content || "")}${p.priority ? `<span class="plan-prio">${escapeHtml(priorityLabel(p.priority))}</span>` : ""}</span></div>`;
     })
     .join("");
 }
@@ -1309,9 +1309,9 @@ function renderPlanPanel(s) {
 function renderSubagentsPanel(s) {
   const list = [...(s.subagents?.values() || [])];
   const running = list.filter((a) => (a.state?.state || "") === "running").length;
-  el.subagentCount.textContent = list.length ? `${running}/${list.length} running` : "";
+  el.subagentCount.textContent = list.length ? `${running}/${list.length} işləyir` : "";
   if (!list.length) {
-    el.subagentList.innerHTML = `<div class="muted small">No subagents.</div>`;
+    el.subagentList.innerHTML = `<div class="muted small">Subagent yoxdur.</div>`;
     return;
   }
   el.subagentList.innerHTML = list
@@ -1319,7 +1319,7 @@ function renderSubagentsPanel(s) {
       const state = a.state?.state || "unknown";
       const stop = a.state?.stopReason ? ` · ${a.state.stopReason}` : "";
       const name = a.title || (a.sessionId || "").slice(0, 8);
-      return `<div class="subagent-row state-${escapeHtml(state)}"><span class="subagent-dot"></span><span class="subagent-info"><span class="subagent-name">${escapeHtml(name)}</span>${a.description ? `<span class="subagent-desc">${escapeHtml(a.description)}</span>` : ""}</span><span class="subagent-state">${escapeHtml(state.replace("_", " ") + stop)}</span></div>`;
+      return `<div class="subagent-row state-${escapeHtml(state)}"><span class="subagent-dot"></span><span class="subagent-info"><span class="subagent-name">${escapeHtml(name)}</span>${a.description ? `<span class="subagent-desc">${escapeHtml(a.description)}</span>` : ""}</span><span class="subagent-state">${escapeHtml(statusLabel(state) + stop)}</span></div>`;
     })
     .join("");
 }
@@ -1328,7 +1328,7 @@ function renderCommandsPanel(s) {
   const cmds = s.commands || [];
   el.commandCount.textContent = cmds.length ? String(cmds.length) : "";
   if (!cmds.length) {
-    el.commandList.innerHTML = `<div class="muted small">Commands appear once the session attaches.</div>`;
+    el.commandList.innerHTML = `<div class="muted small">Əmrlər sessiya qoşulandan sonra görünür.</div>`;
     return;
   }
   el.commandList.innerHTML = cmds
@@ -1351,6 +1351,252 @@ function renderAllForActive(s, { rebuildMessages = false } = {}) {
   syncMessages(rebuildMessages);
 }
 
+
+// ---------------------------------------------------------------------------
+// Azerbaijani localization helpers (presentation only; stored/API values stay unchanged)
+// ---------------------------------------------------------------------------
+const SERVER_ERROR_AZ = {
+  "Invalid username or password": "Yanlış istifadəçi adı və ya şifrə",
+  "Invalid username": "Yanlış istifadəçi adı",
+  "Invalid password": "Yanlış şifrə",
+  "Invalid password or code": "Yanlış şifrə və ya kod",
+  "Invalid code": "Yanlış kod",
+  "Invalid secret": "Yanlış sirr",
+  "Invalid state": "Yanlış vəziyyət",
+  "Invalid role": "Yanlış rol",
+  "Invalid status": "Yanlış status",
+  "Invalid defaultTheme": "Yanlış defaultTheme",
+  "Invalid GitHub repository URL": "Yanlış GitHub repozitoriya URL-i",
+  "Invalid GitHub repository (expected owner/repo or https://github.com/owner/repo)": "Yanlış GitHub repozitoriyası (owner/repo və ya https://github.com/owner/repo gözlənilir)",
+  "Invalid or expired challenge": "Doğrulama sorğusu yanlışdır və ya vaxtı bitib",
+  "Invalid JSON body": "Yanlış JSON məzmunu",
+  "invalid JSON body": "Yanlış JSON məzmunu",
+  "invalid origin": "Yanlış mənbə",
+  "invalid payload": "Yanlış məzmun",
+  "Challenge expired": "Doğrulama vaxtı bitib",
+  "challengeToken is required": "Doğrulama tokeni tələb olunur",
+  "AI usage budget exceeded": "AI istifadə büdcəsi aşıldı",
+  "Account is disabled": "Hesab deaktivdir",
+  "Setup already completed": "Qurulma artıq tamamlanıb",
+  "MFA is not available in legacy mode": "MFA köhnə rejimdə əlçatan deyil",
+  "MFA is not enabled": "MFA aktiv deyil",
+  "file too large": "Fayl çox böyükdür",
+  "File is too large": "Fayl çox böyükdür",
+  "Path not allowed": "Yol icazəli deyil",
+  "path not allowed": "Yol icazəli deyil",
+  "paths must be an array": "Yollar massiv olmalıdır",
+  "path is required": "Yol tələb olunur",
+  "path not found": "Yol tapılmadı",
+  "path is a directory": "Yol qovluqdur",
+  "cwd is not allowed": "cwd icazəli deyil",
+  "symlinks are not allowed": "Simvolik keçidlərə icazə verilmir",
+  "empty prompt": "Boş sorğu",
+  "content must be a string": "Məzmun sətir olmalıdır",
+  "content contains invalid bytes": "Məzmun yanlış baytlar ehtiva edir",
+  "month must be YYYY-MM": "Ay YYYY-MM formatında olmalıdır",
+  "Username already exists": "İstifadəçi adı artıq mövcuddur",
+  "Password must be at least 10 characters": "Şifrə ən azı 10 simvol olmalıdır",
+  "Project for this repository already exists": "Bu repozitoriya üçün layihə artıq mövcuddur",
+  "Setup already completed": "Qurulma artıq tamamlanıb",
+  "No changes to submit": "Təqdim ediləcək dəyişiklik yoxdur",
+  "Changes outside allowed paths": "Dəyişikliklər icazəli yollardan kənardır",
+  "Cannot delete the last active admin": "Son aktiv admin silinə bilməz",
+  "Cannot delete your own account": "Öz hesabınızı silə bilməzsiniz",
+  "Cannot demote or deactivate the last active admin": "Son aktiv adminin rolunu dəyişmək və ya deaktiv etmək olmaz",
+  "Cannot approve a change request": "Dəyişiklik sorğusunu təsdiqləmək olmaz",
+  "only status can be changed": "Yalnız status dəyişdirilə bilər",
+  "only the assignee can change status": "Statusu yalnız təyin olunmuş şəxs dəyişə bilər",
+  "Valid userId is required": "Etibarlı userId tələb olunur",
+  "announcement must be a string <=280 characters": "Elandırma 280 simvoldan çox olmayan mətn olmalıdır",
+  "configId and value are required": "configId və value tələb olunur",
+  "projectId is required": "projectId tələb olunur",
+  "project access denied": "Layihəyə giriş qadağandır",
+  "project not found": "Layihə tapılmadı",
+  "task not found": "Tapşırıq tapılmadı",
+  "user not found": "İstifadəçi tapılmadı",
+  "notification not found": "Bildiriş tapılmadı",
+  "session not found": "Sessiya tapılmadı",
+  "session history not found": "Sessiya tarixçəsi tapılmadı",
+  "change request not found": "Dəyişiklik sorğusu tapılmadı",
+  "change request snapshot is missing": "Dəyişiklik sorğusunun snapshot-u yoxdur",
+  "Change request snapshot integrity check failed": "Dəyişiklik sorğusu snapshot-unun bütövlük yoxlaması alınmadı",
+  "change request snapshot integrity check failed": "Dəyişiklik sorğusu snapshot-unun bütövlük yoxlaması alınmadı",
+  "file not found": "Fayl tapılmadı",
+  "image not found": "Şəkil tapılmadı",
+  "not found": "Tapılmadı",
+  "Not found": "Tapılmadı",
+  "not a directory": "Qovluq deyil",
+  "not a file": "Fayl deyil",
+  "Folder is outside allowed workspace roots": "Qovluq icazəli iş sahəsi köklərindən kənardadır",
+  "Folder already exists": "Qovluq artıq mövcuddur",
+  "Could not hash change request snapshot": "Dəyişiklik sorğusu snapshot-unun heşi hesablanmadı",
+  "Could not resolve branch head": "Budaq başlığı tapılmadı",
+  "GitHub authentication is not configured": "GitHub autentifikasiyası konfiqurasiya edilməyib",
+  "GitHub authentication is not configured (set GitHub App credentials or GITHUB_TOKEN)": "GitHub autentifikasiyası konfiqurasiya edilməyib (GitHub App kredensiallarını və ya GITHUB_TOKEN təyin edin)",
+  "webhook secret is not configured": "Webhook sirri konfiqurasiya edilməyib",
+  "invalid webhook signature": "Yanlış webhook imzası",
+  "invalid session id": "Yanlış sessiya ID-si",
+  "Unexpected GitHub branches response": "GitHub budaqlarından gözlənilməz cavab",
+  "Unexpected GitHub pulls response": "GitHub pull request-lərindən gözlənilməz cavab",
+  "This session has no transcript yet. Send a message before forking.": "Bu sessiyanın hələ transkripti yoxdur. Budaqlamaq üçün əvvəlcə mesaj göndərin.",
+  "Unauthorized": "İcazəsiz",
+  "unauthorized": "İcazəsiz",
+  "authentication required": "Doğrulama tələb olunur",
+  "Forbidden": "Qadağandır",
+  "forbidden": "Qadağandır",
+  "admin required": "Admin icazəsi tələb olunur",
+  "Too many attempts": "Çox sayda cəhd",
+  "Too many failed login attempts": "Çox sayda uğursuz giriş cəhdi",
+  "Terminal runtime is disabled (set AETHER_TERMINAL_RUNTIME=docker, podman or auto).": "Terminal mühiti deaktivdir (AETHER_TERMINAL_RUNTIME=docker, podman və ya auto təyin edin).",
+  "No container runtime found.": "Konteyner mühiti tapılmadı.",
+  "Configured terminal runtime binary does not exist.": "Konfiqurasiya edilmiş terminal mühiti binarlığı mövcud deyil.",
+  "runtime CLI not found": "runtime CLI tapılmadı",
+  "runtime daemon is not reachable": "runtime daemonuna çatmaq mümkün deyil",
+  "runtime CLI failed": "runtime CLI uğursuz oldu",
+  "runtime reachable": "runtime əlçatandır",
+};
+
+function translateServerError(message) {
+  const raw = String(message ?? "");
+  if (!raw) return raw;
+  if (SERVER_ERROR_AZ[raw]) return SERVER_ERROR_AZ[raw];
+  let m;
+  if ((m = raw.match(/^Path not allowed: (.*)$/))) return "Yol icazəli deyil: " + m[1];
+  if ((m = raw.match(/^Path not found: (.*)$/))) return "Yol tapılmadı: " + m[1];
+  if ((m = raw.match(/^Folder not found: (.*)$/))) return "Qovluq tapılmadı: " + m[1];
+  if ((m = raw.match(/^Not a directory: (.*)$/))) return "Qovluq deyil: " + m[1];
+  if ((m = raw.match(/^Folder already exists: (.*)$/))) return "Qovluq artıq mövcuddur: " + m[1];
+  if ((m = raw.match(/^Invalid path pattern: (.*)$/))) return "Yanlış yol şablonu: " + m[1];
+  if ((m = raw.match(/^Could not download repository snapshot: (.*)$/))) return "Repozitoriya snapshot-u yüklənə bilmədi: " + m[1];
+  if ((m = raw.match(/^Cannot approve a (.+) change request$/))) return m[1] + " statuslu dəyişiklik sorğusunu təsdiqləmək olmaz";
+  if ((m = raw.match(/^Cannot reject a (.+) change request$/))) return m[1] + " statuslu dəyişiklik sorğusunu rədd etmək olmaz";
+  if ((m = raw.match(/^Cannot push a (.+) change request$/))) return m[1] + " statuslu dəyişiklik sorğusunu göndərmək olmaz";
+  if ((m = raw.match(/^(.+) must be a positive number or null$/))) return m[1] + " müsbət ədəd və ya null olmalıdır";
+  if ((m = raw.match(/^Unknown (.+)$/))) return "Naməlum: " + m[1];
+  if ((m = raw.match(/^Missing (.+)$/))) return "Çatışmır: " + m[1];
+  if ((m = raw.match(/^Rate limit(?:ed)?(.*)$/))) return "Çox sayda cəhd" + m[1];
+  if ((m = raw.match(/^HTTP (\d+)$/))) return "Server xətası (HTTP " + m[1] + ")";
+  return raw;
+}
+
+function githubMessageLabel(message) {
+  const raw = String(message ?? "");
+  if (!raw) return raw;
+  if (SERVER_ERROR_AZ[raw]) return SERVER_ERROR_AZ[raw];
+  const m = raw.match(/^GitHub authentication configured \((.*)\)$/);
+  if (m) return "GitHub autentifikasiyası konfiqurasiya edilib (" + m[1] + ")";
+  return raw;
+}
+
+function roleLabel(role) {
+  const r = String(role ?? "");
+  if (r === "admin") return "Admin";
+  if (r === "developer") return "Tərtibatçı";
+  if (r === "user") return "İstifadəçi";
+  return r;
+}
+function statusLabel(status) {
+  const v = String(status ?? "");
+  const map = {
+    backlog: "Ehtiyat", todo: "Görüləcək", in_progress: "İcradadır", review: "Rəy", done: "Hazır",
+    cancelled: "Ləğv edildi", pending: "Gözləyir", completed: "Tamamlandı", failed: "Uğursuz",
+    running: "İşləyir", active: "Aktiv", inactive: "Deaktiv", approved: "Təsdiqləndi",
+    rejected: "Rədd edildi", pushed: "Göndərildi", push_failed: "Göndərmə uğursuz",
+    merged: "Birləşdirildi", closed: "Bağlandı", open: "Açıq", unknown: "Naməlum",
+  };
+  return map[v] || v.replace(/_/g, " ");
+}
+function priorityLabel(priority) {
+  const v = String(priority ?? "");
+  const map = { low: "Aşağı", medium: "Orta", high: "Yüksək", urgent: "Təcili" };
+  return map[v] || v;
+}
+function effortOptionLabel(name) {
+  const raw = String(name ?? "");
+  const map = { none: "Yoxdur", minimal: "Minimal", low: "Aşağı", medium: "Orta", high: "Yüksək", xhigh: "Çox yüksək", max: "Maksimum" };
+  return map[raw.toLowerCase()] || raw;
+}
+function crStatusLabel(status) { return statusLabel(status); }
+function severityLabel(sev) {
+  const v = String(sev ?? "");
+  const map = { info: "Məlumat", warning: "Xəbərdarlıq", critical: "Kritik" };
+  return map[v] || v;
+}
+function eventTypeLabel(type) {
+  const v = String(type ?? "");
+  if (!v) return v;
+  if (v === "auth.login") return "Giriş";
+  if (v.startsWith("auth.login.failed")) return "Uğursuz giriş";
+  if (v.startsWith("auth.login.mfa")) return "MFA ilə giriş";
+  if (v.startsWith("auth.login")) return "Giriş";
+  if (v.startsWith("auth.logout")) return "Çıxış";
+  if (v.startsWith("auth.mfa")) return "MFA";
+  if (v.startsWith("security.session")) return "Təhlükəsizlik sessiyası";
+  if (v.startsWith("workspace.")) return "İş sahəsi";
+  if (v.startsWith("change.")) return "Dəyişiklik";
+  if (v.startsWith("permission.")) return "İcazə";
+  if (v.startsWith("task.")) return "Tapşırıq";
+  if (v.startsWith("user.")) return "İstifadəçi";
+  return v;
+}
+function notificationTypeLabel(type) {
+  const v = String(type ?? "");
+  const map = {
+    "change.pr_merged": "PR birləşdirildi", "change.pr_closed": "PR bağlandı",
+    "task.assigned": "Tapşırıq təyin edildi", "permission.updated": "İcazələr yeniləndi",
+    "change.rejected": "Dəyişiklik rədd edildi", "change.approved": "Dəyişiklik təsdiqləndi",
+    "change.pushed": "Dəyişiklik göndərildi", "change.push_failed": "Göndərmə uğursuz",
+    "change.submitted": "Yeni dəyişiklik sorğusu",
+  };
+  return map[v] || v;
+}
+function auditActionLabel(action) {
+  const v = String(action ?? "");
+  const map = {
+    "auth.login": "Giriş", "auth.logout": "Çıxış", "auth.mfa.disable": "MFA deaktiv edildi",
+    "auth.mfa.enable": "MFA aktiv edildi", "auth.setup": "Hesab qurulması",
+    "change.approve": "Dəyişiklik təsdiqləndi", "change.push": "Dəyişiklik göndərildi",
+    "change.push_failed": "Dəyişiklik göndərilmədi", "change.reject": "Dəyişiklik rədd edildi",
+    "change.submit": "Dəyişiklik təqdim edildi", "permission.delete": "İcazə silindi",
+    "permission.update": "İcazə yeniləndi", "project.create": "Layihə yaradıldı",
+    "project.delete": "Layihə silindi", "project.sync": "Layihə sinxronlaşdırıldı",
+    "security.session.revoke": "Sessiya ləğv edildi", "session.create": "Sessiya yaradıldı",
+    "settings.system.update": "Sistem tənzimləmələri yeniləndi", "task.create": "Tapşırıq yaradıldı",
+    "task.delete": "Tapşırıq silindi", "task.update": "Tapşırıq yeniləndi",
+    "terminal.exec": "Terminal əmri", "user.create": "İstifadəçi yaradıldı",
+    "user.delete": "İstifadəçi silindi", "user.reset_mfa": "MFA sıfırlandı",
+    "user.update": "İstifadəçi yeniləndi", "workspace.create": "İş sahəsi yaradıldı",
+    "workspace.file.delete": "Fayl silindi", "workspace.file.revert": "Fayl geri qaytarıldı",
+    "workspace.file.write": "Fayl yazıldı", "github.webhook.pull_request": "GitHub webhook (PR)",
+  };
+  if (map[v]) return map[v];
+  if (v.startsWith("github.webhook.")) return "GitHub webhook (" + v.slice("github.webhook.".length) + ")";
+  return v;
+}
+function workspaceAccessLabel(v) {
+  const raw = String(v ?? "");
+  if (raw === "read-only") return "yalnız oxu";
+  if (raw === "read-write") return "oxu-yaz";
+  return raw;
+}
+function budgetReasonLabel(reason) {
+  const raw = String(reason ?? "");
+  if (raw === "tokens") return "token";
+  if (raw === "cost") return "xərc";
+  return raw;
+}
+function fileStatusLabel(status) {
+  const v = String(status ?? "");
+  const map = { added: "Əlavə edildi", modified: "Dəyişdirildi", deleted: "Silindi", renamed: "Adı dəyişdirildi", copied: "Kopyalandı" };
+  return map[v] || v;
+}
+function terminalReasonLabel(reason) {
+  const raw = String(reason ?? "");
+  if (!raw) return raw;
+  if (SERVER_ERROR_AZ[raw]) return SERVER_ERROR_AZ[raw];
+  return raw;
+}
+
 // ---------------------------------------------------------------------------
 // API calls
 // ---------------------------------------------------------------------------
@@ -1361,9 +1607,10 @@ async function api(path, options = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || `HTTP ${res.status}`);
+    const err = new Error(translateServerError(data.error || `HTTP ${res.status}`));
     err.status = res.status;
     err.data = data;
+    err.rawMessage = data.error || "";
     throw err;
   }
   return data;
@@ -1401,7 +1648,7 @@ function formatTimestamp(value) {
   if (typeof value === "number") return formatTime(value);
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString("az-AZ", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 function setAuthError(message) {
@@ -1417,9 +1664,9 @@ function setAuthError(message) {
 function showAuthScreen() {
   const setup = Boolean(authState.needsSetup);
   mfaState = { active: false, challengeToken: "", username: "" };
-  el.authTitle.textContent = setup ? "Set up Aether" : "Sign in to Aether";
-  el.authSubtitle.textContent = setup ? "Create the first administrator account to get started." : "Sign in with your account to continue.";
-  el.authSubmit.textContent = setup ? "Create admin account" : "Sign in";
+  el.authTitle.textContent = setup ? "Aether-i qur" : "Aether-ə daxil ol";
+  el.authSubtitle.textContent = setup ? "Başlamaq üçün ilk administrator hesabını yaradın." : "Davam etmək üçün hesabınızla daxil olun.";
+  el.authSubmit.textContent = setup ? "Admin hesabı yarat" : "Daxil ol";
   el.authConfirmRow.classList.toggle("hidden", !setup);
   const userRow = $("#auth-username-row");
   const passRow = $("#auth-password-row");
@@ -1462,20 +1709,20 @@ async function handleAuthSubmit(event) {
   const password = el.authPassword.value;
   const confirm = el.authConfirm.value;
   if (!username || !password) {
-    setAuthError("Enter a username and password.");
+    setAuthError("İstifadəçi adı və şifrə daxil edin.");
     return;
   }
   if (!setup && password.length < 1) {
-    setAuthError("Enter your password.");
+    setAuthError("Şifrənizi daxil edin.");
     return;
   }
   if (setup && confirm && confirm !== password) {
-    setAuthError("Passwords do not match.");
+    setAuthError("Şifrələr uyğun gəlmir.");
     return;
   }
   if (setup && password.length < 10) {
     // Still let the server validate authoritatively, but surface a clear inline message.
-    setAuthError("Password must be at least 10 characters.");
+    setAuthError("Şifrə ən azı 10 simvol olmalıdır.");
     return;
   }
   authBusy = true;
@@ -1495,9 +1742,9 @@ async function handleAuthSubmit(event) {
       if (mfaRow) mfaRow.classList.remove("hidden");
       const backBtn = $("#auth-back-btn");
       if (backBtn) backBtn.classList.remove("hidden");
-      el.authTitle.textContent = "Two-step verification";
-      el.authSubtitle.textContent = "Enter the 6-digit code from your authenticator app for this account.";
-      el.authSubmit.textContent = "Verify code";
+      el.authTitle.textContent = "İki addımlı doğrulama";
+      el.authSubtitle.textContent = "Bu hesab üçün doğrulama proqramınızdakı 6 rəqəmli kodu daxil edin.";
+      el.authSubmit.textContent = "Kodu doğrula";
       el.authPassword.value = "";
       const mfaCode = $("#auth-mfa-code");
       if (mfaCode) setTimeout(() => mfaCode.focus(), 0);
@@ -1510,7 +1757,7 @@ async function handleAuthSubmit(event) {
     hideAuthScreen();
     await startApp();
   } catch (err) {
-    const msg = err.status === 429 && err.data?.retryAfter ? `Too many attempts. Try again in ${err.data.retryAfter}s.` : err.message || "Authentication failed";
+    const msg = err.status === 429 && err.data?.retryAfter ? `Çox sayda cəhd. ${err.data.retryAfter} saniyə sonra yenidən cəhd edin.` : err.message || "Doğrulama alınmadı";
     setAuthError(msg);
   } finally {
     authBusy = false;
@@ -1522,7 +1769,7 @@ async function handleMfaSubmit() {
   const codeInput = $("#auth-mfa-code");
   const code = (codeInput?.value || "").trim();
   if (!/^\d{6}$/.test(code)) {
-    setAuthError("Enter the 6-digit code from your authenticator app.");
+    setAuthError("Doğrulama proqramınızdakı 6 rəqəmli kodu daxil edin.");
     return;
   }
   authBusy = true;
@@ -1541,7 +1788,7 @@ async function handleMfaSubmit() {
     hideAuthScreen();
     await startApp();
   } catch (err) {
-    setAuthError(err.message || "Invalid code");
+    setAuthError(err.message || "Yanlış kod");
   } finally {
     authBusy = false;
     el.authSubmit.disabled = false;
@@ -1557,7 +1804,7 @@ function applyUserUi() {
   const multi = isMultiUser();
   const user = authState.user;
   el.userFooter.classList.toggle("hidden", !multi);
-  el.currentUser.textContent = multi && user ? `${user.username} · ${user.role}` : "";
+  el.currentUser.textContent = multi && user ? `${user.username} · ${roleLabel(user.role)}` : "";
   el.logoutBtn.classList.toggle("hidden", !multi);
   const admin = multi && user?.role === "admin";
   el.adminBtn.classList.toggle("hidden", !admin);
@@ -1618,7 +1865,7 @@ async function logout() {
   resetClientState();
   applyUserUi();
   showAuthScreen();
-  toast("Signed out");
+  toast("Çıxış edildi");
 }
 
 function updateProjectUi() {
@@ -1626,8 +1873,8 @@ function updateProjectUi() {
   const proj = projects.find((p) => p.id === activeProjectId);
   if (el.changesProjectName) {
     el.changesProjectName.textContent = proj
-      ? `${proj.name || `${proj.owner}/${proj.repo}`} · review and submit your workspace changes.`
-      : "Review your workspace changes and submit them for approval.";
+      ? `${proj.name || `${proj.owner}/${proj.repo}`} · iş sahəsi dəyişikliklərinizə baxın və təsdiq üçün göndərin.`
+      : "İş sahəsi dəyişikliklərinizə baxın və təsdiq üçün göndərin.";
   }
   updateWorkspaceLabel();
   updateChrome();
@@ -1655,14 +1902,14 @@ async function loadProjects() {
 function renderProjectList() {
   el.projectCount.textContent = String(projects.length);
   if (!projects.length) {
-    el.projectList.innerHTML = `<div class="muted small" style="padding:8px 9px">No projects available.</div>`;
+    el.projectList.innerHTML = `<div class="muted small" style="padding:8px 9px">Əlçatan layihə yoxdur.</div>`;
     return;
   }
   el.projectList.innerHTML = projects
     .map((p) => {
       const active = p.id === activeProjectId;
       const label = p.name || `${p.owner}/${p.repo}`;
-      const wsTag = p.workspace?.exists ? `<span class="p-ws">workspace</span>` : "";
+      const wsTag = p.workspace?.exists ? `<span class="p-ws">iş sahəsi</span>` : "";
       return `<button type="button" class="project-item ${active ? "active" : ""}" data-project-id="${escapeHtml(p.id)}" title="${escapeHtml(p.repoUrl || "")}">
         <span class="p-title"><span class="p-name">${escapeHtml(label)}</span>${wsTag}</span>
         <span class="p-repo">${escapeHtml(`${p.owner}/${p.repo}`)}</span>
@@ -1710,7 +1957,7 @@ async function openProject(projectId) {
     const wsPath = data.workspace?.path || data.workspace?.dir || data.meta?.cwd || "";
     const meta = data.meta || {
       id: data.sessionId,
-      title: `Session ${String(data.sessionId || "").slice(-6)}`,
+      title: `Sessiya ${String(data.sessionId || "").slice(-6)}`,
       cwd: wsPath,
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -1726,9 +1973,9 @@ async function openProject(projectId) {
     renderProjectList();
     updateProjectUi();
     updateWorkspaceLabel();
-    toast(`Opened ${proj.name || `${proj.owner}/${proj.repo}`}`);
+    toast(`Açıldı: ${proj.name || `${proj.owner}/${proj.repo}`}`);
   } catch (err) {
-    toast(err.message || "Could not open project", true);
+    toast(err.message || "Layihə açılmadı", true);
   } finally {
     projectOpenBusy = false;
   }
@@ -1747,7 +1994,7 @@ function setSubmitStatus(message, isError = false) {
 
 function renderPatchHtml(patch) {
   const text = String(patch || "");
-  if (!text) return `<div class="muted small">No diff text.</div>`;
+  if (!text) return `<div class="muted small">Fərq mətni yoxdur.</div>`;
   const lines = text.split("\n");
   let oldLn = 0;
   let newLn = 0;
@@ -1786,7 +2033,7 @@ function renderPatchHtml(patch) {
       if (newLn) newLn++;
     }
   }
-  const truncNote = truncated ? `<div class="unavailable-state" style="margin:8px 0">Diff truncated at ${maxRows} lines for performance. ${lines.length - maxRows} more lines are not shown.</div>` : "";
+  const truncNote = truncated ? `<div class="unavailable-state" style="margin:8px 0">Fərq performans üçün ${maxRows} sətirdə kəsildi. Daha ${lines.length - maxRows} sətir göstərilmir.</div>` : "";
   return `<pre class="diff-view" data-added="${added}" data-removed="${removed}">${rows.join("")}</pre>${truncNote}`;
 }
 
@@ -1794,12 +2041,12 @@ function renderSelectedChangeDiff() {
   const files = Array.isArray(changesData?.files) ? changesData.files : [];
   const file = files.find((f) => f.path === changesSelectedPath) || null;
   if (!file) {
-    el.changesDiff.innerHTML = `<div class="muted small">Select a file to view its diff.</div>`;
+    el.changesDiff.innerHTML = `<div class="muted small">Fərqinə baxmaq üçün fayl seçin.</div>`;
     return;
   }
-  const head = `<div class="diff-file-head"><span class="badge badge-${escapeHtml(file.status)}">${escapeHtml(file.status)}</span> <span class="cf-path">${escapeHtml(file.path)}</span> <span class="cf-stats">${file.binary ? "binary" : `+${file.additions || 0} −${file.deletions || 0}`}</span></div>`;
+  const head = `<div class="diff-file-head"><span class="badge badge-${escapeHtml(file.status)}">${escapeHtml(fileStatusLabel(file.status))}</span> <span class="cf-path">${escapeHtml(file.path)}</span> <span class="cf-stats">${file.binary ? "binar" : `+${file.additions || 0} −${file.deletions || 0}`}</span></div>`;
   el.changesDiff.innerHTML = file.binary
-    ? `${head}<div class="muted small" style="padding:10px">Binary file — diff not shown.</div>`
+    ? `${head}<div class="muted small" style="padding:10px">Binar fayl, fərq göstərilmir.</div>`
     : `${head}${renderPatchHtml(file.patch)}`;
 }
 
@@ -1808,14 +2055,14 @@ function renderChanges() {
   const summary = changesData?.summary || { files: files.length, additions: 0, deletions: 0 };
   const unauthorized = Array.isArray(changesData?.unauthorized) ? changesData.unauthorized : [];
   const count = summary.files ?? files.length;
-  let summaryHtml = `<div>${count} file${count === 1 ? "" : "s"} changed · <span class="diff-add-stat">+${summary.additions || 0}</span> <span class="diff-del-stat">−${summary.deletions || 0}</span></div>`;
+  let summaryHtml = `<div>${count} fayl dəyişdi · <span class="diff-add-stat">+${summary.additions || 0}</span> <span class="diff-del-stat">−${summary.deletions || 0}</span></div>`;
   if (unauthorized.length) {
-    summaryHtml += `<div class="changes-warning">Outside your allowed paths: ${unauthorized.map((p) => escapeHtml(p)).join(", ")}</div>`;
+    summaryHtml += `<div class="changes-warning">İcazəli yollarınızdan kənarda: ${unauthorized.map((p) => escapeHtml(p)).join(", ")}</div>`;
   }
   el.changesSummary.innerHTML = summaryHtml;
   if (!files.length) {
-    el.changesFiles.innerHTML = `<div class="muted small">No changes yet.</div>`;
-    el.changesDiff.innerHTML = `<div class="muted small">Make edits in the workspace to see them here.</div>`;
+    el.changesFiles.innerHTML = `<div class="muted small">Hələ dəyişiklik yoxdur.</div>`;
+    el.changesDiff.innerHTML = `<div class="muted small">Dəyişiklikləri burada görmək üçün iş sahəsində redaktə edin.</div>`;
     return;
   }
   if ((!changesSelectedPath && !changesCollapsed) || (changesSelectedPath && !files.some((f) => f.path === changesSelectedPath))) {
@@ -1824,13 +2071,13 @@ function renderChanges() {
   const filter = (changesFilter || "").trim().toLowerCase();
   const visibleFiles = files.filter((f) => !filter || f.path.toLowerCase().includes(filter) || String(f.status || "").toLowerCase().includes(filter));
   if (!visibleFiles.length) {
-    el.changesFiles.innerHTML = `<div class="muted small">No files match “${escapeHtml(changesFilter)}”.</div>`;
+    el.changesFiles.innerHTML = `<div class="muted small">“${escapeHtml(changesFilter)}” ilə uyğun fayl yoxdur.</div>`;
   } else {
     el.changesFiles.innerHTML = visibleFiles
     .map(
       (f) =>
         `<button type="button" class="change-file ${f.path === changesSelectedPath ? "active" : ""}" data-change-path="${escapeHtml(f.path)}">
-          <span class="badge badge-${escapeHtml(f.status)}">${escapeHtml(String(f.status || "").slice(0, 1).toUpperCase())}</span>
+          <span class="badge badge-${escapeHtml(f.status)}" title="${escapeHtml(fileStatusLabel(f.status || ""))}">${escapeHtml(fileStatusLabel(f.status || "").slice(0, 1).toUpperCase())}</span>
           <span class="cf-path">${escapeHtml(f.path)}</span>
           <span class="cf-stats">${f.binary ? "bin" : `+${f.additions || 0} −${f.deletions || 0}`}</span>
         </button>`
@@ -1855,8 +2102,8 @@ async function refreshChanges() {
     if (token !== changesLoadToken) return;
     changesData = null;
     el.changesSummary.textContent = "";
-    el.changesFiles.innerHTML = `<div class="muted small">Could not load changes.</div>`;
-    el.changesDiff.innerHTML = `<div class="ws-status error">${escapeHtml(err.message || "Could not load changes")}</div>`;
+    el.changesFiles.innerHTML = `<div class="muted small">Dəyişikliklər yüklənmədi.</div>`;
+    el.changesDiff.innerHTML = `<div class="ws-status error">${escapeHtml(err.message || "Dəyişikliklər yüklənmədi")}</div>`;
   }
 }
 
@@ -1867,7 +2114,7 @@ function refreshChangesIfOpen() {
 
 async function openChangesModal() {
   if (!activeProjectId) {
-    toast("Select a project first", true);
+    toast("Əvvəlcə layihə seçin", true);
     return;
   }
   changesOpen = true;
@@ -1877,8 +2124,8 @@ async function openChangesModal() {
   setSubmitStatus("");
   el.changesModal.classList.remove("hidden");
   el.changesSummary.textContent = "";
-  el.changesFiles.innerHTML = `<div class="muted small">Loading…</div>`;
-  el.changesDiff.innerHTML = `<div class="muted small">Loading…</div>`;
+  el.changesFiles.innerHTML = `<div class="muted small">Yüklənir…</div>`;
+  el.changesDiff.innerHTML = `<div class="muted small">Yüklənir…</div>`;
   await refreshChanges();
 }
 
@@ -1891,24 +2138,24 @@ function closeChangesModal() {
 async function submitChanges() {
   if (!activeProjectId || submitBusy) return;
   const projectId = activeProjectId;
-  const message = el.submitMessage.value.trim() || "Workspace changes";
+  const message = el.submitMessage.value.trim() || "İş sahəsi dəyişiklikləri";
   submitBusy = true;
   el.submitBtn.disabled = true;
-  setSubmitStatus("Submitting…");
+  setSubmitStatus("Göndərilir…");
   try {
     const cr = await api(`/api/projects/${encodeURIComponent(projectId)}/submit`, {
       method: "POST",
       body: JSON.stringify({ message }),
     });
     const id = cr?.id || cr?.changeRequest?.id || "";
-    setSubmitStatus(`Submitted change request ${id} (pending review).`);
+    setSubmitStatus(`Dəyişiklik sorğusu ${id} təqdim edildi (rəy gözləyir).`);
     el.submitMessage.value = "";
-    toast("Change request submitted");
+    toast("Dəyişiklik sorğusu təqdim edildi");
     await refreshChanges();
     if (adminOpen && adminTab === "changes") loadAdminChanges().catch(() => {});
   } catch (err) {
     const unauthorized = err.data?.unauthorizedPaths;
-    let msg = err.message || "Submit failed";
+    let msg = err.message || "Təqdimat alınmadı";
     if (Array.isArray(unauthorized) && unauthorized.length) {
       msg = `${msg}: ${unauthorized.join(", ")}`;
     }
@@ -1978,7 +2225,7 @@ async function setAdminTab(tab) {
     else if (adminTab === "system") await loadAdminSystem();
     else if (adminTab === "settings") await loadAdminSystemSettings();
   } catch (err) {
-    toast(err.message || "Could not load admin data", true);
+    toast(err.message || "Admin məlumatları yüklənmədi", true);
   }
 }
 
@@ -2010,11 +2257,11 @@ function paginate(list, state) {
 }
 
 function paginationHtml(state, total, pages) {
-  if (pages <= 1) return `<div class="pagination"><span>${total} item${total === 1 ? "" : "s"}</span></div>`;
+  if (pages <= 1) return `<div class="pagination"><span>${total} element</span></div>`;
   return `<div class="pagination">
-    <span>${total} item${total === 1 ? "" : "s"} · page ${state.page} of ${pages}</span>
-    <button class="btn-ghost btn-sm" type="button" data-page-dir="-1" ${state.page <= 1 ? "disabled" : ""}>Prev</button>
-    <button class="btn-ghost btn-sm" type="button" data-page-dir="1" ${state.page >= pages ? "disabled" : ""}>Next</button>
+    <span>${total} element · page ${state.page} of ${pages}</span>
+    <button class="btn-ghost btn-sm" type="button" data-page-dir="-1" ${state.page <= 1 ? "disabled" : ""}>Əvvəlki</button>
+    <button class="btn-ghost btn-sm" type="button" data-page-dir="1" ${state.page >= pages ? "disabled" : ""}>Növbəti</button>
   </div>`;
 }
 
@@ -2038,45 +2285,45 @@ function renderAdminUsers() {
   });
   const pg = paginate(list, st);
   const countEl = $("#admin-users-count");
-  if (countEl) countEl.textContent = `${pg.total} of ${adminUsersCache.length} user${adminUsersCache.length === 1 ? "" : "s"}`;
+  if (countEl) countEl.textContent = `${pg.total} / ${adminUsersCache.length} istifadəçi`;
   if (!adminUsersCache.length) {
-    el.adminUsers.innerHTML = `<div class="muted small">No users yet.</div>`;
+    el.adminUsers.innerHTML = `<div class="muted small">Hələ istifadəçi yoxdur.</div>`;
     return;
   }
   if (!list.length) {
-    el.adminUsers.innerHTML = `<div class="empty-state-sm">No users match the current filters.</div>`;
+    el.adminUsers.innerHTML = `<div class="empty-state-sm">Cari filtrlərə uyğun istifadəçi yoxdur.</div>`;
     return;
   }
   el.adminUsers.innerHTML =
     `<div class="admin-row" style="border-bottom:1px solid var(--line);padding:4px 10px;color:var(--faint);font-size:11px">
       <div class="row" style="gap:14px">
-        <button class="btn-ghost btn-sm" type="button" data-user-sort="username" style="border:0;padding:0">User${sortArrow(st, "username")}</button>
-        <button class="btn-ghost btn-sm" type="button" data-user-sort="role" style="border:0;padding:0">Role${sortArrow(st, "role")}</button>
+        <button class="btn-ghost btn-sm" type="button" data-user-sort="username" style="border:0;padding:0">İstifadəçi${sortArrow(st, "username")}</button>
+        <button class="btn-ghost btn-sm" type="button" data-user-sort="role" style="border:0;padding:0">Rol${sortArrow(st, "role")}</button>
         <button class="btn-ghost btn-sm" type="button" data-user-sort="active" style="border:0;padding:0">Status${sortArrow(st, "active")}</button>
-        <button class="btn-ghost btn-sm" type="button" data-user-sort="createdAt" style="border:0;padding:0">Created${sortArrow(st, "createdAt")}</button>
+        <button class="btn-ghost btn-sm" type="button" data-user-sort="createdAt" style="border:0;padding:0">Yaradıldı${sortArrow(st, "createdAt")}</button>
       </div>
-      <span>Actions</span>
+      <span>Əməliyyatlar</span>
     </div>` +
     pg.items
     .map((u) => {
       const isSelf = authState.user && authState.user.id === u.id;
       return `<div class="admin-row" data-user-id="${escapeHtml(u.id)}">
         <div class="admin-row-main">
-          <span class="admin-row-title">${escapeHtml(u.username)}${isSelf ? ` <span class="muted small">(you)</span>` : ""}</span>
-          <span class="badge badge-${escapeHtml(u.role)}">${escapeHtml(u.role)}</span>
-          <span class="badge ${u.active ? "badge-active" : "badge-inactive"}">${u.active ? "active" : "inactive"}</span>
-          ${u.mfaEnabled ? `<span class="badge badge-ok" title="MFA enabled">MFA</span>` : ""}
-          ${u.lastLoginAt ? `<span class="muted small">last login ${escapeHtml(formatTimestamp(u.lastLoginAt))}</span>` : ""}
-          <span class="muted small">created ${escapeHtml(formatTimestamp(u.createdAt))}</span>
-          ${u.aiMonthlyTokenLimit ? `<span class="muted small">token limit ${escapeHtml(formatNumber(u.aiMonthlyTokenLimit))}</span>` : ""}
-          ${u.aiMonthlyCostLimit ? `<span class="muted small">cost limit $${escapeHtml(String(u.aiMonthlyCostLimit))}</span>` : ""}
+          <span class="admin-row-title">${escapeHtml(u.username)}${isSelf ? ` <span class="muted small">(siz)</span>` : ""}</span>
+          <span class="badge badge-${escapeHtml(u.role)}">${escapeHtml(roleLabel(u.role))}</span>
+          <span class="badge ${u.active ? "badge-active" : "badge-inactive"}">${u.active ? "aktiv" : "deaktiv"}</span>
+          ${u.mfaEnabled ? `<span class="badge badge-ok" title="MFA aktivdir">MFA</span>` : ""}
+          ${u.lastLoginAt ? `<span class="muted small">son giriş ${escapeHtml(formatTimestamp(u.lastLoginAt))}</span>` : ""}
+          <span class="muted small">yaradıldı ${escapeHtml(formatTimestamp(u.createdAt))}</span>
+          ${u.aiMonthlyTokenLimit ? `<span class="muted small">token limiti ${escapeHtml(formatNumber(u.aiMonthlyTokenLimit))}</span>` : ""}
+          ${u.aiMonthlyCostLimit ? `<span class="muted small">xərc limiti $${escapeHtml(String(u.aiMonthlyCostLimit))}</span>` : ""}
         </div>
         <div class="admin-row-actions">
-          <button class="btn-ghost btn-sm" type="button" data-user-action="role">Make ${u.role === "admin" ? "developer" : "admin"}</button>
-          <button class="btn-ghost btn-sm" type="button" data-user-action="active">${u.active ? "Deactivate" : "Activate"}</button>
-          <button class="btn-ghost btn-sm" type="button" data-user-action="password">Reset password</button>
-          <button class="btn-ghost btn-sm" type="button" data-user-action="mfa" ${u.mfaEnabled ? "" : "disabled"} title="Reset MFA enrollment">Reset MFA</button>
-          <button class="btn-ghost btn-sm danger" type="button" data-user-action="delete" ${isSelf ? "disabled" : ""}>Delete</button>
+          <button class="btn-ghost btn-sm" type="button" data-user-action="role">${u.role === "admin" ? "Tərtibatçı et" : "Admin et"}</button>
+          <button class="btn-ghost btn-sm" type="button" data-user-action="active">${u.active ? "Deaktiv et" : "Aktivləşdir"}</button>
+          <button class="btn-ghost btn-sm" type="button" data-user-action="password">Şifrəni sıfırla</button>
+          <button class="btn-ghost btn-sm" type="button" data-user-action="mfa" ${u.mfaEnabled ? "" : "disabled"} title="MFA qeydiyyatını sıfırla">MFA-nı sıfırla</button>
+          <button class="btn-ghost btn-sm danger" type="button" data-user-action="delete" ${isSelf ? "disabled" : ""}>Sil</button>
         </div>
       </div>`;
     })
@@ -2096,26 +2343,26 @@ async function handleAdminUsersClick(event) {
     if (action === "role") {
       const role = user.role === "admin" ? "developer" : "admin";
       await api(`/api/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ role }) });
-      toast("Role updated");
+      toast("Rol yeniləndi");
     } else if (action === "active") {
       await api(`/api/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ active: !user.active }) });
-      toast(user.active ? "User deactivated" : "User activated");
+      toast(user.active ? "İstifadəçi deaktiv edildi" : "İstifadəçi aktivləşdirildi");
     } else if (action === "password") {
-      const password = window.prompt(`New password for ${user.username} (min 10 characters):`);
+      const password = window.prompt(`${user.username} üçün yeni şifrə (minimum 10 simvol):`);
       if (!password) return;
       await api(`/api/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ password }) });
-      toast("Password updated");
+      toast("Şifrə yeniləndi");
     } else if (action === "delete") {
       await api(`/api/users/${encodeURIComponent(id)}`, { method: "DELETE" });
-      toast("User deleted");
+      toast("İstifadəçi silindi");
     } else if (action === "mfa") {
       await api(`/api/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ resetMfa: true }) });
-      toast("MFA reset for user");
+      toast("İstifadəçi üçün MFA sıfırlandı");
     }
     await loadAdminUsers();
     if (adminProjectsCache.length) populatePermissionUserSelect();
   } catch (err) {
-    toast(err.message || "Action failed", true);
+    toast(err.message || "Əməliyyat alınmadı", true);
   }
 }
 
@@ -2124,26 +2371,26 @@ async function createAdminUser() {
   const password = el.newUserPassword.value;
   const role = el.newUserRole.value || "developer";
   if (!username || !password) {
-    toast("Enter a username and password", true);
+    toast("İstifadəçi adı və şifrə daxil edin", true);
     return;
   }
   if (!/^[A-Za-z0-9._-]{2,64}$/.test(username)) {
-    toast("Username must be 2–64 chars: letters, digits, dot, underscore or dash", true);
+    toast("İstifadəçi adı 2–64 simvol olmalıdır: hərf, rəqəm, nöqtə, alt xətt və ya defis", true);
     return;
   }
   if (password.length < 10) {
-    toast("Password must be at least 10 characters", true);
+    toast("Şifrə ən azı 10 simvol olmalıdır", true);
     return;
   }
   try {
     await api("/api/users", { method: "POST", body: JSON.stringify({ username, password, role }) });
     el.newUserUsername.value = "";
     el.newUserPassword.value = "";
-    toast("User created");
+    toast("İstifadəçi yaradıldı");
     await loadAdminUsers();
     if (adminProjectsCache.length) populatePermissionUserSelect();
   } catch (err) {
-    toast(err.message || "Could not create user", true);
+    toast(err.message || "İstifadəçi yaradılmadı", true);
   }
 }
 
@@ -2175,13 +2422,13 @@ function renderAdminProjects() {
   });
   const pg = paginate(list, st);
   const countEl = $("#admin-projects-count");
-  if (countEl) countEl.textContent = `${pg.total} of ${adminProjectsCache.length} project${adminProjectsCache.length === 1 ? "" : "s"}`;
+  if (countEl) countEl.textContent = `${pg.total} / ${adminProjectsCache.length} layihə`;
   if (!adminProjectsCache.length) {
-    el.adminProjects.innerHTML = `<div class="muted small">No projects yet.</div>`;
+    el.adminProjects.innerHTML = `<div class="muted small">Hələ layihə yoxdur.</div>`;
     return;
   }
   if (!list.length) {
-    el.adminProjects.innerHTML = `<div class="empty-state-sm">No projects match the filter.</div>`;
+    el.adminProjects.innerHTML = `<div class="empty-state-sm">Filtrə uyğun layihə yoxdur.</div>`;
     return;
   }
   el.adminProjects.innerHTML = pg.items
@@ -2190,12 +2437,12 @@ function renderAdminProjects() {
       return `<div class="admin-row ${p.id === adminPermissionsProjectId ? "selected" : ""}" data-admin-project-id="${escapeHtml(p.id)}">
         <div class="admin-row-main">
           <span class="admin-row-title">${escapeHtml(label)}</span>
-          <span class="admin-row-sub">${escapeHtml(`${p.owner}/${p.repo}`)} · ${escapeHtml(p.defaultBranch || "main")} · ${escapeHtml(String(p.baseSha || "no base").slice(0, 10))}</span>
+          <span class="admin-row-sub">${escapeHtml(`${p.owner}/${p.repo}`)} · ${escapeHtml(p.defaultBranch || "main")} · ${escapeHtml(String(p.baseSha || "baza yoxdur").slice(0, 10))}</span>
         </div>
         <div class="admin-row-actions">
-          <button class="btn-ghost btn-sm" type="button" data-project-action="permissions">Permissions</button>
-          <button class="btn-ghost btn-sm" type="button" data-project-action="sync">Sync</button>
-          <button class="btn-ghost btn-sm danger" type="button" data-project-action="delete">Delete</button>
+          <button class="btn-ghost btn-sm" type="button" data-project-action="permissions">İcazələr</button>
+          <button class="btn-ghost btn-sm" type="button" data-project-action="sync">Sinxronlaşdır</button>
+          <button class="btn-ghost btn-sm danger" type="button" data-project-action="delete">Sil</button>
         </div>
       </div>`;
     })
@@ -2219,14 +2466,14 @@ async function handleAdminProjectsClick(event) {
     }
     if (action === "sync") {
       btn.disabled = true;
-      toast("Syncing project…");
+      toast("Layihə sinxronlaşdırılır…");
       await api(`/api/projects/${encodeURIComponent(id)}/sync`, { method: "POST", body: "{}" });
-      toast("Project synced");
+      toast("Layihə sinxronlaşdırıldı");
       await loadAdminProjects();
       await loadProjects().catch(() => {});
     } else if (action === "delete") {
       await api(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" });
-      toast("Project deleted");
+      toast("Layihə silindi");
       if (activeProjectId === id) {
         activeProjectId = null;
         activeWorkspacePath = "";
@@ -2237,13 +2484,13 @@ async function handleAdminProjectsClick(event) {
       await loadProjects().catch(() => {});
     }
   } catch (err) {
-    toast(err.message || "Project action failed", true);
+    toast(err.message || "Layihə əməliyyatı alınmadı", true);
   }
 }
 
 function populatePermissionProjectSelect() {
   if (!adminProjectsCache.length) {
-    el.permissionProject.innerHTML = `<option value="">No projects</option>`;
+    el.permissionProject.innerHTML = `<option value="">Layihə yoxdur</option>`;
     el.permissionProject.disabled = true;
     return;
   }
@@ -2259,14 +2506,14 @@ function populatePermissionProjectSelect() {
 function populatePermissionUserSelect() {
   const current = el.permissionUser.value;
   if (!adminUsersCache.length) {
-    el.permissionUser.innerHTML = `<option value="">No users</option>`;
+    el.permissionUser.innerHTML = `<option value="">İstifadəçi yoxdur</option>`;
     el.permissionUser.disabled = true;
     el.permissionPaths.value = "";
     return;
   }
   el.permissionUser.disabled = false;
   el.permissionUser.innerHTML = adminUsersCache
-    .map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.username)} (${escapeHtml(u.role)})</option>`)
+    .map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.username)} (${escapeHtml(roleLabel(u.role))})</option>`)
     .join("");
   if (adminUsersCache.some((u) => u.id === current)) el.permissionUser.value = current;
   syncPermissionFields();
@@ -2293,7 +2540,7 @@ async function loadAdminPermissions() {
 
 function renderPermissionList() {
   if (!adminPermissionsCache.length) {
-    el.permissionList.innerHTML = `<div class="muted small">No path permissions yet.</div>`;
+    el.permissionList.innerHTML = `<div class="muted small">Hələ yol icazəsi yoxdur.</div>`;
     return;
   }
   el.permissionList.innerHTML = adminPermissionsCache
@@ -2302,9 +2549,9 @@ function renderPermissionList() {
       return `<div class="permission-row" data-permission-user-id="${escapeHtml(p.userId)}">
         <div class="permission-main">
           <span class="permission-user">${escapeHtml(p.username || p.userId)}</span>
-          <span class="permission-paths">${paths.length ? paths.map((x) => escapeHtml(x)).join(", ") : "(no writable paths)"}</span>
+          <span class="permission-paths">${paths.length ? paths.map((x) => escapeHtml(x)).join(", ") : "(yazıla bilən yol yoxdur)"}</span>
         </div>
-        <button class="btn-ghost btn-sm danger" type="button" data-remove-permission-user="${escapeHtml(p.userId)}">Remove</button>
+        <button class="btn-ghost btn-sm danger" type="button" data-remove-permission-user="${escapeHtml(p.userId)}">Sil</button>
       </div>`;
     })
     .join("");
@@ -2314,11 +2561,11 @@ async function savePermissions() {
   const projectId = adminPermissionsProjectId;
   const userId = el.permissionUser.value;
   if (!projectId) {
-    toast("Select a project first", true);
+    toast("Əvvəlcə layihə seçin", true);
     return;
   }
   if (!userId) {
-    toast("Select a user first", true);
+    toast("Əvvəlcə istifadəçi seçin", true);
     return;
   }
   const paths = el.permissionPaths.value
@@ -2330,11 +2577,11 @@ async function savePermissions() {
       method: "PUT",
       body: JSON.stringify({ userId, paths }),
     });
-    toast("Permissions saved");
+    toast("İcazələr yadda saxlanıldı");
     await loadAdminPermissions();
     await loadProjects().catch(() => {});
   } catch (err) {
-    toast(err.message || "Could not save permissions", true);
+    toast(err.message || "İcazələr yadda saxlanılmadı", true);
   }
 }
 
@@ -2346,11 +2593,11 @@ async function handlePermissionListClick(event) {
     await api(`/api/projects/${encodeURIComponent(adminPermissionsProjectId)}/permissions/${encodeURIComponent(userId)}`, {
       method: "DELETE",
     });
-    toast("Permission removed");
+    toast("İcazə silindi");
     await loadAdminPermissions();
     await loadProjects().catch(() => {});
   } catch (err) {
-    toast(err.message || "Could not remove permission", true);
+    toast(err.message || "İcazə silinmədi", true);
   }
 }
 
@@ -2358,7 +2605,7 @@ async function createAdminProject() {
   const repoUrl = el.newProjectRepo.value.trim();
   const name = el.newProjectName.value.trim();
   if (!repoUrl) {
-    toast("Enter a repository (owner/repo)", true);
+    toast("Repozitoriya daxil edin (owner/repo)", true);
     return;
   }
   el.newProjectBtn.disabled = true;
@@ -2369,11 +2616,11 @@ async function createAdminProject() {
     el.newProjectName.value = "";
     el.newProjectRepo.value = "";
     if (created?.id) adminPermissionsProjectId = created.id;
-    toast("Project added");
+    toast("Layihə əlavə edildi");
     await loadAdminProjects();
     await loadProjects().catch(() => {});
   } catch (err) {
-    toast(err.message || "Could not add project", true);
+    toast(err.message || "Layihə əlavə edilmədi", true);
   } finally {
     el.newProjectBtn.disabled = false;
   }
@@ -2397,7 +2644,7 @@ async function loadAdminChanges() {
   } else if (selectedChangeId) {
     selectedChangeId = null;
     currentChangeDetail = null;
-    el.changeDetail.innerHTML = `<div class="muted small">Select a change request to review.</div>`;
+    el.changeDetail.innerHTML = `<div class="muted small">Rəy üçün dəyişiklik sorğusu seçin.</div>`;
     updateChangeActionButtons(null);
   }
 }
@@ -2413,13 +2660,13 @@ function renderAdminChanges() {
   });
   const pg = paginate(list, st);
   const countEl = $("#admin-changes-count");
-  if (countEl) countEl.textContent = `${pg.total} of ${adminChangesCache.length} change request${adminChangesCache.length === 1 ? "" : "s"}`;
+  if (countEl) countEl.textContent = `${pg.total} / ${adminChangesCache.length} dəyişiklik sorğusu`;
   if (!adminChangesCache.length) {
-    el.adminChanges.innerHTML = `<div class="muted small">No change requests.</div>`;
+    el.adminChanges.innerHTML = `<div class="muted small">Dəyişiklik sorğusu yoxdur.</div>`;
     return;
   }
   if (!list.length) {
-    el.adminChanges.innerHTML = `<div class="empty-state-sm">No change requests match the current filters.</div>`;
+    el.adminChanges.innerHTML = `<div class="empty-state-sm">Cari filtrlərə uyğun dəyişiklik sorğusu yoxdur.</div>`;
     return;
   }
   el.adminChanges.innerHTML = pg.items
@@ -2427,11 +2674,11 @@ function renderAdminChanges() {
       const files = Array.isArray(cr.files) ? cr.files : [];
       return `<button type="button" class="admin-row admin-row-btn ${cr.id === selectedChangeId ? "selected" : ""}" data-change-id="${escapeHtml(cr.id)}">
         <div class="admin-row-main">
-          <span class="admin-row-title">${escapeHtml(cr.message || "(no message)")}</span>
-          <span class="badge badge-${escapeHtml(cr.status)}">${escapeHtml(cr.status)}</span>
-          ${cr.prMerged ? `<span class="badge badge-ok">merged</span>` : cr.prState ? `<span class="badge badge-info">PR ${escapeHtml(cr.prState)}</span>` : ""}
+          <span class="admin-row-title">${escapeHtml(cr.message || "(mesaj yoxdur)")}</span>
+          <span class="badge badge-${escapeHtml(cr.status)}">${escapeHtml(crStatusLabel(cr.status))}</span>
+          ${cr.prMerged ? `<span class="badge badge-ok">birləşdirildi</span>` : cr.prState ? `<span class="badge badge-info">PR ${escapeHtml(statusLabel(cr.prState))}</span>` : ""}
         </div>
-        <div class="admin-row-sub">${escapeHtml(cr.username || "")} · ${escapeHtml(projectLabel(cr.projectId))} · ${files.length} file${files.length === 1 ? "" : "s"} · +${cr.additions || 0} −${cr.deletions || 0} · ${escapeHtml(formatTimestamp(cr.updatedAt || cr.createdAt))}</div>
+        <div class="admin-row-sub">${escapeHtml(cr.username || "")} · ${escapeHtml(projectLabel(cr.projectId))} · ${files.length} fayl · +${cr.additions || 0} −${cr.deletions || 0} · ${escapeHtml(formatTimestamp(cr.updatedAt || cr.createdAt))}</div>
       </button>`;
     })
     .join("") + paginationHtml(st, pg.total, pg.pages);
@@ -2453,7 +2700,7 @@ async function loadChangeDetail(id) {
     updateChangeActionButtons(detail);
   } catch (err) {
     currentChangeDetail = null;
-    el.changeDetail.innerHTML = `<div class="ws-status error">${escapeHtml(err.message || "Could not load change request")}</div>`;
+    el.changeDetail.innerHTML = `<div class="ws-status error">${escapeHtml(err.message || "Dəyişiklik sorğusu yüklənmədi")}</div>`;
     updateChangeActionButtons(null);
   }
 }
@@ -2462,34 +2709,34 @@ function renderChangeDetail(detail) {
   const files = Array.isArray(detail.files) ? detail.files : [];
   const pushed = detail.pushed;
   const pushedHtml = pushed
-    ? `<div class="change-pushed">Pushed branch <code>${escapeHtml(pushed.branch || "")}</code> · commit <code>${escapeHtml(String(pushed.commitSha || "").slice(0, 12))}</code>${pushed.prUrl ? ` · <a href="${escapeHtml(pushed.prUrl)}" target="_blank" rel="noopener noreferrer">Pull request${detail.prNumber ? ` #${escapeHtml(detail.prNumber)}` : ""}</a>` : ""}${detail.prMerged ? " · <span class=\"badge badge-ok\">merged</span>" : detail.prState ? ` · <span class="badge badge-info">PR ${escapeHtml(detail.prState)}</span>` : ""}</div>`
+    ? `<div class="change-pushed">Göndərilən budaq <code>${escapeHtml(pushed.branch || "")}</code> · commit <code>${escapeHtml(String(pushed.commitSha || "").slice(0, 12))}</code>${pushed.prUrl ? ` · <a href="${escapeHtml(pushed.prUrl)}" target="_blank" rel="noopener noreferrer">Pull request${detail.prNumber ? ` #${escapeHtml(detail.prNumber)}` : ""}</a>` : ""}${detail.prMerged ? " · <span class=\"badge badge-ok\">birləşdirildi</span>" : detail.prState ? ` · <span class="badge badge-info">PR ${escapeHtml(statusLabel(detail.prState))}</span>` : ""}</div>`
     : "";
-  const errHtml = detail.pushError ? `<div class="ws-status error">Push error: ${escapeHtml(detail.pushError)}</div>` : "";
+  const errHtml = detail.pushError ? `<div class="ws-status error">Göndərmə xətası: ${escapeHtml(detail.pushError)}</div>` : "";
   const reviewHtml = detail.reviewComment
-    ? `<div class="change-review-note"><strong>Review comment:</strong> ${escapeHtml(detail.reviewComment)}</div>`
+    ? `<div class="change-review-note"><strong>Rəy şərhi:</strong> ${escapeHtml(detail.reviewComment)}</div>`
     : "";
-  const reviewMeta = `${detail.reviewedBy ? `Reviewed by ${escapeHtml(detail.reviewedBy)}` : ""}${detail.reviewedAt ? ` · ${escapeHtml(formatTimestamp(detail.reviewedAt))}` : ""}`;
+  const reviewMeta = `${detail.reviewedBy ? `Rəy verən: ${escapeHtml(detail.reviewedBy)}` : ""}${detail.reviewedAt ? ` · ${escapeHtml(formatTimestamp(detail.reviewedAt))}` : ""}`;
   const filesHtml = files.length
     ? files
         .map(
           (f) => `<div class="change-detail-file">
-            <div class="change-detail-file-head"><span class="badge badge-${escapeHtml(f.status)}">${escapeHtml(f.status)}</span> <span class="cf-path">${escapeHtml(f.path)}</span> <span class="cf-stats">${f.binary ? "binary" : `+${f.additions || 0} −${f.deletions || 0}`}</span></div>
-            ${f.binary ? `<div class="muted small" style="padding:6px 10px">Binary file</div>` : renderPatchHtml(f.patch)}
+            <div class="change-detail-file-head"><span class="badge badge-${escapeHtml(f.status)}">${escapeHtml(fileStatusLabel(f.status))}</span> <span class="cf-path">${escapeHtml(f.path)}</span> <span class="cf-stats">${f.binary ? "binar" : `+${f.additions || 0} −${f.deletions || 0}`}</span></div>
+            ${f.binary ? `<div class="muted small" style="padding:6px 10px">Binar fayl</div>` : renderPatchHtml(f.patch)}
           </div>`
         )
         .join("")
-    : `<div class="muted small">No files in this change request.</div>`;
+    : `<div class="muted small">Bu dəyişiklik sorğusunda fayl yoxdur.</div>`;
   el.changeDetail.innerHTML = `
     <div class="change-detail-head">
       <div class="admin-row-main">
-        <span class="admin-row-title">${escapeHtml(detail.message || "(no message)")}</span>
-        <span class="badge badge-${escapeHtml(detail.status)}">${escapeHtml(detail.status)}</span>
+        <span class="admin-row-title">${escapeHtml(detail.message || "(mesaj yoxdur)")}</span>
+        <span class="badge badge-${escapeHtml(detail.status)}">${escapeHtml(crStatusLabel(detail.status))}</span>
       </div>
-      <div class="admin-row-sub">${escapeHtml(detail.id)} · by ${escapeHtml(detail.username || "")} · ${escapeHtml(projectLabel(detail.projectId))} · ${escapeHtml(formatTimestamp(detail.createdAt))}</div>
-      <div class="admin-row-sub">Base commit: <code>${escapeHtml(String(detail.baseSha || "unknown").slice(0, 12))}</code>${reviewMeta ? ` · ${reviewMeta}` : ""}</div>
+      <div class="admin-row-sub">${escapeHtml(detail.id)} · müəllif: ${escapeHtml(detail.username || "")} · ${escapeHtml(projectLabel(detail.projectId))} · ${escapeHtml(formatTimestamp(detail.createdAt))}</div>
+      <div class="admin-row-sub">Baza commit: <code>${escapeHtml(String(detail.baseSha || "naməlum").slice(0, 12))}</code>${reviewMeta ? ` · ${reviewMeta}` : ""}</div>
     </div>
     ${pushedHtml}${errHtml}${reviewHtml}
-    <div class="change-detail-stats muted small">${files.length} file${files.length === 1 ? "" : "s"} · +${detail.additions || 0} −${detail.deletions || 0}</div>
+    <div class="change-detail-stats muted small">${files.length} fayl · +${detail.additions || 0} −${detail.deletions || 0}</div>
     <div class="change-detail-files">${filesHtml}</div>`;
 }
 
@@ -2506,28 +2753,28 @@ async function runChangeAction(action) {
         method: "POST",
         body: JSON.stringify(comment ? { comment } : {}),
       });
-      toast("Change request approved");
-      setChangeActionStatus("Approved. Ready to push.");
+      toast("Dəyişiklik sorğusu təsdiqləndi");
+      setChangeActionStatus("Təsdiqləndi. Göndərməyə hazırdır.");
     } else if (action === "reject") {
       await api(`/api/change-requests/${encodeURIComponent(id)}/reject`, {
         method: "POST",
         body: JSON.stringify(comment ? { comment } : {}),
       });
-      toast("Change request rejected");
-      setChangeActionStatus("Rejected.");
+      toast("Dəyişiklik sorğusu rədd edildi");
+      setChangeActionStatus("Rədd edildi.");
     } else if (action === "push") {
-      setChangeActionStatus("Pushing to GitHub…");
+      setChangeActionStatus("GitHub-a göndərilir…");
       try {
         const data = await api(`/api/change-requests/${encodeURIComponent(id)}/push`, { method: "POST", body: "{}" });
         const cr = data.changeRequest || data;
         const pushed = cr.pushed || (data.branch ? data : null);
         const link = pushed?.prUrl ? ` Pull request: ${pushed.prUrl}` : "";
-        toast("Pushed to GitHub");
-        setChangeActionStatus(`Pushed${pushed?.branch ? ` branch ${pushed.branch}` : ""}${pushed?.commitSha ? ` (${String(pushed.commitSha).slice(0, 12)})` : ""}.${link}`);
+        toast("GitHub-a göndərildi");
+        setChangeActionStatus(`Göndərildi${pushed?.branch ? `: ${pushed.branch} budağı` : ""}${pushed?.commitSha ? ` (${String(pushed.commitSha).slice(0, 12)})` : ""}.${link}`);
       } catch (err) {
         const cr = err.data?.changeRequest;
         const conflicts = err.data?.conflicts;
-        let msg = err.message || "Push failed";
+        let msg = err.message || "Göndərmə alınmadı";
         if (Array.isArray(conflicts) && conflicts.length) msg += `: ${conflicts.join(", ")}`;
         if (cr?.pushError && !msg.includes(cr.pushError)) msg += ` (${cr.pushError})`;
         toast(msg, true);
@@ -2536,8 +2783,8 @@ async function runChangeAction(action) {
     }
     await loadAdminChanges();
   } catch (err) {
-    toast(err.message || "Action failed", true);
-    setChangeActionStatus(err.message || "Action failed", true);
+    toast(err.message || "Əməliyyat alınmadı", true);
+    setChangeActionStatus(err.message || "Əməliyyat alınmadı", true);
     await loadAdminChanges().catch(() => {});
   } finally {
     updateChangeActionButtons(currentChangeDetail);
@@ -2554,9 +2801,9 @@ async function loadAdminAudit() {
   const list = Array.isArray(data) ? data : Array.isArray(data?.entries) ? data.entries : Array.isArray(data?.audit) ? data.audit : [];
   const pg = paginate(list, st);
   const countEl = $("#admin-audit-count");
-  if (countEl) countEl.textContent = `${pg.total} entr${pg.total === 1 ? "y" : "ies"}`;
+  if (countEl) countEl.textContent = `${pg.total} qeyd`;
   if (!list.length) {
-    el.adminAudit.innerHTML = `<div class="muted small">${st.q || st.action ? "No audit entries match the current filters." : "No audit entries yet."}</div>`;
+    el.adminAudit.innerHTML = `<div class="muted small">${st.q || st.action ? "Cari filtrlərə uyğun audit qeydi yoxdur." : "Hələ audit qeydi yoxdur."}</div>`;
     return;
   }
   el.adminAudit.innerHTML = pg.items
@@ -2565,7 +2812,7 @@ async function loadAdminAudit() {
       const bits = [e.projectId, e.targetId, detail].filter(Boolean).join(" · ");
       return `<div class="audit-row">
         <span class="audit-time">${escapeHtml(formatTimestamp(e.at))}</span>
-        <span class="badge badge-audit">${escapeHtml(e.action || "")}</span>
+        <span class="badge badge-audit">${escapeHtml(auditActionLabel(e.action || ""))}</span>
         <span class="audit-actor">${escapeHtml(e.actorUsername || "")}</span>
         <span class="audit-detail">${escapeHtml(bits)}</span>
       </div>`;
@@ -2583,8 +2830,8 @@ function currentWorkspacePath() {
 
 function updateWorkspaceLabel() {
   const path = currentWorkspacePath();
-  el.workspaceLabel.textContent = path || "No workspace";
-  el.workspaceLabel.title = path ? `Workspace: ${path}` : "Open workspace";
+  el.workspaceLabel.textContent = path || "İş sahəsi yoxdur";
+  el.workspaceLabel.title = path ? `İş sahəsi: ${path}` : "İş sahəsini aç";
 }
 
 function formatBytes(bytes) {
@@ -2637,7 +2884,7 @@ function applyWorkspaceInfo(data) {
 function renderWorkspaceRoots() {
   const roots = workspaceInfo.roots || [];
   if (!roots.length) {
-    el.workspaceRoots.innerHTML = `<span class="muted small">No shortcuts.</span>`;
+    el.workspaceRoots.innerHTML = `<span class="muted small">Qısayol yoxdur.</span>`;
     return;
   }
   el.workspaceRoots.innerHTML = roots
@@ -2651,7 +2898,7 @@ function renderWorkspaceRoots() {
 function renderWorkspaceRecent() {
   const recent = workspaceInfo.recent || [];
   if (!recent.length) {
-    el.workspaceRecent.innerHTML = `<div class="muted small">No recent workspaces yet.</div>`;
+    el.workspaceRecent.innerHTML = `<div class="muted small">Hələ son iş sahəsi yoxdur.</div>`;
     return;
   }
   el.workspaceRecent.innerHTML = recent
@@ -2663,16 +2910,16 @@ function renderWorkspaceRecent() {
 }
 
 function renderWorkspaceDirs(dirs) {
-  el.workspaceDirsCount.textContent = dirs.length ? `${dirs.length} folder${dirs.length === 1 ? "" : "s"}` : "";
+  el.workspaceDirsCount.textContent = dirs.length ? `${dirs.length} qovluq` : "";
   if (!dirs.length) {
-    el.workspaceDirs.innerHTML = `<div class="ws-empty muted small">No subfolders here.</div>`;
+    el.workspaceDirs.innerHTML = `<div class="ws-empty muted small">Burada alt qovluq yoxdur.</div>`;
     return;
   }
   const folderSvg = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z"/></svg>`;
   el.workspaceDirs.innerHTML = dirs
     .map(
       (d) =>
-        `<button class="ws-dir" type="button" data-ws-path="${escapeHtml(d.path)}" title="${escapeHtml(d.path)}">${folderSvg}<span class="ws-dir-name">${escapeHtml(d.name)}</span>${d.hidden ? `<span class="ws-hidden-tag">hidden</span>` : ""}</button>`
+        `<button class="ws-dir" type="button" data-ws-path="${escapeHtml(d.path)}" title="${escapeHtml(d.path)}">${folderSvg}<span class="ws-dir-name">${escapeHtml(d.name)}</span>${d.hidden ? `<span class="ws-hidden-tag">gizli</span>` : ""}</button>`
     )
     .join("");
 }
@@ -2691,7 +2938,7 @@ async function loadWorkspaceFolder(path) {
     setLocalStatus("");
   } catch (err) {
     if (token !== wsLoadToken) return;
-    const message = err.message || "Could not open folder";
+    const message = err.message || "Qovluq açılmadı";
     setLocalStatus(message, true);
     toast(message, true);
   }
@@ -2708,7 +2955,7 @@ function setWorkspaceTab(tab, { keepPickMode = false } = {}) {
   el.workspaceTabClone.setAttribute("aria-selected", local ? "false" : "true");
   if (!keepPickMode && wsBrowserMode !== "open") {
     wsBrowserMode = "open";
-    el.workspaceOpenBtn.textContent = "Open folder";
+    el.workspaceOpenBtn.textContent = "Qovluğu aç";
   }
   if (!local && el.workspaceParent.dataset.edited !== "1" && workspaceInfo.workspacesDir) {
     el.workspaceParent.value = workspaceInfo.workspacesDir;
@@ -2731,10 +2978,10 @@ async function openWorkspaceModal() {
   if (wsModalOpen) return;
   wsModalOpen = true;
   wsBrowserMode = "open";
-  el.workspaceOpenBtn.textContent = "Open folder";
+  el.workspaceOpenBtn.textContent = "Qovluğu aç";
   setLocalStatus("");
   if (!wsCloneBusy) {
-    setCloneProgressHtml(`<span class="muted small">No clone in progress.</span>`);
+    setCloneProgressHtml(`<span class="muted small">Klonlama davam etmir.</span>`);
   }
   el.workspaceModal.classList.remove("hidden");
   setWorkspaceTab(wsCloneBusy ? "clone" : "local");
@@ -2742,7 +2989,7 @@ async function openWorkspaceModal() {
     const data = await api("/api/workspaces");
     applyWorkspaceInfo(data);
   } catch (err) {
-    toast(err.message || "Could not load workspaces", true);
+    toast(err.message || "İş sahələri yüklənmədi", true);
   }
   if (!wsModalOpen) return;
   renderWorkspaceRoots();
@@ -2760,14 +3007,14 @@ function closeWorkspaceModal() {
   el.workspaceModal.classList.add("hidden");
   if (wsBrowserMode !== "open") {
     wsBrowserMode = "open";
-    el.workspaceOpenBtn.textContent = "Open folder";
+    el.workspaceOpenBtn.textContent = "Qovluğu aç";
   }
 }
 
 function adoptOpenedSession(data, { toastMessage } = {}) {
   const meta = data.meta || {
     id: data.sessionId,
-    title: `Session ${String(data.sessionId || "").slice(-6)}`,
+    title: `Sessiya ${String(data.sessionId || "").slice(-6)}`,
     cwd: data.workspace || "",
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -2798,7 +3045,7 @@ function adoptOpenedSession(data, { toastMessage } = {}) {
 async function openWorkspace(path, { successToast } = {}) {
   const target = String(path || "").trim();
   if (!target) {
-    const message = "Choose a folder first.";
+    const message = "Əvvəlcə qovluq seçin.";
     if (wsModalOpen) setLocalStatus(message, true);
     toast(message, true);
     return false;
@@ -2806,16 +3053,16 @@ async function openWorkspace(path, { successToast } = {}) {
   if (wsOpenBusy) return false;
   wsOpenBusy = true;
   el.workspaceOpenBtn.disabled = true;
-  if (wsModalOpen) setLocalStatus(`Opening ${target}…`);
+  if (wsModalOpen) setLocalStatus(`Açılır: ${target}…`);
   try {
     const data = await api("/api/workspaces/open", { method: "POST", body: JSON.stringify({ path: target }) });
     const where = data.meta?.cwd || data.workspace || target;
-    adoptOpenedSession(data, { toastMessage: successToast || `Opened ${where}` });
+    adoptOpenedSession(data, { toastMessage: successToast || `Açıldı: ${where}` });
     closeWorkspaceModal();
     refreshWorkspaceInfoInBackground();
     return true;
   } catch (err) {
-    const message = err.message || "Could not open folder";
+    const message = err.message || "Qovluq açılmadı";
     if (wsModalOpen) {
       if (wsTab === "local") setLocalStatus(message, true);
       else setCloneProgressHtml(cloneProgressMarkup({ label: message, spinner: false, error: true }));
@@ -2833,13 +3080,13 @@ async function handleWorkspaceOpenClick() {
   if (wsBrowserMode === "pick-parent") {
     const chosen = typed || wsBrowserPath;
     if (!chosen) {
-      setLocalStatus("Choose a folder first.", true);
+      setLocalStatus("Əvvəlcə qovluq seçin.", true);
       return;
     }
     el.workspaceParent.value = chosen;
     el.workspaceParent.dataset.edited = "1";
     wsBrowserMode = "open";
-    el.workspaceOpenBtn.textContent = "Open folder";
+    el.workspaceOpenBtn.textContent = "Qovluğu aç";
     setLocalStatus("");
     setWorkspaceTab("clone");
     el.workspaceRepo.focus();
@@ -2852,14 +3099,14 @@ async function revealWorkspace() {
   if (!isAdmin()) return;
   const path = currentWorkspacePath();
   if (!path) {
-    toast("No workspace to reveal", true);
+    toast("Göstəriləcək iş sahəsi yoxdur", true);
     return;
   }
   try {
     await api("/api/workspaces/reveal", { method: "POST", body: JSON.stringify({ path }) });
-    toast("Opened in file manager");
+    toast("Fayl menecerində açıldı");
   } catch (err) {
-    toast(err.message || "Could not reveal workspace", true);
+    toast(err.message || "İş sahəsi göstərilmədi", true);
   }
 }
 
@@ -2869,7 +3116,7 @@ async function cloneWorkspace() {
   const branch = el.workspaceBranch.value.trim();
   const parentDir = el.workspaceParent.value.trim();
   if (!repo) {
-    const message = "Enter a GitHub repository (owner/repo).";
+    const message = "GitHub repozitoriyası daxil edin (owner/repo).";
     setCloneProgressHtml(cloneProgressMarkup({ label: message, spinner: false, error: true }));
     toast(message, true);
     el.workspaceRepo.focus();
@@ -2878,8 +3125,8 @@ async function cloneWorkspace() {
   wsCloneBusy = true;
   const originalLabel = el.workspaceCloneBtn.textContent;
   el.workspaceCloneBtn.disabled = true;
-  el.workspaceCloneBtn.textContent = "Cloning…";
-  setCloneProgressHtml(cloneProgressMarkup({ label: "Preparing clone…" }));
+  el.workspaceCloneBtn.textContent = "Klonlanır…";
+  setCloneProgressHtml(cloneProgressMarkup({ label: "Klonlama hazırlanır…" }));
   try {
     const body = { repo };
     if (branch) body.branch = branch;
@@ -2891,10 +3138,10 @@ async function cloneWorkspace() {
     });
     if (res.status === 409) {
       const data = await res.json().catch(() => ({}));
-      const message = data.error || "Folder already exists";
+      const message = translateServerError(data.error || "Qovluq artıq mövcuddur");
       const cwd = data.cwd || "";
       const actions = cwd
-        ? `<div class="ws-progress-actions"><button class="btn-primary btn-sm" type="button" data-ws-open-existing="${escapeHtml(cwd)}">Open existing folder</button></div>`
+        ? `<div class="ws-progress-actions"><button class="btn-primary btn-sm" type="button" data-ws-open-existing="${escapeHtml(cwd)}">Mövcud qovluğu aç</button></div>`
         : "";
       setCloneProgressHtml(cloneProgressMarkup({ label: message, spinner: false, error: true, actions }));
       toast(message, true);
@@ -2902,9 +3149,9 @@ async function cloneWorkspace() {
     }
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || `Clone failed (HTTP ${res.status})`);
+      throw new Error(translateServerError(data.error || `Klonlama alınmadı (HTTP ${res.status})`));
     }
-    if (!res.body) throw new Error("Streaming is not supported in this browser.");
+    if (!res.body) throw new Error("Bu brauzer streaming-i dəstəkləmir.");
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -2923,7 +3170,7 @@ async function cloneWorkspace() {
       if (msg.type === "start") {
         const who = msg.repo || repo;
         const ref = msg.branch ? ` @ ${msg.branch}` : "";
-        setCloneProgressHtml(cloneProgressMarkup({ label: `Downloading ${who}${ref}…`, pct: 0 }));
+        setCloneProgressHtml(cloneProgressMarkup({ label: `Yüklənir ${who}${ref}…`, pct: 0 }));
       } else if (msg.type === "progress") {
         if (msg.phase === "download") {
           const received = Number(msg.received) || 0;
@@ -2932,19 +3179,19 @@ async function cloneWorkspace() {
           const detail =
             total && total > 0
               ? `${formatBytes(received)} / ${formatBytes(total)} (${Math.round(pct)}%)`
-              : `${formatBytes(received)} downloaded`;
-          setCloneProgressHtml(cloneProgressMarkup({ label: `Downloading… ${detail}`, pct }));
+              : `${formatBytes(received)} yükləndi`;
+          setCloneProgressHtml(cloneProgressMarkup({ label: `Yüklənir… ${detail}`, pct }));
         } else if (msg.phase === "extract") {
           const current = Number(msg.current) || 0;
           const total = Number(msg.total) || 0;
           const pct = total > 0 ? Math.min(100, (current / total) * 100) : null;
-          const detail = total > 0 ? `${current} / ${total} files` : `${current} files`;
-          setCloneProgressHtml(cloneProgressMarkup({ label: `Extracting… ${detail}`, pct }));
+          const detail = total > 0 ? `${current} / ${total} fayl` : `${current} fayl`;
+          setCloneProgressHtml(cloneProgressMarkup({ label: `Çıxarılır… ${detail}`, pct }));
         }
       } else if (msg.type === "done") {
         doneMsg = msg;
       } else if (msg.type === "error") {
-        streamError = new Error(msg.error || "Clone failed");
+        streamError = new Error(translateServerError(msg.error || "Klonlama alınmadı"));
       }
     };
     while (true) {
@@ -2969,17 +3216,17 @@ async function cloneWorkspace() {
     buffer += decoder.decode();
     if (!streamError && buffer.trim()) handleLine(buffer);
     if (streamError) throw streamError;
-    if (!doneMsg) throw new Error("Clone finished without a completion message.");
+    if (!doneMsg) throw new Error("Klonlama tamamlanma mesajı olmadan bitdi.");
     const cwd = doneMsg.cwd;
-    if (!cwd) throw new Error("Clone did not return a destination folder.");
+    if (!cwd) throw new Error("Klonlama hədəf qovluğu qaytarmadı.");
     const files = Number(doneMsg.files) || 0;
     const who = doneMsg.repo || repo;
     setCloneProgressHtml(
-      cloneProgressMarkup({ label: `Cloned ${who} (${files} file${files === 1 ? "" : "s"}) into ${cwd}. Opening…`, pct: 100 })
+      cloneProgressMarkup({ label: `${who} klonlandı (${files} fayl), hədəf: ${cwd}. Açılır…`, pct: 100 })
     );
-    await openWorkspace(cwd, { successToast: `Cloned ${who} into ${cwd}` });
+    await openWorkspace(cwd, { successToast: `${who} klonlandı: ${cwd}` });
   } catch (err) {
-    const message = err?.message || "Clone failed";
+    const message = err?.message || "Klonlama alınmadı";
     if (wsModalOpen) {
       setCloneProgressHtml(cloneProgressMarkup({ label: message, spinner: false, error: true }));
     }
@@ -2987,30 +3234,30 @@ async function cloneWorkspace() {
   } finally {
     wsCloneBusy = false;
     el.workspaceCloneBtn.disabled = false;
-    el.workspaceCloneBtn.textContent = originalLabel || "Clone repository";
+    el.workspaceCloneBtn.textContent = originalLabel || "Repozitoriyanı klonla";
   }
 }
 
 function setConnection(kind) {
   el.connDot.className = `dot ${kind === "ok" ? "dot-ok" : kind === "off" ? "dot-off" : "dot-pending"}`;
-  el.connText.textContent = kind === "ok" ? "runtime connected" : kind === "off" ? "runtime offline" : "connecting…";
+  el.connText.textContent = kind === "ok" ? "runtime qoşulub" : kind === "off" ? "runtime oflayn" : "qoşulur…";
   const pill = $("#topbar-conn");
   if (pill) {
     pill.className = `conn-pill ${kind === "ok" ? "ok" : kind === "off" ? "off" : "pending"}`;
     const label = $("#topbar-conn-label");
-    if (label) label.textContent = kind === "ok" ? "connected" : kind === "off" ? "offline" : "connecting";
+    if (label) label.textContent = kind === "ok" ? "qoşulub" : kind === "off" ? "oflayn" : "qoşulur";
   }
   const sbDot = $("#sb-conn-dot");
   if (sbDot) sbDot.className = `sb-dot ${kind === "ok" ? "ok" : kind === "off" ? "off" : "pending"}`;
   const sbText = $("#sb-conn-text");
-  if (sbText) sbText.textContent = kind === "ok" ? "connected" : kind === "off" ? "runtime offline" : "connecting";
+  if (sbText) sbText.textContent = kind === "ok" ? "qoşulub" : kind === "off" ? "runtime oflayn" : "qoşulur";
 }
 
 async function createSession() {
   if (creatingSession) return;
   if (isDeveloper()) {
     if (!activeProjectId) {
-      toast("Choose a project first", true);
+      toast("Əvvəlcə layihə seçin", true);
       return;
     }
     creatingSession = true;
@@ -3021,7 +3268,7 @@ async function createSession() {
       const wsPath = data.workspace?.path || data.workspace?.dir || data.meta?.cwd || "";
       const meta = data.meta || {
         id: data.sessionId,
-        title: `Session ${String(data.sessionId || "").slice(-6)}`,
+        title: `Sessiya ${String(data.sessionId || "").slice(-6)}`,
         cwd: wsPath,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -3036,7 +3283,7 @@ async function createSession() {
       updateProjectUi();
       updateWorkspaceLabel();
     } catch (err) {
-      toast(err.message || "Could not create session", true);
+      toast(err.message || "Sessiya yaradılmadı", true);
     } finally {
       creatingSession = false;
       el.newSession.disabled = false;
@@ -3047,7 +3294,7 @@ async function createSession() {
   el.newSession.disabled = true;
   try {
     const data = await api("/api/sessions", { method: "POST", body: JSON.stringify({}) });
-    const meta = data.meta || { id: data.sessionId, title: `Session ${data.sessionId.slice(-6)}`, cwd: "", createdAt: Date.now(), updatedAt: Date.now() };
+    const meta = data.meta || { id: data.sessionId, title: `Sessiya ${data.sessionId.slice(-6)}`, cwd: "", createdAt: Date.now(), updatedAt: Date.now() };
     if (!metaSessions.some((m) => m.id === meta.id)) metaSessions.unshift(meta);
     const prev = sessions.get(data.sessionId);
     const s = blankSession(data.sessionId, meta);
@@ -3064,7 +3311,7 @@ async function createSession() {
     scrollToBottom();
     el.prompt.focus();
   } catch (err) {
-    toast(err.message || "Could not create session", true);
+    toast(err.message || "Sessiya yaradılmadı", true);
   } finally {
     creatingSession = false;
     el.newSession.disabled = false;
@@ -3076,7 +3323,7 @@ async function loadSession(id, { silent = false } = {}) {
   try {
     const data = await api(`/api/sessions/${encodeURIComponent(id)}/load`, { method: "POST", body: "{}" });
     if (token !== loadToken) return;
-    const meta = data.meta || metaSessions.find((m) => m.id === id) || { id, title: `Session ${id.slice(-6)}`, cwd: "", createdAt: Date.now(), updatedAt: Date.now() };
+    const meta = data.meta || metaSessions.find((m) => m.id === id) || { id, title: `Sessiya ${id.slice(-6)}`, cwd: "", createdAt: Date.now(), updatedAt: Date.now() };
     if (!metaSessions.some((m) => m.id === meta.id)) metaSessions.unshift(meta);
     const prev = sessions.get(id);
     const s = blankSession(id, meta);
@@ -3103,7 +3350,7 @@ async function loadSession(id, { silent = false } = {}) {
     scrollToBottom();
     restoreDraft(id);
   } catch (err) {
-    if (!silent) toast(err.message || "Could not load session", true);
+    if (!silent) toast(err.message || "Sessiya yüklənmədi", true);
   }
 }
 
@@ -3131,7 +3378,7 @@ async function sendPrompt() {
   const s = activeSession();
   if (!s || s.busy) return;
   if (creatingSession) {
-    toast("Creating session…");
+    toast("Sessiya yaradılır…");
     return;
   }
   const text = el.prompt.value.trim();
@@ -3161,9 +3408,9 @@ async function sendPrompt() {
     s.stopReason = "failure";
     const budget = err.status === 402;
     const msg = budget
-      ? `${err.message || "AI usage budget exceeded"}${err.data?.reason ? ` (${err.data.reason} budget)` : ""} — see Usage for details.`
+      ? `${err.message || "AI istifadə büdcəsi aşıldı"}${err.data?.reason ? ` (${budgetReasonLabel(err.data.reason)} büdcəsi)` : ""}. Təfərrüat üçün İstifadə bölməsinə baxın.`
       : err.message || String(err);
-    s.items.push({ id: nextItemId++, type: "error", title: budget ? "AI usage budget exceeded" : "Send failed", text: msg, live: false });
+    s.items.push({ id: nextItemId++, type: "error", title: budget ? "AI istifadə büdcəsi aşıldı" : "Göndərmə alınmadı", text: msg, live: false });
     renderTopbar();
     renderSessionList();
     scheduleSync();
@@ -3176,9 +3423,9 @@ async function cancelTurn() {
   if (!s || !s.busy) return;
   try {
     await api(`/api/sessions/${encodeURIComponent(s.id)}/cancel`, { method: "POST", body: "{}" });
-    toast("Stopping…");
+    toast("Dayandırılır…");
   } catch (err) {
-    toast(err.message || "Cancel failed", true);
+    toast(err.message || "Ləğv etmək alınmadı", true);
   }
 }
 
@@ -3194,7 +3441,7 @@ async function changeConfig(configId, value) {
     renderModelControls(s);
     renderTopbar();
   } catch (err) {
-    toast(err.message || "Could not update setting", true);
+    toast(err.message || "Tənzimləmə yenilənmədi", true);
     renderModelControls(s);
   }
 }
@@ -3207,9 +3454,9 @@ async function forkSession() {
     if (data.meta && !metaSessions.some((m) => m.id === data.meta.id)) metaSessions.unshift(data.meta);
     renderSessionList();
     await loadSession(data.sessionId);
-    toast("Session forked");
+    toast("Sessiya budaqlandı");
   } catch (err) {
-    toast(err.message || "Fork failed", true);
+    toast(err.message || "Budaqlama alınmadı", true);
   }
 }
 
@@ -3227,25 +3474,25 @@ async function deleteSession(id) {
       renderSessionList();
     }
   } catch (err) {
-    toast(err.message || "Could not forget session", true);
+    toast(err.message || "Sessiya unudulmadı", true);
   }
 }
 
 function exportTranscript() {
   const s = activeSession();
   if (!s) return;
-  const lines = [`# ${s.title || "Session"}`, "", `- Session: \`${s.id}\``, `- Workspace: \`${s.cwd || ""}\``, ""];
+  const lines = [`# ${s.title || "Sessiya"}`, "", `- Sessiya: \`${s.id}\``, `- İş sahəsi: \`${s.cwd || ""}\``, ""];
   for (const item of s.items) {
-    if (item.type === "user") lines.push("## User", "", item.text, "");
+    if (item.type === "user") lines.push("## İstifadəçi", "", item.text, "");
     else if (item.type === "assistant") lines.push("## Assistant", "", item.text, "");
-    else if (item.type === "thought") lines.push("<details><summary>Reasoning</summary>", "", item.text, "", "</details>", "");
+    else if (item.type === "thought") lines.push("<details><summary>Düşünmə</summary>", "", item.text, "", "</details>", "");
     else if (item.type === "tool") {
       const { output, error } = toolOutput(item);
-      lines.push(`### Tool: ${item.title} (${item.status})`, "");
+      lines.push(`### Alət: ${item.title} (${statusLabel(item.status)})`, "");
       if (item.rawInput !== undefined) lines.push("```json", JSON.stringify(item.rawInput, null, 2), "```", "");
       if (output) lines.push("```text", output, "```", "");
-      if (error) lines.push("Error:", "```text", error, "```", "");
-    } else if (item.type === "error") lines.push(`> **${item.title || "Error"}**: ${item.text}`, "");
+      if (error) lines.push("Xəta:", "```text", error, "```", "");
+    } else if (item.type === "error") lines.push(`> **${item.title || "Xəta"}**: ${item.text}`, "");
     else if (item.type === "notice") lines.push(`> ${item.text}`, "");
   }
   const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
@@ -3384,9 +3631,9 @@ function handleEvent(msg) {
       if (s._turnStopNotice) {
         s._turnStopNotice = false;
       } else if (s.stopReason && s.stopReason !== "end_turn" && s.stopReason !== "cancelled") {
-        s.items.push({ id: nextItemId++, type: "notice", text: `Turn ended: ${s.stopReason}`, live: false });
+        s.items.push({ id: nextItemId++, type: "notice", text: `Növbə bitdi: ${s.stopReason}`, live: false });
       } else if (s.stopReason === "cancelled") {
-        s.items.push({ id: nextItemId++, type: "notice", text: "Turn cancelled", live: false });
+        s.items.push({ id: nextItemId++, type: "notice", text: "Növbə ləğv edildi", live: false });
       }
       const meta = metaSessions.find((m) => m.id === msg.sessionId);
       if (meta) meta.updatedAt = Date.now();
@@ -3411,12 +3658,12 @@ function handleEvent(msg) {
       markLiveClosed(s, "assistant");
       markLiveClosed(s, "thought");
       closeLive(s, ["assistant", "thought"]);
-      s.items.push({ id: nextItemId++, type: "error", title: "Turn failed", text: msg.message || "Unknown error", live: false });
+      s.items.push({ id: nextItemId++, type: "error", title: "Növbə uğursuz oldu", text: msg.message || "Naməlum xəta", live: false });
       if (msg.sessionId === activeId) {
         renderTopbar();
         renderSessionList();
         scheduleSync();
-        toast(msg.message || "Turn failed", true);
+        toast(msg.message || "Növbə uğursuz oldu", true);
       } else {
         renderSessionList();
       }
@@ -3436,7 +3683,7 @@ function handleEvent(msg) {
     case "acp_exit": {
       connected = false;
       setConnection("off");
-      toast("jcode runtime exited. Restart the Aether server.", true);
+      toast("jcode runtime-dan çıxdı. Aether serverini yenidən başladın.", true);
       break;
     }
     case "notification": {
@@ -3516,11 +3763,11 @@ function setTheme(theme) {
   const labels = {
     "aether-dark": "Aether Dark",
     "aether-light": "Aether Light",
-    midnight: "Midnight",
-    graphite: "Graphite",
-    emerald: "Emerald",
+    midnight: "Gecə yarısı",
+    graphite: "Qrafit",
+    emerald: "Zümrüd",
     nord: "Nord",
-    "high-contrast": "High Contrast",
+    "high-contrast": "Yüksək Kontrast",
   };
   if (el.themeLabel) el.themeLabel.textContent = labels[theme] || theme;
   const top = $("#theme-select-top");
@@ -3583,7 +3830,7 @@ el.workspaceModal.addEventListener("click", (event) => {
 el.workspaceTabLocal.addEventListener("click", () => {
   if (wsBrowserMode === "pick-parent") {
     wsBrowserMode = "open";
-    el.workspaceOpenBtn.textContent = "Open folder";
+    el.workspaceOpenBtn.textContent = "Qovluğu aç";
     setLocalStatus("");
   }
   setWorkspaceTab("local");
@@ -3614,9 +3861,9 @@ el.workspaceUp.addEventListener("click", () => {
 el.workspaceOpenBtn.addEventListener("click", () => handleWorkspaceOpenClick());
 el.workspaceParentPick.addEventListener("click", () => {
   wsBrowserMode = "pick-parent";
-  el.workspaceOpenBtn.textContent = "Use this folder";
+  el.workspaceOpenBtn.textContent = "Bu qovluqdan istifadə et";
   setWorkspaceTab("local", { keepPickMode: true });
-  setLocalStatus("Browse to a folder, then click “Use this folder” as the clone destination parent.");
+  setLocalStatus("Klonlama hədəfi üçün qovluğa keçin və “Bu qovluqdan istifadə et” düyməsini basın.");
 });
 el.workspaceParent.addEventListener("input", () => {
   el.workspaceParent.dataset.edited = "1";
@@ -3716,7 +3963,7 @@ el.permissionProject.addEventListener("change", async () => {
   try {
     await loadAdminPermissions();
   } catch (err) {
-    toast(err.message || "Could not load permissions", true);
+    toast(err.message || "İcazələr yüklənmədi", true);
   }
 });
 el.permissionUser.addEventListener("change", () => syncPermissionFields());
@@ -3732,7 +3979,7 @@ el.adminChanges.addEventListener("click", async (event) => {
   try {
     await loadChangeDetail(selectedChangeId);
   } catch (err) {
-    toast(err.message || "Could not load change request", true);
+    toast(err.message || "Dəyişiklik sorğusu yüklənmədi", true);
   }
 });
 el.changeApproveBtn.addEventListener("click", () => runChangeAction("approve"));
@@ -3740,7 +3987,7 @@ el.changeRejectBtn.addEventListener("click", () => runChangeAction("reject"));
 el.changePushBtn.addEventListener("click", () => runChangeAction("push"));
 
 el.attachSession.addEventListener("click", async () => {
-  const id = window.prompt("Paste a jcode session id to attach:");
+  const id = window.prompt("Əlavə etmək üçün jcode sessiya ID-sini yapışdırın:");
   if (!id) return;
   const trimmed = id.trim();
   if (!trimmed) return;
@@ -3765,7 +4012,7 @@ el.sessionList.addEventListener("click", (event) => {
     const id = rename.dataset.renameId;
     const meta = metaSessions.find((m) => m.id === id);
     if (!meta) return;
-    const next = window.prompt("Rename session", meta.title || "");
+    const next = window.prompt("Sessiyanı adlandır", meta.title || "");
     if (next === null) return;
     const title = next.trim();
     if (!title) return;
@@ -3892,10 +4139,10 @@ el.messages.addEventListener("click", async (event) => {
     const code = copyBtn.closest(".code-block")?.querySelector("code")?.textContent || "";
     try {
       await navigator.clipboard.writeText(code);
-      copyBtn.textContent = "Copied";
-      setTimeout(() => (copyBtn.textContent = "Copy"), 1200);
+      copyBtn.textContent = "Kopyalandı";
+      setTimeout(() => (copyBtn.textContent = "Kopyala"), 1200);
     } catch {
-      toast("Clipboard unavailable", true);
+      toast("Mübadilə buferi əlçatan deyil", true);
     }
   }
 });
@@ -3933,10 +4180,10 @@ el.messages.addEventListener("click", async (event) => {
     const text = pre?.textContent || "";
     try {
       await navigator.clipboard.writeText(text);
-      copyTool.textContent = "Copied";
-      setTimeout(() => (copyTool.textContent = "Copy"), 1200);
+      copyTool.textContent = "Kopyalandı";
+      setTimeout(() => (copyTool.textContent = "Kopyala"), 1200);
     } catch {
-      toast("Clipboard unavailable", true);
+      toast("Mübadilə buferi əlçatan deyil", true);
     }
     return;
   }
@@ -3946,10 +4193,10 @@ el.messages.addEventListener("click", async (event) => {
     const text = msg?.querySelector(".md")?.textContent || msg?.querySelector(".bubble-user")?.textContent || "";
     try {
       await navigator.clipboard.writeText(text);
-      copyMsg.textContent = "Copied";
-      setTimeout(() => (copyMsg.textContent = "Copy"), 1200);
+      copyMsg.textContent = "Kopyalandı";
+      setTimeout(() => (copyMsg.textContent = "Kopyala"), 1200);
     } catch {
-      toast("Clipboard unavailable", true);
+      toast("Mübadilə buferi əlçatan deyil", true);
     }
   }
 });
@@ -4030,7 +4277,7 @@ async function startApp() {
       showAuthScreen();
       return;
     }
-    toast("Could not reach Aether server", true);
+    toast("Aether serverinə çatmaq mümkün olmadı", true);
   }
   if (isMultiUser()) {
     if (state?.user) authState.user = state.user;
@@ -4125,13 +4372,15 @@ if (ui.sessionSearch) el.sessionSearch = ui.sessionSearch;
 const THEME_LABELS = {
   "aether-dark": "Aether Dark",
   "aether-light": "Aether Light",
-  midnight: "Midnight",
-  graphite: "Graphite",
-  emerald: "Emerald",
+  midnight: "Gecə yarısı",
+  graphite: "Qrafit",
+  emerald: "Zümrüd",
   nord: "Nord",
-  "high-contrast": "High Contrast",
+  "high-contrast": "Yüksək Kontrast",
 };
 const VIEW_NAMES = ["chat", "overview", "files", "changes", "tasks", "usage", "terminal", "notifications"];
+const VIEW_LABELS = { chat: "Söhbət", overview: "İcmal", files: "Fayllar", changes: "Dəyişikliklər", tasks: "Tapşırıqlar", usage: "İstifadə", terminal: "Terminal", notifications: "Bildirişlər" };
+function viewLabel(v) { return VIEW_LABELS[v] || v; }
 let currentView = "chat";
 
 // ---- Settings (server persisted via /api/settings) -------------------------
@@ -4199,7 +4448,7 @@ function syncSettingsControls() {
   if (themeTop) themeTop.value = d.theme || "aether-dark";
   if (typeof Notification !== "undefined") {
     const perm = $("#settings-notif-perm");
-    if (perm) perm.textContent = `Browser permission: ${Notification.permission}. Desktop notifications only fire while Aether is open in this browser.`;
+    if (perm) perm.textContent = `Brauzer icazəsi: ${Notification.permission}. Masaüstü bildirişləri yalnız Aether bu brauzerdə açıq olduqda göstərilir.`;
   }
 }
 
@@ -4228,10 +4477,10 @@ async function saveSettings() {
       syncSettingsControls();
     }
     settingsState.serverAvailable = true;
-    setSettingsSaveState("Saved");
+    setSettingsSaveState("Yadda saxlanıldı");
   } catch (err) {
     settingsState.serverAvailable = false;
-    setSettingsSaveState("Server save failed — preferences kept locally for this browser");
+    setSettingsSaveState("Serverdə yadda saxlama alınmadı, tərcihlər bu brauzerdə lokal saxlanıldı");
   }
 }
 
@@ -4244,14 +4493,14 @@ async function loadSettings() {
     settingsState.error = "";
   } catch (err) {
     settingsState.serverAvailable = false;
-    settingsState.error = err.message || "Settings endpoint unavailable";
+    settingsState.error = err.message || "Tənzimləmələr xidməti əlçatan deyil";
     // keep local defaults; do not invent server values
   }
   settingsState.loaded = true;
   applySettingsToDom();
   syncSettingsControls();
   settingsState.ready = true;
-  setSettingsSaveState(settingsState.serverAvailable ? "" : "Settings endpoint unavailable — using local preferences");
+  setSettingsSaveState(settingsState.serverAvailable ? "" : "Tənzimləmələr xidməti əlçatan deyil, lokal tərcihlər istifadə olunur");
   updateSettingsAccountUi();
 }
 
@@ -4259,7 +4508,7 @@ function updateSettingsAccountUi() {
   const user = authState.user;
   const acc = $("#settings-account-text");
   if (acc) {
-    acc.textContent = user ? `${user.username} · ${user.role}${isMultiUser() ? "" : " (local mode)"}` : "Not signed in";
+    acc.textContent = user ? `${user.username} · ${roleLabel(user.role)}${isMultiUser() ? "" : " (lokal rejim)"}` : "Daxil olunmayıb";
   }
   const mfaStatus = $("#settings-mfa-status");
   const setupBtn = $("#mfa-setup-btn");
@@ -4267,10 +4516,10 @@ function updateSettingsAccountUi() {
   const enabled = Boolean(user?.mfaEnabled);
   if (mfaStatus) {
     mfaStatus.textContent = !isMultiUser()
-      ? "Not available in local (single-user) mode."
+      ? "Lokal (tək istifadəçili) rejimdə əlçatan deyil."
       : enabled
-        ? "Enabled for this account."
-        : "Not enabled. Add a TOTP authenticator app for two-step sign-in.";
+        ? "Bu hesab üçün aktivdir."
+        : "Aktiv deyil. İkiaddımlı giriş üçün TOTP doğrulama proqramı əlavə edin.";
   }
   if (setupBtn) setupBtn.classList.toggle("hidden", enabled || !isMultiUser());
   if (disableBox) disableBox.classList.toggle("hidden", !enabled);
@@ -4335,7 +4584,7 @@ async function startMfaSetup() {
     const code = $("#mfa-code");
     if (code) { code.value = ""; code.focus(); }
   } catch (err) {
-    showMfaMessage(err.status === 404 ? "MFA setup endpoint is not available on this server yet." : err.message || "Could not start MFA setup", true);
+    showMfaMessage(err.status === 404 ? "MFA quraşdırma xidməti bu serverdə hələ əlçatan deyil." : err.message || "MFA quraşdırması başladılmadı", true);
   }
 }
 
@@ -4343,7 +4592,7 @@ async function enableMfa() {
   clearMfaMessages();
   const code = ($("#mfa-code")?.value || "").trim();
   if (!/^\d{6}$/.test(code)) {
-    showMfaMessage("Enter the 6-digit code from your authenticator app.", true);
+    showMfaMessage("Doğrulama proqramınızdakı 6 rəqəmli kodu daxil edin.", true);
     return;
   }
   const btn = $("#mfa-enable-btn");
@@ -4353,11 +4602,11 @@ async function enableMfa() {
     if (data.user) authState.user = data.user;
     pendingMfaSecret = "";
     $("#mfa-setup-box")?.classList.add("hidden");
-    showMfaMessage("MFA enabled. You will be asked for a code at next sign-in.", false);
+    showMfaMessage("MFA aktivləşdirildi. Növbəti girişdə kod tələb olunacaq.", false);
     updateSettingsAccountUi();
-    toast("Two-factor authentication enabled");
+    toast("İki addımlı doğrulama aktivləşdirildi");
   } catch (err) {
-    showMfaMessage(err.message || "Could not enable MFA", true);
+    showMfaMessage(err.message || "MFA aktivləşdirilmədi", true);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -4368,7 +4617,7 @@ async function disableMfa() {
   const password = $("#mfa-disable-password")?.value || "";
   const code = ($("#mfa-disable-code")?.value || "").trim();
   if (!password || !/^\d{6}$/.test(code)) {
-    showMfaMessage("Enter your current password and 6-digit code.", true);
+    showMfaMessage("Cari şifrənizi və 6 rəqəmli kodu daxil edin.", true);
     return;
   }
   const btn = $("#mfa-disable-btn");
@@ -4380,11 +4629,11 @@ async function disableMfa() {
     const c = $("#mfa-disable-code");
     if (p) p.value = "";
     if (c) c.value = "";
-    showMfaMessage("MFA disabled for this account.", false);
+    showMfaMessage("Bu hesab üçün MFA deaktiv edildi.", false);
     updateSettingsAccountUi();
-    toast("Two-factor authentication disabled");
+    toast("İki addımlı doğrulama deaktiv edildi");
   } catch (err) {
-    showMfaMessage(err.message || "Could not disable MFA", true);
+    showMfaMessage(err.message || "MFA deaktiv edilmədi", true);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -4439,30 +4688,30 @@ function trapFocusKeydown(event) {
 
 // ---- Chrome sync -----------------------------------------------------------
 function deriveAgentActivity(s) {
-  if (!s) return "idle";
+  if (!s) return "boşda";
   if (s.busy) {
     const last = s.items[s.items.length - 1];
     if (last) {
-      if (last.type === "notice" && /retry/i.test(last.title || "")) return "retrying…";
+      if (last.type === "notice" && /retry/i.test(last.title || "")) return "yenidən cəhd edilir…";
       if (last.type === "tool") {
         const st = last.status || "pending";
         if (st === "pending" || st === "in_progress") {
           const kind = String(last.kind || "tool").toLowerCase();
-          if (kind.includes("read")) return "reading files…";
-          if (kind.includes("edit") || kind.includes("write")) return "editing files…";
-          if (kind.includes("execute") || kind.includes("bash") || kind.includes("shell")) return "executing command…";
-          if (kind.includes("search")) return "searching…";
-          return "running tool…";
+          if (kind.includes("read")) return "fayllar oxunur…";
+          if (kind.includes("edit") || kind.includes("write")) return "fayllar redaktə olunur…";
+          if (kind.includes("execute") || kind.includes("bash") || kind.includes("shell")) return "əmr icra olunur…";
+          if (kind.includes("search")) return "axtarılır…";
+          return "alət işləyir…";
         }
       }
-      if (last.type === "thought" && last.live) return "thinking…";
-      if (last.type === "assistant" && last.live) return "writing…";
+      if (last.type === "thought" && last.live) return "düşünür…";
+      if (last.type === "assistant" && last.live) return "yazılır…";
     }
-    return "working…";
+    return "işlənir…";
   }
-  if (s.stopReason === "cancelled") return "cancelled";
-  if (s.stopReason === "failure") return "failed";
-  return "idle";
+  if (s.stopReason === "cancelled") return "ləğv edildi";
+  if (s.stopReason === "failure") return "uğursuz";
+  return "boşda";
 }
 
 function updateJumpLatest() {
@@ -4483,7 +4732,7 @@ function runningSessionCount() {
 function updateChrome() {
   const proj = projects.find((p) => p.id === activeProjectId) || null;
   const pname = $("#topbar-project-name");
-  if (pname) pname.textContent = proj ? proj.name || `${proj.owner}/${proj.repo}` : "No project";
+  if (pname) pname.textContent = proj ? proj.name || `${proj.owner}/${proj.repo}` : "Layihə yoxdur";
   const sbtn = $("#topbar-session-btn");
   const s = activeSession();
   if (sbtn) sbtn.textContent = s && s.title ? `· ${s.title}` : "";
@@ -4491,7 +4740,7 @@ function updateChrome() {
   if (branch) {
     if (proj && proj.defaultBranch) {
       branch.textContent = `⎇ ${proj.defaultBranch}`;
-      branch.title = "Project default branch";
+      branch.title = "Layihənin standart budağı";
       branch.classList.remove("hidden");
     } else {
       branch.classList.add("hidden");
@@ -4500,7 +4749,7 @@ function updateChrome() {
   const agentCount = $("#agent-count");
   if (agentCount) {
     const n = runningSessionCount();
-    agentCount.textContent = `${n} running`;
+    agentCount.textContent = `${n} işləyir`;
     const chip = $("#agent-chip");
     if (chip) chip.classList.toggle("busy", n > 0);
   }
@@ -4510,7 +4759,7 @@ function updateChrome() {
   const tavatar = $("#topbar-avatar");
   if (tavatar) tavatar.textContent = uname.slice(0, 1).toUpperCase();
   const sbw = $("#sb-workspace");
-  if (sbw) sbw.textContent = currentWorkspacePath() || "no workspace";
+  if (sbw) sbw.textContent = currentWorkspacePath() || "iş sahəsi yoxdur";
   const sbs = $("#sb-session");
   if (sbs) sbs.textContent = s ? `${s.id.slice(-10)}` : "";
   const adminNav = $("#admin-nav");
@@ -4619,7 +4868,7 @@ async function loadNotifications() {
     notifState.error = "";
     notifState.loaded = true;
   } catch (err) {
-    notifState.error = err.status === 404 ? "Notifications API is not available on this server yet." : err.message || "Could not load notifications";
+    notifState.error = err.status === 404 ? "Bildirişlər API-si bu serverdə hələ əlçatan deyil." : err.message || "Bildirişlər yüklənmədi";
     notifState.loaded = true;
   } finally {
     notifState.loading = false;
@@ -4653,10 +4902,10 @@ function renderNotifications() {
   const root = ui.notificationsRoot;
   if (!root) return;
   const head = `<div class="view-page-head">
-    <div><h1>Notifications</h1><p>Real events from your workspace, reviews, tasks and security activity.</p></div>
+    <div><h1>Bildirişlər</h1><p>İş sahəniz, rəylər, tapşırıqlar və təhlükəsizlik hadisələrindən real hadisələr.</p></div>
     <div class="row" style="margin-left:auto">
-      <button id="notif-refresh-btn" class="btn-ghost btn-sm" type="button">Refresh</button>
-      <button id="notif-read-all-btn" class="btn-ghost btn-sm" type="button" ${notifState.unreadCount ? "" : "disabled"}>Mark all read</button>
+      <button id="notif-refresh-btn" class="btn-ghost btn-sm" type="button">Yenilə</button>
+      <button id="notif-read-all-btn" class="btn-ghost btn-sm" type="button" ${notifState.unreadCount ? "" : "disabled"}>Hamısını oxundu işarələ</button>
     </div>
   </div>`;
   if (notifState.loading && !notifState.loaded) {
@@ -4664,11 +4913,11 @@ function renderNotifications() {
     return;
   }
   if (notifState.error) {
-    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">Notifications unavailable</div><div>${escapeHtml(notifState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-notif-retry="1">Retry</button></div></div>`;
+    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">Bildirişlər əlçatan deyil</div><div>${escapeHtml(notifState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-notif-retry="1">Yenidən cəhd et</button></div></div>`;
     return;
   }
   if (!notifState.list.length) {
-    root.innerHTML = head + `<div class="empty-state-sm"><div class="state-title">No notifications yet</div>Review approvals, task assignments, agent events and security alerts will appear here.</div>`;
+    root.innerHTML = head + `<div class="empty-state-sm"><div class="state-title">Hələ bildiriş yoxdur</div>Rəy təsdiqləri, tapşırıq təyinatları, agent hadisələri və təhlükəsizlik xəbərdarlıqları burada görünəcək.</div>`;
     return;
   }
   const items = notifState.list.slice(0, 200).map((n) => {
@@ -4678,10 +4927,10 @@ function renderNotifications() {
       <div class="notif-body">
         <div class="notif-title">${escapeHtml(n.title || "Notification")}</div>
         ${n.body ? `<div class="notif-text">${escapeHtml(n.body)}</div>` : ""}
-        <div class="notif-meta"><span>${escapeHtml(formatTimestamp(n.createdAt))}</span><span>${escapeHtml(n.type || "")}</span>${n.link ? `<span>→ ${escapeHtml(n.link)}</span>` : ""}</div>
+        <div class="notif-meta"><span>${escapeHtml(formatTimestamp(n.createdAt))}</span><span>${escapeHtml(notificationTypeLabel(n.type || ""))}</span>${n.link ? `<span>→ ${escapeHtml(n.link)}</span>` : ""}</div>
       </div>
       <div class="notif-actions">
-        ${n.read ? "" : `<button class="btn-ghost btn-sm" type="button" data-notif-read="${escapeHtml(n.id)}">Mark read</button>`}
+        ${n.read ? "" : `<button class="btn-ghost btn-sm" type="button" data-notif-read="${escapeHtml(n.id)}">Oxundu işarələ</button>`}
       </div>
     </div>`;
   }).join("");
@@ -4704,7 +4953,7 @@ async function markNotificationRead(id) {
     updateChrome();
     if (currentView === "notifications") renderNotifications();
   } catch (err) {
-    toast(err.message || "Could not mark notification read", true);
+    toast(err.message || "Bildiriş oxundu işarələnmədi", true);
   }
 }
 
@@ -4717,9 +4966,9 @@ async function markAllNotificationsRead() {
     updateNotifBadge();
     updateChrome();
     if (currentView === "notifications") renderNotifications();
-    toast("All notifications marked read");
+    toast("Bütün bildirişlər oxundu işarələndi");
   } catch (err) {
-    toast(err.message || "Could not mark all read", true);
+    toast(err.message || "Hamısını oxundu işarələmək alınmadı", true);
   }
 }
 
@@ -4764,10 +5013,10 @@ function onNotificationEvent(n) {
     updateNotifBadge();
     updateChrome();
     if (currentView === "notifications") renderNotifications();
-    toast(`${n.title || "Notification"}${n.body ? ` — ${n.body}` : ""}`, n.level === "error");
+    toast(`${n.title || "Bildiriş"}${n.body ? ` — ${n.body}` : ""}`, n.level === "error");
     if (settingsState.data.notificationsDesktop && typeof Notification !== "undefined" && Notification.permission === "granted") {
       try {
-        new Notification(n.title || "Aether notification", { body: n.body || "" });
+        new Notification(n.title || "Aether bildirişi", { body: n.body || "" });
       } catch { /* ignore */ }
     }
   }
@@ -4798,7 +5047,7 @@ async function loadChangeRequestSummary() {
     updateChrome();
     if (currentView === "changes") renderChangesView();
   } catch (err) {
-    changesViewState.error = err.message || "Could not load change requests";
+    changesViewState.error = err.message || "Dəyişiklik sorğuları yüklənmədi";
     changesViewState.loaded = true;
     if (currentView === "changes") renderChangesView();
   }
@@ -4831,19 +5080,19 @@ function collectSearchResults(qRaw) {
   const results = [];
   const push = (group, label, sub, action) => results.push({ group, label, sub, action });
   for (const v of VIEW_NAMES) {
-    const label = v.charAt(0).toUpperCase() + v.slice(1);
-    if (`${label} open view`.toLowerCase().includes(q)) push("Views", label, "Open view", () => switchView(v));
+    const label = viewLabel(v);
+    if (`${label} ${v} görünüşü aç`.toLowerCase().includes(q)) push("Görünüşlər", label, "Görünüşü aç", () => switchView(v));
   }
-  if ("settings open settings".includes(q)) push("Views", "Settings", "Open settings", () => openSettingsModal());
+  if ("tənzimləmələr ayarlar settings".includes(q)) push("Görünüşlər", "Tənzimləmələr", "Tənzimləmələri aç", () => openSettingsModal());
   for (const m of metaSessions) {
-    if (`${m.title || ""} ${m.id}`.toLowerCase().includes(q)) push("Sessions", m.title || "Session", m.id.slice(-10), () => { switchView("chat"); switchSession(m.id); });
+    if (`${m.title || ""} ${m.id}`.toLowerCase().includes(q)) push("Sessiyalar", m.title || "Sessiya", m.id.slice(-10), () => { switchView("chat"); switchSession(m.id); });
   }
   for (const p of projects) {
-    if (`${p.name || ""} ${p.owner || ""}/${p.repo || ""}`.toLowerCase().includes(q)) push("Projects", p.name || `${p.owner}/${p.repo}`, `${p.owner}/${p.repo}`, () => { openProject(p.id); switchView("chat"); });
+    if (`${p.name || ""} ${p.owner || ""}/${p.repo || ""}`.toLowerCase().includes(q)) push("Layihələr", p.name || `${p.owner}/${p.repo}`, `${p.owner}/${p.repo}`, () => { openProject(p.id); switchView("chat"); });
   }
   for (const cr of searchState.data.changeRequests) {
     if (`${cr.message || ""} ${cr.status || ""} ${cr.username || ""}`.toLowerCase().includes(q)) {
-      push("Change Requests", cr.message || "(no message)", `${cr.status} · ${cr.username || ""}`, () => {
+      push("Dəyişiklik sorğuları", cr.message || "(mesaj yoxdur)", `${crStatusLabel(cr.status)} · ${cr.username || ""}`, () => {
         selectedCrViewId = cr.id;
         switchView("changes");
       });
@@ -4851,7 +5100,7 @@ function collectSearchResults(qRaw) {
   }
   for (const t of searchState.data.tasks) {
     if (`${t.title || ""} ${t.status || ""} ${t.priority || ""}`.toLowerCase().includes(q)) {
-      push("Tasks", t.title || "Task", `${t.status} · ${t.priority || ""}`, () => {
+      push("Tapşırıqlar", t.title || "Tapşırıq", `${statusLabel(t.status)} · ${priorityLabel(t.priority || "")}`, () => {
         selectedTaskId = t.id;
         switchView("tasks");
       });
@@ -4860,7 +5109,7 @@ function collectSearchResults(qRaw) {
   if (isAdmin()) {
     for (const u of searchState.data.users) {
       if (`${u.username || ""} ${u.role || ""}`.toLowerCase().includes(q)) {
-        push("Users", u.username, `${u.role}${u.active ? "" : " · inactive"}`, () => {
+        push("İstifadəçilər", u.username, `${roleLabel(u.role)}${u.active ? "" : " · deaktiv"}`, () => {
           adminUiState.users.q = u.username;
           switchView("chat");
           openAdminModal();
@@ -4881,7 +5130,7 @@ function renderSearchResults() {
     return;
   }
   if (!list.length) {
-    box.innerHTML = `<div class="search-group-label">No results</div><div class="muted small" style="padding:6px 8px">Nothing matches “${escapeHtml(searchState.q)}”.</div>`;
+    box.innerHTML = `<div class="search-group-label">Nəticə yoxdur</div><div class="muted small" style="padding:6px 8px">“${escapeHtml(searchState.q)}” ilə heç nə uyğun gəlmir.</div>`;
     box.classList.remove("hidden");
     return;
   }
@@ -4947,33 +5196,34 @@ function buildPaletteCommands() {
   const add = (id, group, label, sub, hint, run, visible = true) => {
     if (visible) cmds.push({ id, group, label, sub, hint, run });
   };
-  add("new-session", "Actions", "New session", "Start a fresh agent session", "Ctrl N", () => createSession());
-  add("focus-composer", "Actions", "Focus composer", "Jump to the message input", "Alt K", () => focusComposer());
-  add("open-settings", "Actions", "Open settings", "Appearance, layout, MFA", "", () => openSettingsModal());
-  add("toggle-sidebar", "Layout", "Toggle sidebar", "Collapse or expand navigation", "", () => { document.body.classList.toggle("sidebar-collapsed"); });
-  add("toggle-inspector", "Layout", "Toggle inspector", "Show or hide the right panel", "", () => setPanelHidden(!document.body.classList.contains("panel-hidden")));
-  add("toggle-focus-mode", "Layout", "Toggle distraction-free mode", "Hide chrome around chat", "", () => document.body.classList.toggle("distraction-free"));
-  add("open-workspace", "Actions", "Open workspace…", "Local folder or clone", "", () => openWorkspaceModal(), isAdmin());
-  add("workspace-changes", "Actions", "Workspace changes…", "Review diff and submit", "", () => { if (activeProjectId) openChangesModal(); else toast("Select a project first", true); }, Boolean(activeProjectId));
-  add("open-admin", "Admin", "Open admin panel", "Users, projects, reviews…", "", () => openAdminModal(), isAdmin());
-  for (const tab of ["users", "projects", "changes", "audit", "security", "github", "usage", "system", "settings"]) {
-    add(`admin-${tab}`, "Admin", `Admin · ${tab}`, "Open admin tab", "", () => { openAdminModal(); setAdminTab(tab); }, isAdmin());
+  add("new-session", "Əməliyyatlar", "Yeni sessiya", "Yeni agent sessiyası başlat", "Ctrl N", () => createSession());
+  add("focus-composer", "Əməliyyatlar", "Yazma sahəsinə fokuslan", "Mesaj girişinə keç", "Alt K", () => focusComposer());
+  add("open-settings", "Əməliyyatlar", "Tənzimləmələri aç", "Görünüş, düzüm, MFA", "", () => openSettingsModal());
+  add("toggle-sidebar", "Düzüm", "Yan paneli aç/bağla", "Naviqasiyanı yığ və ya aç", "", () => { document.body.classList.toggle("sidebar-collapsed"); });
+  add("toggle-inspector", "Düzüm", "İnspektoru aç/bağla", "Sağ paneli göstər və ya gizlət", "", () => setPanelHidden(!document.body.classList.contains("panel-hidden")));
+  add("toggle-focus-mode", "Düzüm", "Diqqəti yayındırmayan rejimi aç/bağla", "Söhbət ətrafındakı interfeysi gizlət", "", () => document.body.classList.toggle("distraction-free"));
+  add("open-workspace", "Əməliyyatlar", "İş sahəsini aç…", "Lokal qovluq və ya klon", "", () => openWorkspaceModal(), isAdmin());
+  add("workspace-changes", "Əməliyyatlar", "İş sahəsi dəyişiklikləri…", "Fərqi nəzərdən keçir və təqdim et", "", () => { if (activeProjectId) openChangesModal(); else toast("Əvvəlcə layihə seçin", true); }, Boolean(activeProjectId));
+  add("open-admin", "İdarəetmə", "İdarəetmə panelini aç", "İstifadəçilər, layihələr, rəylər…", "", () => openAdminModal(), isAdmin());
+  const adminPaletteTabs = { users: "İstifadəçilər", projects: "Layihələr", changes: "Rəylər", audit: "Audit", security: "Təhlükəsizlik", github: "GitHub", usage: "İstifadə", system: "Sistem", settings: "Sistem Tənzimləmələri" };
+  for (const tab of Object.keys(adminPaletteTabs)) {
+    add(`admin-${tab}`, "İdarəetmə", `İdarəetmə · ${adminPaletteTabs[tab]}`, "İdarəetmə bölməsini aç", "", () => { openAdminModal(); setAdminTab(tab); }, isAdmin());
   }
   for (const v of VIEW_NAMES) {
-    add(`view-${v}`, "Navigate", `Go to ${v.charAt(0).toUpperCase() + v.slice(1)}`, "Switch view", "", () => switchView(v));
+    add(`view-${v}`, "Naviqasiya", viewLabel(v), "Görünüşü dəyiş", "", () => switchView(v));
   }
   for (const [theme, label] of Object.entries(THEME_LABELS)) {
-    add(`theme-${theme}`, "Theme", `Theme: ${label}`, "Change theme", "", () => { setTheme(theme); toast(`Theme: ${label}`); });
+    add(`theme-${theme}`, "Mövzu", `Mövzu: ${label}`, "Mövzunu dəyiş", "", () => { setTheme(theme); toast(`Mövzu: ${label}`); });
   }
   for (const m of [...metaSessions].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 30)) {
-    add(`session-${m.id}`, "Sessions", `Switch session: ${m.title || "Session"}`, m.id.slice(-10), "", () => { switchView("chat"); switchSession(m.id); });
+    add(`session-${m.id}`, "Sessiyalar", `Sessiyaya keç: ${m.title || "Sessiya"}`, m.id.slice(-10), "", () => { switchView("chat"); switchSession(m.id); });
   }
   for (const p of projects) {
-    add(`project-${p.id}`, "Projects", `Open project: ${p.name || `${p.owner}/${p.repo}`}`, `${p.owner}/${p.repo}`, "", () => { openProject(p.id); switchView("chat"); });
+    add(`project-${p.id}`, "Layihələr", `Layihəni aç: ${p.name || `${p.owner}/${p.repo}`}`, `${p.owner}/${p.repo}`, "", () => { openProject(p.id); switchView("chat"); });
   }
   const s = activeSession();
   for (const c of s?.commands || []) {
-    add(`slash-${c.name}`, "Slash Commands", `/${c.name}`, c.description || "Insert slash command", "", () => { switchView("chat"); el.prompt.value = `/${c.name} `; autoResize(); el.prompt.focus(); });
+    add(`slash-${c.name}`, "Slash əmrləri", `/${c.name}`, c.description || "Slash əmri əlavə et", "", () => { switchView("chat"); el.prompt.value = `/${c.name} `; autoResize(); el.prompt.focus(); });
   }
   return cmds;
 }
@@ -5007,7 +5257,7 @@ function renderPalette() {
     const recent = paletteRecentGet();
     const recentItems = recent.map((id) => all.find((c) => c.id === id)).filter(Boolean).slice(0, 5);
     const rest = all.filter((c) => !recentItems.includes(c));
-    items = [...recentItems.map((c) => ({ ...c, group: "Recent" })), ...rest];
+    items = [...recentItems.map((c) => ({ ...c, group: "Son istifadə edilənlər" })), ...rest];
   } else {
     items = all
       .map((c) => ({ ...c, _score: Math.max(fuzzyScore(c.label, q), fuzzyScore(`${c.group} ${c.label} ${c.sub || ""}`, q) * 0.6) }))
@@ -5017,7 +5267,7 @@ function renderPalette() {
   paletteState.items = items;
   if (paletteState.index >= items.length) paletteState.index = Math.max(0, items.length - 1);
   if (!items.length) {
-    listEl.innerHTML = `<div class="muted small" style="padding:14px 10px">No commands match “${escapeHtml(q)}”.</div>`;
+    listEl.innerHTML = `<div class="muted small" style="padding:14px 10px">“${escapeHtml(q)}” ilə uyğun əmr yoxdur.</div>`;
     return;
   }
   let html = "";
@@ -5071,7 +5321,7 @@ function runPaletteItem(index) {
   try {
     item.run();
   } catch (err) {
-    toast(err?.message || "Command failed", true);
+    toast(err?.message || "Əmr alınmadı", true);
   }
 }
 
@@ -5102,7 +5352,7 @@ async function fetchOverviewData() {
   settled.forEach((res, i) => {
     const key = keys[i];
     if (res.status === "fulfilled") data[key] = res.value;
-    else errors[key] = res.reason?.status === 404 ? "Endpoint not available on this server yet." : res.reason?.message || "Request failed";
+    else errors[key] = res.reason?.status === 404 ? "Xidmət bu serverdə hələ əlçatan deyil." : res.reason?.message || "Sorğu alınmadı";
   });
   return { data, errors };
 }
@@ -5113,14 +5363,14 @@ function fmtUsd(v) {
 }
 
 function overviewUsageBars(usage) {
-  if (!usage || !Array.isArray(usage.byDay) || !usage.byDay.length) return `<div class="muted small">No usage recorded this month.</div>`;
+  if (!usage || !Array.isArray(usage.byDay) || !usage.byDay.length) return `<div class="muted small">Bu ay istifadə qeydə alınmayıb.</div>`;
   const days = usage.byDay.slice(-14);
   const max = Math.max(1, ...days.map((d) => (d.inputTokens || 0) + (d.outputTokens || 0) + (d.cachedReadTokens || 0) + (d.cachedWriteTokens || 0)));
-  return `<div class="bar-chart" role="img" aria-label="Daily token usage">${days.map((d) => {
+  return `<div class="bar-chart" role="img" aria-label="Gündəlik token istifadəsi">${days.map((d) => {
     const total = (d.inputTokens || 0) + (d.outputTokens || 0) + (d.cachedReadTokens || 0) + (d.cachedWriteTokens || 0);
     const pct = Math.max(2, Math.round((total / max) * 100));
     const label = String(d.date || "").slice(-2);
-    return `<div class="bar-col" title="${escapeHtml(d.date || "")}: ${escapeHtml(formatNumber(total))} tokens"><div class="bar" style="height:${pct}%"></div><span class="bar-label">${escapeHtml(label)}</span></div>`;
+    return `<div class="bar-col" title="${escapeHtml(d.date || "")}: ${escapeHtml(formatNumber(total))} token"><div class="bar" style="height:${pct}%"></div><span class="bar-label">${escapeHtml(label)}</span></div>`;
   }).join("")}</div>`;
 }
 
@@ -5129,8 +5379,8 @@ async function renderOverview() {
   if (!root) return;
   if (overviewState.loading) return;
   const headHtml = () => `<div class="view-page-head">
-      <div><h1>Overview</h1><p>${isAdmin() ? "Workspace activity, reviews, security and system health from live APIs." : "Your projects, sessions, tasks and AI usage."}</p></div>
-      <div class="row" style="margin-left:auto"><button class="btn-ghost btn-sm" type="button" id="overview-refresh-btn">Refresh</button></div>
+      <div><h1>İcmal</h1><p>${isAdmin() ? "Canlı API-lərdən iş sahəsi aktivliyi, rəylər, təhlükəsizlik və sistem sağlamlığı." : "Layihələriniz, sessiyalarınız, tapşırıqlarınız və AI istifadəniz."}</p></div>
+      <div class="row" style="margin-left:auto"><button class="btn-ghost btn-sm" type="button" id="overview-refresh-btn">Yenilə</button></div>
     </div>
     <div id="overview-announcement" class="announcement-banner hidden"></div>`;
   if (overviewState.loading && !overviewState.data) {
@@ -5145,7 +5395,7 @@ async function renderOverview() {
     overviewState.errors = errors;
     overviewState.loadedAt = Date.now();
   } catch (err) {
-    overviewState.errors = { all: err.message || "Could not load overview" };
+    overviewState.errors = { all: err.message || "İcmal yüklənmədi" };
   } finally {
     overviewState.loading = false;
   }
@@ -5158,30 +5408,30 @@ async function renderOverview() {
   const kpis = [];
   if (isAdmin()) {
     const users = data.users || [];
-    kpis.push(["Users", String(users.length), `${users.filter((u) => u.active !== false).length} active`, !errors.users]);
-    kpis.push(["Projects", String(projects.length), `${projects.filter((p) => p.workspace?.exists).length} with workspace`, true]);
-    kpis.push(["Pending reviews", String(pendingReviews), `${(data.changes || []).length} total change requests`, !errors.changes]);
-    kpis.push(["Running agents", String(running), `${sessions.size} sessions loaded`, true]);
-    kpis.push(["Active tasks", String(activeTasks), `${(data.tasks || []).length} total`, !errors.tasks]);
+    kpis.push(["İstifadəçilər", String(users.length), `${users.filter((u) => u.active !== false).length} aktiv`, !errors.users]);
+    kpis.push(["Layihələr", String(projects.length), `${projects.filter((p) => p.workspace?.exists).length} iş sahəli`, true]);
+    kpis.push(["Gözləyən rəylər", String(pendingReviews), `${(data.changes || []).length} dəyişiklik sorğusu`, !errors.changes]);
+    kpis.push(["İşləyən agentlər", String(running), `${sessions.size} sessiya yüklənib`, true]);
+    kpis.push(["Aktiv tapşırıqlar", String(activeTasks), `${(data.tasks || []).length} cəmi`, !errors.tasks]);
   } else {
-    kpis.push(["Assigned projects", String(projects.length), `${projects.filter((p) => p.workspace?.exists).length} with workspace`, true]);
-    kpis.push(["My change requests", String((data.changes || []).length), `${pendingReviews} pending review`, !errors.changes]);
-    kpis.push(["Assigned tasks", String((data.tasks || []).length), `${activeTasks} open`, !errors.tasks]);
-    kpis.push(["Running agents", String(running), `${sessions.size} sessions loaded`, true]);
+    kpis.push(["Təyin edilmiş layihələr", String(projects.length), `${projects.filter((p) => p.workspace?.exists).length} iş sahəli`, true]);
+    kpis.push(["Mənim dəyişiklik sorğularım", String((data.changes || []).length), `${pendingReviews} rəy gözləyir`, !errors.changes]);
+    kpis.push(["Təyin edilmiş tapşırıqlar", String((data.tasks || []).length), `${activeTasks} açıq`, !errors.tasks]);
+    kpis.push(["İşləyən agentlər", String(running), `${sessions.size} sessiya yüklənib`, true]);
   }
   const usage = data.usage;
   if (usage?.totals) {
-    kpis.push(["Tokens this month", formatNumber(usage.totals.totalTokens || 0), `${usage.totals.requests || 0} requests`, true]);
+    kpis.push(["Bu ay tokenlər", formatNumber(usage.totals.totalTokens || 0), `${usage.totals.requests || 0} sorğu`, true]);
   }
-  const kpiHtml = `<div class="kpi-strip">${kpis.map(([label, value, sub, ok]) => `<div class="kpi"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-value">${escapeHtml(value)}</div><div class="kpi-sub">${ok ? escapeHtml(sub) : "unavailable"}</div></div>`).join("")}</div>`;
+  const kpiHtml = `<div class="kpi-strip">${kpis.map(([label, value, sub, ok]) => `<div class="kpi"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-value">${escapeHtml(value)}</div><div class="kpi-sub">${ok ? escapeHtml(sub) : "əlçatan deyil"}</div></div>`).join("")}</div>`;
 
   const quickActions = `<div class="quick-actions">
-      <button class="quick-action" type="button" data-overview-action="new-session">+ New session</button>
-      ${isAdmin() ? `<button class="quick-action" type="button" data-overview-action="new-project">+ Add project</button>` : ""}
-      <button class="quick-action" type="button" data-overview-action="changes">Open changes</button>
-      <button class="quick-action" type="button" data-overview-action="tasks">Tasks board</button>
-      <button class="quick-action" type="button" data-overview-action="usage">AI usage</button>
-      <button class="quick-action" type="button" data-overview-action="settings">Settings</button>
+      <button class="quick-action" type="button" data-overview-action="new-session">+ Yeni sessiya</button>
+      ${isAdmin() ? `<button class="quick-action" type="button" data-overview-action="new-project">+ Layihə əlavə et</button>` : ""}
+      <button class="quick-action" type="button" data-overview-action="changes">Dəyişiklikləri aç</button>
+      <button class="quick-action" type="button" data-overview-action="tasks">Tapşırıq lövhəsi</button>
+      <button class="quick-action" type="button" data-overview-action="usage">AI istifadəsi</button>
+      <button class="quick-action" type="button" data-overview-action="settings">Tənzimləmələr</button>
     </div>`;
 
   const recentSessions = [...metaSessions].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 6);
@@ -5190,71 +5440,71 @@ async function renderOverview() {
         const st = sessions.get(m.id);
         return `<button class="list-item-row" type="button" data-overview-session="${escapeHtml(m.id)}">
           <span class="timeline-dot ${st?.busy ? "ok" : ""}"></span>
-          <span class="timeline-body"><span>${escapeHtml(m.title || "Session")}</span><span class="timeline-time">${escapeHtml(formatTimestamp(m.updatedAt || m.createdAt))}${m.projectId ? ` · ${escapeHtml(projectLabelSafe(m.projectId))}` : ""}</span></span>
+          <span class="timeline-body"><span>${escapeHtml(m.title || "Sessiya")}</span><span class="timeline-time">${escapeHtml(formatTimestamp(m.updatedAt || m.createdAt))}${m.projectId ? ` · ${escapeHtml(projectLabelSafe(m.projectId))}` : ""}</span></span>
         </button>`;
       }).join("")}</div>`
-    : `<div class="empty-state-sm">No sessions yet. Start a new session to see activity here.</div>`;
+    : `<div class="empty-state-sm">Hələ sessiya yoxdur. Aktivliyi burada görmək üçün yeni sessiya başladın.</div>`;
 
   const tasksHtml = errors.tasks
-    ? `<div class="unavailable-state"><div class="state-title">Tasks unavailable</div>${escapeHtml(errors.tasks)}</div>`
+    ? `<div class="unavailable-state"><div class="state-title">Tapşırıqlar əlçatan deyil</div>${escapeHtml(errors.tasks)}</div>`
     : (data.tasks || []).filter((t) => t.status !== "done" && t.status !== "cancelled").slice(0, 6).length
       ? `<div class="timeline">${(data.tasks || []).filter((t) => t.status !== "done" && t.status !== "cancelled").slice(0, 6).map((t) => `<button class="list-item-row" type="button" data-overview-task="${escapeHtml(t.id)}">
           <span class="timeline-dot ${t.priority === "urgent" || t.priority === "high" ? "err" : "warn"}"></span>
-          <span class="timeline-body"><span>${escapeHtml(t.title)}</span><span class="timeline-time">${escapeHtml(t.status)} · ${escapeHtml(t.priority || "")}${t.assigneeUsername ? ` · ${escapeHtml(t.assigneeUsername)}` : ""}</span></span>
+          <span class="timeline-body"><span>${escapeHtml(t.title)}</span><span class="timeline-time">${escapeHtml(statusLabel(t.status))} · ${escapeHtml(priorityLabel(t.priority || ""))}${t.assigneeUsername ? ` · ${escapeHtml(t.assigneeUsername)}` : ""}</span></span>
         </button>`).join("")}</div>`
-      : `<div class="empty-state-sm">No open tasks.</div>`;
+      : `<div class="empty-state-sm">Açıq tapşırıq yoxdur.</div>`;
 
   const changesHtml = errors.changes
-    ? `<div class="unavailable-state"><div class="state-title">Change requests unavailable</div>${escapeHtml(errors.changes)}</div>`
+    ? `<div class="unavailable-state"><div class="state-title">Dəyişiklik sorğuları əlçatan deyil</div>${escapeHtml(errors.changes)}</div>`
     : (data.changes || []).length
       ? `<div class="timeline">${(data.changes || []).slice(0, 6).map((c) => `<button class="list-item-row" type="button" data-overview-change="${escapeHtml(c.id)}">
           <span class="timeline-dot ${c.status === "pushed" ? "ok" : c.status === "rejected" || c.status === "push_failed" ? "err" : "warn"}"></span>
-          <span class="timeline-body"><span>${escapeHtml(c.message || "(no message)")}</span><span class="timeline-time">${escapeHtml(c.status)} · ${escapeHtml(c.username || "")} · ${escapeHtml(formatTimestamp(c.updatedAt || c.createdAt))}</span></span>
+          <span class="timeline-body"><span>${escapeHtml(c.message || "(mesaj yoxdur)")}</span><span class="timeline-time">${escapeHtml(crStatusLabel(c.status))} · ${escapeHtml(c.username || "")} · ${escapeHtml(formatTimestamp(c.updatedAt || c.createdAt))}</span></span>
         </button>`).join("")}</div>`
-      : `<div class="empty-state-sm">No change requests yet.</div>`;
+      : `<div class="empty-state-sm">Hələ dəyişiklik sorğusu yoxdur.</div>`;
 
   const usageHtml = errors.usage
-    ? `<div class="unavailable-state"><div class="state-title">Usage unavailable</div>${escapeHtml(errors.usage)}</div>`
+    ? `<div class="unavailable-state"><div class="state-title">İstifadə əlçatan deyil</div>${escapeHtml(errors.usage)}</div>`
     : usage
-      ? `<div class="row-wrap" style="margin-bottom:8px"><span class="badge">${escapeHtml(usage.month || "")}</span><span class="muted small">${escapeHtml(formatNumber(usage.totals?.totalTokens || 0))} tokens · ${escapeHtml(String(usage.totals?.requests || 0))} requests${usage.totals?.costUsd != null ? ` · ${escapeHtml(fmtUsd(usage.totals.costUsd))}` : ""}</span></div>${overviewUsageBars(usage)}`
-      : `<div class="empty-state-sm">No usage data.</div>`;
+      ? `<div class="row-wrap" style="margin-bottom:8px"><span class="badge">${escapeHtml(usage.month || "")}</span><span class="muted small">${escapeHtml(formatNumber(usage.totals?.totalTokens || 0))} token · ${escapeHtml(String(usage.totals?.requests || 0))} sorğu${usage.totals?.costUsd != null ? ` · ${escapeHtml(fmtUsd(usage.totals.costUsd))}` : ""}</span></div>${overviewUsageBars(usage)}`
+      : `<div class="empty-state-sm">İstifadə məlumatı yoxdur.</div>`;
 
   let adminPanels = "";
   if (isAdmin()) {
     const m = data.metrics;
     const metricsHtml = errors.metrics
-      ? `<div class="unavailable-state"><div class="state-title">System metrics unavailable</div>${escapeHtml(errors.metrics)}</div>`
+      ? `<div class="unavailable-state"><div class="state-title">Sistem metrikləri əlçatan deyil</div>${escapeHtml(errors.metrics)}</div>`
       : m
         ? `<div class="system-grid">
-            <div class="system-card"><div class="system-kv"><span>Host</span><span>${escapeHtml(m.hostname || "")}</span></div><div class="system-kv"><span>Platform</span><span>${escapeHtml(m.platform || "")} ${escapeHtml(m.release || "")}</span></div><div class="system-kv"><span>Uptime</span><span>${escapeHtml(formatUptime(m.uptimeSec))}</span></div><div class="system-kv"><span>Node</span><span>${escapeHtml(m.nodeVersion || "")}</span></div></div>
-            <div class="system-card"><div class="system-kv"><span>CPU</span><span>${m.cpu?.usagePct != null ? `${escapeHtml(String(Math.round(m.cpu.usagePct)))}%` : "measuring…"}</span></div><div class="meter ${m.cpu?.usagePct >= 85 ? "err" : m.cpu?.usagePct >= 65 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.cpu?.usagePct) || 0))}%"></span></div><div class="system-kv"><span>Cores / load</span><span>${escapeHtml(String(m.cpu?.cores ?? ""))} · ${escapeHtml(String(m.cpu?.load1 ?? ""))}</span></div></div>
-            <div class="system-card"><div class="system-kv"><span>Memory</span><span>${escapeHtml(String(Math.round(m.memory?.usedPct || 0)))}%</span></div><div class="meter ${m.memory?.usedPct >= 85 ? "err" : m.memory?.usedPct >= 70 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.memory?.usedPct) || 0))}%"></span></div><div class="system-kv"><span>Used / total</span><span>${escapeHtml(formatBytes(m.memory?.used))} / ${escapeHtml(formatBytes(m.memory?.total))}</span></div></div>
-            ${m.disk ? `<div class="system-card"><div class="system-kv"><span>Disk (${escapeHtml(m.disk.path || "")})</span><span>${escapeHtml(String(Math.round(m.disk.usedPct || 0)))}%</span></div><div class="meter ${m.disk.usedPct >= 85 ? "err" : m.disk.usedPct >= 70 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.disk.usedPct) || 0))}%"></span></div><div class="system-kv"><span>Used / total</span><span>${escapeHtml(formatBytes(m.disk.used))} / ${escapeHtml(formatBytes(m.disk.total))}</span></div></div>` : ""}
+            <div class="system-card"><div class="system-kv"><span>Host</span><span>${escapeHtml(m.hostname || "")}</span></div><div class="system-kv"><span>Platforma</span><span>${escapeHtml(m.platform || "")} ${escapeHtml(m.release || "")}</span></div><div class="system-kv"><span>İşləmə vaxtı</span><span>${escapeHtml(formatUptime(m.uptimeSec))}</span></div><div class="system-kv"><span>Node</span><span>${escapeHtml(m.nodeVersion || "")}</span></div></div>
+            <div class="system-card"><div class="system-kv"><span>CPU</span><span>${m.cpu?.usagePct != null ? `${escapeHtml(String(Math.round(m.cpu.usagePct)))}%` : "ölçülür…"}</span></div><div class="meter ${m.cpu?.usagePct >= 85 ? "err" : m.cpu?.usagePct >= 65 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.cpu?.usagePct) || 0))}%"></span></div><div class="system-kv"><span>Nüvələr / yük</span><span>${escapeHtml(String(m.cpu?.cores ?? ""))} · ${escapeHtml(String(m.cpu?.load1 ?? ""))}</span></div></div>
+            <div class="system-card"><div class="system-kv"><span>Yaddaş</span><span>${escapeHtml(String(Math.round(m.memory?.usedPct || 0)))}%</span></div><div class="meter ${m.memory?.usedPct >= 85 ? "err" : m.memory?.usedPct >= 70 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.memory?.usedPct) || 0))}%"></span></div><div class="system-kv"><span>İstifadə / cəmi</span><span>${escapeHtml(formatBytes(m.memory?.used))} / ${escapeHtml(formatBytes(m.memory?.total))}</span></div></div>
+            ${m.disk ? `<div class="system-card"><div class="system-kv"><span>Disk (${escapeHtml(m.disk.path || "")})</span><span>${escapeHtml(String(Math.round(m.disk.usedPct || 0)))}%</span></div><div class="meter ${m.disk.usedPct >= 85 ? "err" : m.disk.usedPct >= 70 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.disk.usedPct) || 0))}%"></span></div><div class="system-kv"><span>İstifadə / cəmi</span><span>${escapeHtml(formatBytes(m.disk.used))} / ${escapeHtml(formatBytes(m.disk.total))}</span></div></div>` : ""}
           </div>`
-        : `<div class="empty-state-sm">No metrics reported.</div>`;
+        : `<div class="empty-state-sm">Metrik bildirilməyib.</div>`;
     const activity = errors.audit
-      ? `<div class="unavailable-state"><div class="state-title">Audit unavailable</div>${escapeHtml(errors.audit)}</div>`
+      ? `<div class="unavailable-state"><div class="state-title">Audit əlçatan deyil</div>${escapeHtml(errors.audit)}</div>`
       : (data.audit || []).length
-        ? `<div class="timeline">${(data.audit || []).slice(0, 10).map((e) => `<div class="timeline-item"><span class="timeline-dot ${String(e.action || "").includes("failed") || String(e.action || "").includes("reject") ? "err" : "ok"}"></span><div class="timeline-body"><span>${escapeHtml(e.action || "")} · ${escapeHtml(e.actorUsername || "")}</span><span class="timeline-time">${escapeHtml(formatTimestamp(e.at))}${e.targetId ? ` · ${escapeHtml(String(e.targetId).slice(0, 18))}` : ""}</span></div></div>`).join("")}</div>`
-        : `<div class="empty-state-sm">No audit activity.</div>`;
+        ? `<div class="timeline">${(data.audit || []).slice(0, 10).map((e) => `<div class="timeline-item"><span class="timeline-dot ${String(e.action || "").includes("failed") || String(e.action || "").includes("reject") ? "err" : "ok"}"></span><div class="timeline-body"><span>${escapeHtml(auditActionLabel(e.action || ""))} · ${escapeHtml(e.actorUsername || "")}</span><span class="timeline-time">${escapeHtml(formatTimestamp(e.at))}${e.targetId ? ` · ${escapeHtml(String(e.targetId).slice(0, 18))}` : ""}</span></div></div>`).join("")}</div>`
+        : `<div class="empty-state-sm">Audit aktivliyi yoxdur.</div>`;
     const sec = errors.security
-      ? `<div class="unavailable-state"><div class="state-title">Security events unavailable</div>${escapeHtml(errors.security)}</div>`
+      ? `<div class="unavailable-state"><div class="state-title">Təhlükəsizlik hadisələri əlçatan deyil</div>${escapeHtml(errors.security)}</div>`
       : (data.security || []).length
-        ? `<div class="timeline">${(data.security || []).slice(0, 8).map((e) => `<div class="timeline-item"><span class="timeline-dot ${e.severity === "critical" ? "err" : e.severity === "warning" ? "warn" : ""}"></span><div class="timeline-body"><span>${escapeHtml(e.type || "")} · ${escapeHtml(e.username || "—")}</span><span class="timeline-time">${escapeHtml(formatTimestamp(e.at))}</span></div></div>`).join("")}</div>`
-        : `<div class="empty-state-sm">No security events recorded.</div>`;
+        ? `<div class="timeline">${(data.security || []).slice(0, 8).map((e) => `<div class="timeline-item"><span class="timeline-dot ${e.severity === "critical" ? "err" : e.severity === "warning" ? "warn" : ""}"></span><div class="timeline-body"><span>${escapeHtml(eventTypeLabel(e.type || ""))} · ${escapeHtml(e.username || "—")}</span><span class="timeline-time">${escapeHtml(formatTimestamp(e.at))}</span></div></div>`).join("")}</div>`
+        : `<div class="empty-state-sm">Təhlükəsizlik hadisəsi qeydə alınmayıb.</div>`;
     const gh = errors.github
-      ? `<div class="unavailable-state"><div class="state-title">GitHub status unavailable</div>${escapeHtml(errors.github)}</div>`
+      ? `<div class="unavailable-state"><div class="state-title">GitHub statusu əlçatan deyil</div>${escapeHtml(errors.github)}</div>`
       : data.github
-        ? `<div class="system-kv"><span>Auth mode</span><span>${escapeHtml(data.github.authMode || "none")}</span></div><div class="system-kv"><span>Configured</span><span>${data.github.configured ? "yes" : "no"}</span></div><div class="system-kv"><span>Webhook</span><span>${data.github.webhookConfigured ? "configured" : "not configured"}</span></div><div class="muted small" style="margin-top:6px">${escapeHtml(data.github.message || "")}</div>`
-        : `<div class="empty-state-sm">No GitHub status.</div>`;
-    adminPanels = `<div class="card"><div class="overview-panel-head"><h2>System health</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="system">Details</button></div>${metricsHtml}</div>
-      <div class="card"><div class="overview-panel-head"><h2>Recent audit activity</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="audit">Audit log</button></div>${activity}</div>
-      <div class="card"><div class="overview-panel-head"><h2>Security events</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="security">Security Center</button></div>${sec}</div>
-      <div class="card"><div class="overview-panel-head"><h2>GitHub integration</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="github">GitHub</button></div>${gh}</div>`;
+        ? `<div class="system-kv"><span>Autentifikasiya rejimi</span><span>${escapeHtml(data.github.authMode || "yoxdur")}</span></div><div class="system-kv"><span>Konfiqurasiya edilib</span><span>${data.github.configured ? "bəli" : "xeyr"}</span></div><div class="system-kv"><span>Webhook</span><span>${data.github.webhookConfigured ? "konfiqurasiya edilib" : "konfiqurasiya edilməyib"}</span></div><div class="muted small" style="margin-top:6px">${escapeHtml(githubMessageLabel(data.github.message || ""))}</div>`
+        : `<div class="empty-state-sm">GitHub statusu yoxdur.</div>`;
+    adminPanels = `<div class="card"><div class="overview-panel-head"><h2>Sistem sağlamlığı</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="system">Təfərrüatlar</button></div>${metricsHtml}</div>
+      <div class="card"><div class="overview-panel-head"><h2>Son audit aktivliyi</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="audit">Audit jurnalı</button></div>${activity}</div>
+      <div class="card"><div class="overview-panel-head"><h2>Təhlükəsizlik hadisələri</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="security">Təhlükəsizlik Mərkəzi</button></div>${sec}</div>
+      <div class="card"><div class="overview-panel-head"><h2>GitHub inteqrasiyası</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="github">GitHub</button></div>${gh}</div>`;
   } else {
     const feedback = (data.changes || []).filter((c) => c.reviewComment || c.status === "rejected" || c.status === "approved").slice(0, 5);
-    adminPanels = `<div class="card"><div class="overview-panel-head"><h2>Recent review feedback</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="changes">All changes</button></div>${feedback.length ? `<div class="timeline">${feedback.map((c) => `<button class="list-item-row" type="button" data-overview-change="${escapeHtml(c.id)}"><span class="timeline-dot ${c.status === "rejected" || c.status === "push_failed" ? "err" : "ok"}"></span><span class="timeline-body"><span>${escapeHtml(c.message || "(no message)")} · ${escapeHtml(c.status)}</span><span class="timeline-time">${escapeHtml(c.reviewComment || "")}</span></span></button>`).join("")}</div>` : `<div class="empty-state-sm">No review feedback yet.</div>`}</div>
-      <div class="card"><div class="overview-panel-head"><h2>Recent workspaces</h2></div>${projects.length ? `<div class="timeline">${projects.slice(0, 6).map((p) => `<button class="list-item-row" type="button" data-overview-project="${escapeHtml(p.id)}"><span class="timeline-dot ${p.workspace?.exists ? "ok" : ""}"></span><span class="timeline-body"><span>${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</span><span class="timeline-time">${p.workspace?.exists ? "workspace ready" : "workspace not created"} · ${escapeHtml(p.owner || "")}/${escapeHtml(p.repo || "")}</span></span></button>`).join("")}</div>` : `<div class="empty-state-sm">No projects assigned.</div>`}</div>`;
+    adminPanels = `<div class="card"><div class="overview-panel-head"><h2>Son rəy geri bildirişləri</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="changes">Bütün dəyişikliklər</button></div>${feedback.length ? `<div class="timeline">${feedback.map((c) => `<button class="list-item-row" type="button" data-overview-change="${escapeHtml(c.id)}"><span class="timeline-dot ${c.status === "rejected" || c.status === "push_failed" ? "err" : "ok"}"></span><span class="timeline-body"><span>${escapeHtml(c.message || "(mesaj yoxdur)")} · ${escapeHtml(crStatusLabel(c.status))}</span><span class="timeline-time">${escapeHtml(c.reviewComment || "")}</span></span></button>`).join("")}</div>` : `<div class="empty-state-sm">Hələ rəy geri bildirişi yoxdur.</div>`}</div>
+      <div class="card"><div class="overview-panel-head"><h2>Son iş sahələri</h2></div>${projects.length ? `<div class="timeline">${projects.slice(0, 6).map((p) => `<button class="list-item-row" type="button" data-overview-project="${escapeHtml(p.id)}"><span class="timeline-dot ${p.workspace?.exists ? "ok" : ""}"></span><span class="timeline-body"><span>${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</span><span class="timeline-time">${p.workspace?.exists ? "iş sahəsi hazırdır" : "iş sahəsi yaradılmayıb"} · ${escapeHtml(p.owner || "")}/${escapeHtml(p.repo || "")}</span></span></button>`).join("")}</div>` : `<div class="empty-state-sm">Təyin edilmiş layihə yoxdur.</div>`}</div>`;
   }
 
   root.innerHTML = `${headHtml()}
@@ -5262,13 +5512,13 @@ async function renderOverview() {
     <div style="height:16px"></div>
     <div class="overview-grid">
       <div class="overview-col">
-        <div class="card"><div class="overview-panel-head"><h2>Quick actions</h2></div>${quickActions}</div>
-        <div class="card"><div class="overview-panel-head"><h2>Continue a session</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="new-session">New session</button></div>${sessionsHtml}</div>
-        <div class="card"><div class="overview-panel-head"><h2>Change requests</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="changes">Open changes</button></div>${changesHtml}</div>
+        <div class="card"><div class="overview-panel-head"><h2>Sürətli əməliyyatlar</h2></div>${quickActions}</div>
+        <div class="card"><div class="overview-panel-head"><h2>Sessiyanı davam etdir</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="new-session">Yeni sessiya</button></div>${sessionsHtml}</div>
+        <div class="card"><div class="overview-panel-head"><h2>Dəyişiklik sorğuları</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="changes">Dəyişiklikləri aç</button></div>${changesHtml}</div>
       </div>
       <div class="overview-col">
-        <div class="card"><div class="overview-panel-head"><h2>AI usage</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="usage">Usage</button></div>${usageHtml}</div>
-        <div class="card"><div class="overview-panel-head"><h2>Open tasks</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="tasks">Tasks board</button></div>${tasksHtml}</div>
+        <div class="card"><div class="overview-panel-head"><h2>AI istifadəsi</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="usage">İstifadə</button></div>${usageHtml}</div>
+        <div class="card"><div class="overview-panel-head"><h2>Açıq tapşırıqlar</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="tasks">Tapşırıq lövhəsi</button></div>${tasksHtml}</div>
         ${adminPanels}
       </div>
     </div>`;
@@ -5280,9 +5530,9 @@ function formatUptime(sec) {
   const d = Math.floor(n / 86400);
   const h = Math.floor((n % 86400) / 3600);
   const m = Math.floor((n % 3600) / 60);
-  if (d) return `${d}d ${h}h ${m}m`;
-  if (h) return `${h}h ${m}m`;
-  return `${m}m`;
+  if (d) return `${d} gün ${h} saat ${m} dəq`;
+  if (h) return `${h} saat ${m} dəq`;
+  return `${m} dəq`;
 }
 
 // ---- Files / Editor view ---------------------------------------------------
@@ -5306,7 +5556,7 @@ function syncFilesProjectSelect() {
   if (!sel) return;
   const opts = projects.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</option>`).join("");
   if (!opts) {
-    sel.innerHTML = `<option value="">No projects</option>`;
+    sel.innerHTML = `<option value="">Layihə yoxdur</option>`;
     sel.disabled = true;
     return;
   }
@@ -5323,7 +5573,7 @@ function ensureFilesLoaded() {
   const root = ui.filesRoot;
   if (!root) return;
   if (!projects.length) {
-    root.innerHTML = `<div class="editor-state" style="grid-column:1/-1"><div class="state-title">No projects available</div><div>${isAdmin() ? "Add a project from Administration → Projects to browse workspace files." : "Ask an administrator to assign you a project."}</div></div>`;
+    root.innerHTML = `<div class="editor-state" style="grid-column:1/-1"><div class="state-title">Layihə yoxdur</div><div>${isAdmin() ? "İş sahəsi fayllarına baxmaq üçün İdarəetmə → Layihələr bölməsindən layihə əlavə edin." : "Layihə təyin etmək üçün administratora müraciət edin."}</div></div>`;
     return;
   }
   if (filesState.projectId !== filesState.lastProjectId) {
@@ -5357,7 +5607,7 @@ async function loadFilesDir(path, force = false) {
   } catch (err) {
     if (filesState.projectId !== projectId) return;
     filesState.dirs.set(key, {
-      error: err.status === 404 ? "Workspace file API is not available on this server yet." : err.message || "Could not list files",
+      error: err.status === 404 ? "İş sahəsi faylları API-si bu serverdə hələ əlçatan deyil." : err.message || "Fayllar siyahıya alınmadı",
       status: err.status,
       entries: [],
     });
@@ -5384,14 +5634,14 @@ function fileTreeHtml(dirPath, depth = 0) {
   const dir = filesState.dirs.get(key);
   const q = filesState.filter.trim().toLowerCase();
   if (!dir) return "";
-  if (dir.loading) return `<div class="muted small" style="padding:6px 10px">Loading…</div>`;
+  if (dir.loading) return `<div class="muted small" style="padding:6px 10px">Yüklənir…</div>`;
   if (dir.error) {
-    return `<div class="unavailable-state" style="margin:6px"><div class="state-title">Files unavailable</div><div>${escapeHtml(dir.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-ft-retry="${escapeHtml(key)}">Retry</button></div></div>`;
+    return `<div class="unavailable-state" style="margin:6px"><div class="state-title">Fayllar əlçatan deyil</div><div>${escapeHtml(dir.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-ft-retry="${escapeHtml(key)}">Yenidən cəhd et</button></div></div>`;
   }
   let entries = dir.entries || [];
   if (q) entries = entries.filter((e) => treeEntriesMatch(e, q));
   if (!entries.length) {
-    return depth === 0 ? `<div class="file-tree-empty">${q ? "No files match the filter." : "This workspace is empty."}</div>` : "";
+    return depth === 0 ? `<div class="file-tree-empty">${q ? "Filtrə uyğun fayl yoxdur." : "Bu iş sahəsi boşdur."}</div>` : "";
   }
   let html = "";
   for (const entry of entries) {
@@ -5404,12 +5654,12 @@ function fileTreeHtml(dirPath, depth = 0) {
         <span class="ft-caret">${open ? "▾" : "▸"}</span>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3L8 4.5h4.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z"/></svg>
         <span class="ft-name">${escapeHtml(entry.name)}</span>
-        ${canWrite ? "" : `<span class="ft-lock" title="Writable paths are restricted for this directory">lock</span>`}
+        ${canWrite ? "" : `<span class="ft-lock" title="Bu qovluq üçün yazıla bilən yollar məhduddur">kilid</span>`}
       </button>`;
       if (open && children) html += `<div class="ft-children">${fileTreeHtml(entry.path, depth + 1)}</div>`;
     } else {
       const active = entry.path === filesState.activePath ? " active" : "";
-      const lock = entry.writable === false ? `<span class="ft-lock" title="Read-only for your permissions">RO</span>` : "";
+      const lock = entry.writable === false ? `<span class="ft-lock" title="İcazələrinizə görə yalnız oxu">YO</span>` : "";
       html += `<button class="ft-node${active}" type="button" data-ft-file="${safePath}" style="padding-left:${18 + depth * 10}px" title="${safePath}">
         ${fileIconSvg(entry.name)}
         <span class="ft-name">${escapeHtml(entry.name)}</span>
@@ -5435,11 +5685,11 @@ function renderFiles() {
   const treeHtml = `<div class="file-tree-pane">
       <div class="file-tree-head">
         <div class="row">
-          <input id="file-tree-filter" class="input" type="search" placeholder="Filter files…" aria-label="Filter workspace files" value="${escapeHtml(filesState.filter)}" autocomplete="off" />
-          <button class="icon-btn icon-btn-sm" type="button" data-editor-action="refresh-tree" title="Refresh file tree" aria-label="Refresh file tree">R</button>
+          <input id="file-tree-filter" class="input" type="search" placeholder="Faylları filtr et…" aria-label="İş sahəsi fayllarını filtr et" value="${escapeHtml(filesState.filter)}" autocomplete="off" />
+          <button class="icon-btn icon-btn-sm" type="button" data-editor-action="refresh-tree" title="Fayl ağacını yenilə" aria-label="Fayl ağacını yenilə">R</button>
         </div>
         <div class="row">
-          <button class="btn-ghost btn-sm" type="button" data-editor-action="new-file" title="Create a new file in the workspace">+ New file</button>
+          <button class="btn-ghost btn-sm" type="button" data-editor-action="new-file" title="İş sahəsində yeni fayl yarat">+ Yeni fayl</button>
           <span class="muted small truncate" style="margin-left:auto" title="${escapeHtml(proj?.workspace?.path || "")}">${escapeHtml(proj ? proj.name || `${proj.owner}/${proj.repo}` : "")}</span>
         </div>
       </div>
@@ -5449,49 +5699,49 @@ function renderFiles() {
     ? filesState.tabs.map((t) => {
         const name = t.path.split("/").pop();
         return `<button class="editor-tab ${t.path === filesState.activePath ? "active" : ""}" type="button" data-tab-path="${escapeHtml(t.path)}" title="${escapeHtml(t.path)}">
-          ${t.dirty ? `<span class="dirty-dot" title="Unsaved changes"></span>` : ""}
+          ${t.dirty ? `<span class="dirty-dot" title="Yadda saxlanılmamış dəyişikliklər"></span>` : ""}
           <span class="truncate">${escapeHtml(name)}</span>
-          <span class="tab-close" data-tab-close="${escapeHtml(t.path)}" role="button" aria-label="Close ${escapeHtml(name)}">x</span>
+          <span class="tab-close" data-tab-close="${escapeHtml(t.path)}" role="button" aria-label="${escapeHtml(name)} faylını bağla">x</span>
         </button>`;
       }).join("")
-    : `<span class="muted small" style="padding:8px 10px">No open files</span>`;
+    : `<span class="muted small" style="padding:8px 10px">Açıq fayl yoxdur</span>`;
   const tab = activeFileTab();
   let editorBody = "";
   let breadcrumb = "";
   let statusHtml = "";
   if (filesState.editorError) {
-    editorBody = `<div class="editor-state"><div class="state-title" style="color:var(--err)">Could not open file</div><div>${escapeHtml(filesState.editorError)}</div></div>`;
+    editorBody = `<div class="editor-state"><div class="state-title" style="color:var(--err)">Fayl açılmadı</div><div>${escapeHtml(filesState.editorError)}</div></div>`;
   } else if (!tab) {
-    editorBody = `<div class="editor-state"><div class="state-title">Select a file to edit</div><div>Files are loaded from your permission-scoped workspace. Saving is enforced by the server ACL.</div></div>`;
+    editorBody = `<div class="editor-state"><div class="state-title">Redaktə etmək üçün fayl seçin</div><div>Fayllar icazə çərçivənizdəki iş sahəsindən yüklənir. Yadda saxlama server ACL tərəfindən tətbiq olunur.</div></div>`;
   } else if (tab.loading) {
     editorBody = `<div class="editor-state"><div class="skeleton skeleton-row" style="width:60%"></div><div class="skeleton skeleton-row" style="width:80%"></div><div class="skeleton skeleton-row" style="width:50%"></div></div>`;
   } else if (tab.binary) {
-    editorBody = `<div class="editor-state"><div class="state-title">Binary file</div><div>This file cannot be shown as text. Size: ${escapeHtml(formatBytes(tab.size))}.</div></div>`;
+    editorBody = `<div class="editor-state"><div class="state-title">Binar fayl</div><div>Bu fayl mətn kimi göstərilə bilməz. Ölçü: ${escapeHtml(formatBytes(tab.size))}.</div></div>`;
   } else if (tab.error) {
-    editorBody = `<div class="editor-state"><div class="state-title" style="color:var(--err)">Could not open file</div><div>${escapeHtml(tab.error)}</div></div>`;
+    editorBody = `<div class="editor-state"><div class="state-title" style="color:var(--err)">Fayl açılmadı</div><div>${escapeHtml(tab.error)}</div></div>`;
   } else {
     const lineCount = Math.max(1, String(tab.content || "").split("\n").length);
     const numbers = Array.from({ length: lineCount }, (_, i) => String(i + 1)).join("\n");
     editorBody = `<div class="editor-gutter" id="editor-gutter" aria-hidden="true">${numbers}</div>
-      <textarea id="editor-textarea" class="editor-textarea ${settingsState.data.wordWrap ? "wrap" : ""}" spellcheck="false" wrap="${settingsState.data.wordWrap ? "soft" : "off"}" ${tab.writable ? "" : "readonly"} aria-label="File editor: ${escapeHtml(tab.path)}">${escapeHtml(tab.content || "")}</textarea>`;
+      <textarea id="editor-textarea" class="editor-textarea ${settingsState.data.wordWrap ? "wrap" : ""}" spellcheck="false" wrap="${settingsState.data.wordWrap ? "soft" : "off"}" ${tab.writable ? "" : "readonly"} aria-label="Fayl redaktoru: ${escapeHtml(tab.path)}">${escapeHtml(tab.content || "")}</textarea>`;
     breadcrumb = tab.path.split("/").map((part, i, arr) => (i === arr.length - 1 ? `<b>${escapeHtml(part)}</b>` : escapeHtml(part))).join(" / ");
-    statusHtml = `<span>${tab.dirty ? `<span class="dirty">● Unsaved changes</span>` : `<span class="saved">Saved</span>`}</span>
-      <span>${escapeHtml(tab.writable ? "Read & Write" : "Read only (permission restricted)")}</span>
+    statusHtml = `<span>${tab.dirty ? `<span class="dirty">● Yadda saxlanılmamış dəyişikliklər</span>` : `<span class="saved">Yadda saxlanıldı</span>`}</span>
+      <span>${escapeHtml(tab.writable ? "Oxu və yaz" : "Yalnız oxu (icazə məhduddur)")}</span>
       <span>${tab.size != null ? escapeHtml(formatBytes(tab.size)) : ""}</span>`;
   }
   const toolbar = `<div class="editor-toolbar">
-      <span class="editor-breadcrumb">${breadcrumb || "Workspace editor"}</span>
-      ${tab ? `<button class="btn-ghost btn-sm" type="button" data-editor-action="save" ${tab.writable && tab.dirty && !tab.binary ? "" : "disabled"} title="Save (Ctrl S)">Save</button>
-      <button class="btn-ghost btn-sm" type="button" data-editor-action="revert" ${tab.binary ? "disabled" : ""} title="Restore from project base snapshot (discards your changes to this file)">Revert</button>
-      <button class="btn-ghost btn-sm danger" type="button" data-editor-action="delete-file" ${tab.writable ? "" : "disabled"} title="Delete this workspace file">Delete</button>` : ""}
-      <button class="btn-ghost btn-sm" type="button" data-editor-action="open-changes" title="Open workspace diff">View diff</button>
+      <span class="editor-breadcrumb">${breadcrumb || "İş sahəsi redaktoru"}</span>
+      ${tab ? `<button class="btn-ghost btn-sm" type="button" data-editor-action="save" ${tab.writable && tab.dirty && !tab.binary ? "" : "disabled"} title="Yadda saxla (Ctrl S)">Yadda saxla</button>
+      <button class="btn-ghost btn-sm" type="button" data-editor-action="revert" ${tab.binary ? "disabled" : ""} title="Layihənin baza snapshot-undan bərpa et (bu fayla dəyişikliklərinizi silir)">Geri qaytar</button>
+      <button class="btn-ghost btn-sm danger" type="button" data-editor-action="delete-file" ${tab.writable ? "" : "disabled"} title="Bu iş sahəsi faylını sil">Sil</button>` : ""}
+      <button class="btn-ghost btn-sm" type="button" data-editor-action="open-changes" title="İş sahəsi fərqini aç">Fərqə bax</button>
     </div>`;
   root.innerHTML = `${treeHtml}
     <div class="editor-pane">
-      <div class="editor-tabs" role="tablist" aria-label="Open files">${tabsHtml}</div>
+      <div class="editor-tabs" role="tablist" aria-label="Açıq fayllar">${tabsHtml}</div>
       ${toolbar}
       <div class="editor-body" id="editor-body">${editorBody}</div>
-      <div class="editor-status" id="editor-status">${statusHtml || `<span>${escapeHtml(proj?.workspace?.path || "Workspace files")}</span>`}</div>
+      <div class="editor-status" id="editor-status">${statusHtml || `<span>${escapeHtml(proj?.workspace?.path || "İş sahəsi faylları")}</span>`}</div>
     </div>`;
   const ta = $("#editor-textarea");
   if (ta) {
@@ -5531,8 +5781,8 @@ function onEditorInput(event) {
   }
   const status = $("#editor-status");
   if (status) {
-    const writable = tab.writable ? "Read & Write" : "Read only (permission restricted)";
-    status.innerHTML = `<span>${tab.dirty ? `<span class="dirty">● Unsaved changes</span>` : `<span class="saved">Saved</span>`}</span><span>${escapeHtml(writable)}</span><span>${escapeHtml(formatBytes(new Blob([ta.value]).size))}</span><span>Ln ${lineNo}, Col ${col} · ${lines} lines · ${chars} chars</span>`;
+    const writable = tab.writable ? "Oxu və yaz" : "Yalnız oxu (icazə məhduddur)";
+    status.innerHTML = `<span>${tab.dirty ? `<span class="dirty">● Yadda saxlanılmamış dəyişikliklər</span>` : `<span class="saved">Yadda saxlanıldı</span>`}</span><span>${escapeHtml(writable)}</span><span>${escapeHtml(formatBytes(new Blob([ta.value]).size))}</span><span>Sətir ${lineNo}, Sütun ${col} · ${lines} sətir · ${chars} simvol</span>`;
   }
   const tabEl = [...document.querySelectorAll(".editor-tab")].find((n) => n.dataset.tabPath === tab.path);
   if (tabEl) {
@@ -5540,7 +5790,7 @@ function onEditorInput(event) {
     if (tab.dirty && !dot) {
       dot = document.createElement("span");
       dot.className = "dirty-dot";
-      dot.title = "Unsaved changes";
+      dot.title = "Yadda saxlanılmamış dəyişikliklər";
       tabEl.insertBefore(dot, tabEl.firstChild);
     } else if (!tab.dirty && dot) dot.remove();
   }
@@ -5578,9 +5828,9 @@ async function openFileTab(path) {
   } catch (err) {
     if (filesState.projectId !== projectId) return;
     tab.loading = false;
-    if (err.status === 413) tab.error = "File is too large to open (limit 1 MiB).";
-    else if (err.status === 404) tab.error = "File not found in workspace.";
-    else tab.error = err.status === 403 ? "You do not have permission to read this file." : err.message || "Could not read file";
+    if (err.status === 413) tab.error = "Fayl açmaq üçün çox böyükdür (limit 1 MiB).";
+    else if (err.status === 404) tab.error = "Fayl iş sahəsində tapılmadı.";
+    else tab.error = err.status === 403 ? "Bu faylı oxumaq icazəniz yoxdur." : err.message || "Fayl oxunmadı";
     tab.binary = false;
   }
   if (filesState.activePath === path) renderFiles();
@@ -5602,12 +5852,12 @@ async function saveActiveFile() {
       tab.size = data.file.size ?? tab.size;
       tab.modifiedAt = data.file.modifiedAt ?? tab.modifiedAt;
     }
-    toast(`Saved ${tab.path}`);
+    toast(`Yadda saxlanıldı: ${tab.path}`);
     const dir = tab.path.includes("/") ? tab.path.slice(0, tab.path.lastIndexOf("/")) : "";
     await loadFilesDir(dir, true);
     renderFiles();
   } catch (err) {
-    const msg = err.status === 403 ? "Write denied: this path is outside your allowed write paths." : err.message || "Save failed";
+    const msg = err.status === 403 ? "Yazma qadağandır: bu yol icazəli yazma yollarınızdan kənardır." : err.message || "Yadda saxlama alınmadı";
     toast(msg, true);
   } finally {
     tab.saving = false;
@@ -5618,18 +5868,18 @@ async function revertActiveFile() {
   const tab = activeFileTab();
   const projectId = filesState.projectId;
   if (!tab || !projectId) return;
-  if (!window.confirm(`Revert ${tab.path}?\n\nThis restores the project base snapshot, or deletes the workspace file if the file is new. Your workspace changes/unsaved edits to this file will be lost.`)) return;
+  if (!window.confirm(`${tab.path} geri qaytarılsın?\n\nBu, layihənin baza snapshot-unu bərpa edir və ya fayl yenidirsə iş sahəsi faylını silir. Bu fayl üzrə iş sahəsi dəyişiklikləriniz/yadda saxlanılmamış redaktələriniz itəcək.`)) return;
   try {
     const data = await api(`/api/projects/${encodeURIComponent(projectId)}/workspace/file/revert`, {
       method: "POST",
       body: JSON.stringify({ path: tab.path }),
     });
     if (data.deleted) {
-      toast(`Reverted (deleted) ${tab.path}`);
+      toast(`Geri qaytarıldı (silindi): ${tab.path}`);
       filesState.tabs = filesState.tabs.filter((t) => t.path !== tab.path);
       if (filesState.activePath === tab.path) filesState.activePath = filesState.tabs[0]?.path || null;
     } else {
-      toast(`Reverted ${tab.path}`);
+      toast(`Geri qaytarıldı: ${tab.path}`);
       const fresh = await api(`/api/projects/${encodeURIComponent(projectId)}/workspace/file?path=${encodeURIComponent(tab.path)}`);
       tab.content = fresh.content ?? "";
       tab.original = tab.content;
@@ -5642,7 +5892,7 @@ async function revertActiveFile() {
     await loadFilesDir("", true);
     renderFiles();
   } catch (err) {
-    toast(err.message || "Revert failed", true);
+    toast(err.message || "Geri qaytarma alınmadı", true);
   }
 }
 
@@ -5650,24 +5900,24 @@ async function deleteActiveFile() {
   const tab = activeFileTab();
   const projectId = filesState.projectId;
   if (!tab || !projectId) return;
-  if (!window.confirm(`Delete ${tab.path} from your workspace?\n\nThis deletes the workspace file only. The project base snapshot is kept, and the deletion appears as a change.`)) return;
+  if (!window.confirm(`${tab.path} iş sahəsindən silinsin?\n\nYalnız iş sahəsi faylı silinir. Layihənin baza snapshot-u saxlanılır və silmə dəyişiklik kimi görünür.`)) return;
   try {
     await api(`/api/projects/${encodeURIComponent(projectId)}/workspace/file?path=${encodeURIComponent(tab.path)}`, { method: "DELETE" });
-    toast(`Deleted ${tab.path}`);
+    toast(`Silindi: ${tab.path}`);
     filesState.tabs = filesState.tabs.filter((t) => t.path !== tab.path);
     if (filesState.activePath === tab.path) filesState.activePath = filesState.tabs[0]?.path || null;
     const dir = tab.path.includes("/") ? tab.path.slice(0, tab.path.lastIndexOf("/")) : "";
     await loadFilesDir(dir, true);
     renderFiles();
   } catch (err) {
-    toast(err.message || "Delete failed", true);
+    toast(err.message || "Silmə alınmadı", true);
   }
 }
 
 async function newWorkspaceFile() {
   const projectId = filesState.projectId;
   if (!projectId) return;
-  const path = window.prompt("New file path (relative to workspace, e.g. src/new-file.js):", "");
+  const path = window.prompt("Yeni fayl yolu (iş sahəsinə nisbi, məs. src/new-file.js):", "");
   if (path === null) return;
   const clean = path.trim().replace(/^\/+/, "");
   if (!clean) return;
@@ -5676,7 +5926,7 @@ async function newWorkspaceFile() {
       method: "PUT",
       body: JSON.stringify({ path: clean, content: "" }),
     });
-    toast(`Created ${clean}`);
+    toast(`Yaradıldı: ${clean}`);
     const dir = clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/")) : "";
     await loadFilesDir("", true);
     if (dir) {
@@ -5685,7 +5935,7 @@ async function newWorkspaceFile() {
     }
     await openFileTab(clean);
   } catch (err) {
-    toast(err.status === 403 ? "Write denied: this path is outside your allowed write paths." : err.message || "Could not create file", true);
+    toast(err.status === 403 ? "Yazma qadağandır: bu yol icazəli yazma yollarınızdan kənardır." : err.message || "Fayl yaradılmadı", true);
   }
 }
 
@@ -5705,7 +5955,7 @@ async function loadChangesView() {
     changesViewState.error = "";
     changesViewState.loaded = true;
   } catch (err) {
-    changesViewState.error = err.message || "Could not load change requests";
+    changesViewState.error = err.message || "Dəyişiklik sorğuları yüklənmədi";
     changesViewState.loaded = true;
   } finally {
     changesViewState.loading = false;
@@ -5727,7 +5977,7 @@ async function loadChangeViewDetail(id) {
     changesViewDetail.data = data;
   } catch (err) {
     if (selectedCrViewId !== id) return;
-    changesViewDetail.error = err.message || "Could not load change request";
+    changesViewDetail.error = err.message || "Dəyişiklik sorğusu yüklənmədi";
     changesViewDetail.data = null;
   } finally {
     changesViewDetail.loading = false;
@@ -5739,10 +5989,10 @@ function renderChangesView() {
   const root = ui.changesViewRoot;
   if (!root) return;
   const head = `<div class="view-page-head">
-    <div><h1>Changes &amp; Reviews</h1><p>${isAdmin() ? "Review and push workspace change requests." : "Track your submitted change requests and review feedback."}</p></div>
+    <div><h1>Dəyişikliklər və Rəylər</h1><p>${isAdmin() ? "İş sahəsi dəyişiklik sorğularına baxın və göndərin." : "Təqdim etdiyiniz dəyişiklik sorğularını və rəy geri bildirişlərini izləyin."}</p></div>
     <div class="row" style="margin-left:auto">
-      <button class="btn-ghost btn-sm" type="button" data-changes-action="refresh">Refresh</button>
-      ${activeProjectId ? `<button class="btn-primary btn-sm" type="button" data-changes-action="open-workspace-changes">Workspace changes</button>` : ""}
+      <button class="btn-ghost btn-sm" type="button" data-changes-action="refresh">Yenilə</button>
+      ${activeProjectId ? `<button class="btn-primary btn-sm" type="button" data-changes-action="open-workspace-changes">İş sahəsi dəyişiklikləri</button>` : ""}
     </div>
   </div>`;
   if (changesViewState.loading && !changesViewState.loaded) {
@@ -5750,7 +6000,7 @@ function renderChangesView() {
     return;
   }
   if (changesViewState.error) {
-    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">Change requests unavailable</div><div>${escapeHtml(changesViewState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-changes-action="refresh">Retry</button></div></div>`;
+    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">Dəyişiklik sorğuları əlçatan deyil</div><div>${escapeHtml(changesViewState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-changes-action="refresh">Yenidən cəhd et</button></div></div>`;
     return;
   }
   const q = (changesViewState.filter || "").trim().toLowerCase();
@@ -5761,42 +6011,42 @@ function renderChangesView() {
   });
   const listHtml = list.length
     ? list.map((c) => `<button type="button" class="cr-item ${c.id === selectedCrViewId ? "active" : ""}" data-cr-view-id="${escapeHtml(c.id)}">
-        <div class="cr-item-top"><span class="cr-item-title">${escapeHtml(c.message || "(no message)")}</span><span class="badge badge-${escapeHtml(c.status)}">${escapeHtml(c.status)}</span></div>
+        <div class="cr-item-top"><span class="cr-item-title">${escapeHtml(c.message || "(mesaj yoxdur)")}</span><span class="badge badge-${escapeHtml(c.status)}">${escapeHtml(crStatusLabel(c.status))}</span></div>
         <div class="cr-item-sub">${escapeHtml(c.username || "")} · ${escapeHtml(projectLabelSafe(c.projectId))} · +${c.additions || 0} −${c.deletions || 0} · ${escapeHtml(formatTimestamp(c.updatedAt || c.createdAt))}</div>
       </button>`).join("")
-    : `<div class="empty-state-sm">${(changesViewState.list || []).length ? "No change requests match the filter." : "No change requests yet."}</div>`;
-  let detailHtml = `<div class="card muted small">Select a change request to view files, review feedback and push status.</div>`;
+    : `<div class="empty-state-sm">${(changesViewState.list || []).length ? "Filtrə uyğun dəyişiklik sorğusu yoxdur." : "Hələ dəyişiklik sorğusu yoxdur."}</div>`;
+  let detailHtml = `<div class="card muted small">Faylları, rəy geri bildirişini və göndərmə statusunu görmək üçün dəyişiklik sorğusu seçin.</div>`;
   const d = changesViewDetail;
   if (d.loading && selectedCrViewId) detailHtml = `<div class="card"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>`;
-  else if (d.error && selectedCrViewId) detailHtml = `<div class="unavailable-state"><div class="state-title">Could not load change request</div>${escapeHtml(d.error)}</div>`;
+  else if (d.error && selectedCrViewId) detailHtml = `<div class="unavailable-state"><div class="state-title">Dəyişiklik sorğusu yüklənmədi</div>${escapeHtml(d.error)}</div>`;
   else if (d.data && d.data.id === selectedCrViewId) {
     const cr = d.data;
     const files = Array.isArray(cr.files) ? cr.files : [];
     const pushed = cr.pushed;
     detailHtml = `<div class="card cr-detail">
       <div class="section-head" style="flex-wrap:wrap">
-        <h2>${escapeHtml(cr.message || "(no message)")}</h2>
-        <span class="badge badge-${escapeHtml(cr.status)}">${escapeHtml(cr.status)}</span>
-        ${isAdmin() ? `<button class="btn-ghost btn-sm" type="button" data-changes-action="review-admin" data-cr-id="${escapeHtml(cr.id)}" style="margin-left:auto">Open in review panel</button>` : ""}
+        <h2>${escapeHtml(cr.message || "(mesaj yoxdur)")}</h2>
+        <span class="badge badge-${escapeHtml(cr.status)}">${escapeHtml(crStatusLabel(cr.status))}</span>
+        ${isAdmin() ? `<button class="btn-ghost btn-sm" type="button" data-changes-action="review-admin" data-cr-id="${escapeHtml(cr.id)}" style="margin-left:auto">Rəy panelində aç</button>` : ""}
       </div>
-      <div class="muted small">By ${escapeHtml(cr.username || "")} · ${escapeHtml(projectLabelSafe(cr.projectId))} · ${escapeHtml(formatTimestamp(cr.createdAt))} · ${files.length} file${files.length === 1 ? "" : "s"} · +${cr.additions || 0} −${cr.deletions || 0}</div>
-      ${cr.reviewComment ? `<div class="change-review-note" style="margin-top:10px"><strong>Review comment:</strong> ${escapeHtml(cr.reviewComment)}</div>` : ""}
-      ${pushed ? `<div class="change-pushed" style="margin-top:10px">Pushed branch <code>${escapeHtml(pushed.branch || "")}</code> · commit <code>${escapeHtml(String(pushed.commitSha || "").slice(0, 12))}</code>${pushed.prUrl ? ` · <a href="${escapeHtml(pushed.prUrl)}" target="_blank" rel="noopener noreferrer">Pull request</a>` : ""}${cr.prMerged ? ` · <span class="badge badge-ok">merged</span>` : cr.prState ? ` · <span class="badge badge-info">PR ${escapeHtml(cr.prState)}</span>` : ""}</div>` : ""}
-      ${cr.pushError ? `<div class="ws-status error" style="margin-top:10px">Push error: ${escapeHtml(cr.pushError)}</div>` : ""}
+      <div class="muted small">Müəllif: ${escapeHtml(cr.username || "")} · ${escapeHtml(projectLabelSafe(cr.projectId))} · ${escapeHtml(formatTimestamp(cr.createdAt))} · ${files.length} fayl · +${cr.additions || 0} −${cr.deletions || 0}</div>
+      ${cr.reviewComment ? `<div class="change-review-note" style="margin-top:10px"><strong>Rəy şərhi:</strong> ${escapeHtml(cr.reviewComment)}</div>` : ""}
+      ${pushed ? `<div class="change-pushed" style="margin-top:10px">Göndərilən budaq <code>${escapeHtml(pushed.branch || "")}</code> · commit <code>${escapeHtml(String(pushed.commitSha || "").slice(0, 12))}</code>${pushed.prUrl ? ` · <a href="${escapeHtml(pushed.prUrl)}" target="_blank" rel="noopener noreferrer">Pull request</a>` : ""}${cr.prMerged ? ` · <span class="badge badge-ok">birləşdirildi</span>` : cr.prState ? ` · <span class="badge badge-info">PR ${escapeHtml(statusLabel(cr.prState))}</span>` : ""}</div>` : ""}
+      ${cr.pushError ? `<div class="ws-status error" style="margin-top:10px">Göndərmə xətası: ${escapeHtml(cr.pushError)}</div>` : ""}
       <div style="margin-top:12px">${files.length ? files.map((f) => `<div class="change-detail-file">
-          <div class="change-detail-file-head"><span class="badge badge-${escapeHtml(f.status)}">${escapeHtml(f.status)}</span><span class="cf-path">${escapeHtml(f.path)}</span><span class="cf-stats">${f.binary ? "binary" : `+${f.additions || 0} −${f.deletions || 0}`}</span></div>
-          ${f.binary ? `<div class="muted small" style="padding:8px 10px">Binary file — diff not shown.</div>` : renderPatchHtml(f.patch)}
-        </div>`).join("") : `<div class="muted small">No files in this change request.</div>`}</div>
+          <div class="change-detail-file-head"><span class="badge badge-${escapeHtml(f.status)}">${escapeHtml(fileStatusLabel(f.status))}</span><span class="cf-path">${escapeHtml(f.path)}</span><span class="cf-stats">${f.binary ? "binar" : `+${f.additions || 0} −${f.deletions || 0}`}</span></div>
+          ${f.binary ? `<div class="muted small" style="padding:8px 10px">Binar fayl, fərq göstərilmir.</div>` : renderPatchHtml(f.patch)}
+        </div>`).join("") : `<div class="muted small">Bu dəyişiklik sorğusunda fayl yoxdur.</div>`}</div>
     </div>`;
   }
   root.innerHTML = `${head}
     <div class="table-toolbar">
-      <input id="changes-view-filter" class="input input-sm" type="search" placeholder="Filter change requests…" value="${escapeHtml(changesViewState.filter || "")}" aria-label="Filter change requests" autocomplete="off" />
-      <select id="changes-view-status" class="input input-sm" aria-label="Filter by status" style="width:auto">
-        <option value="">All statuses</option>
-        ${["pending", "approved", "rejected", "pushed", "push_failed"].map((s) => `<option value="${s}" ${changesViewState.status === s ? "selected" : ""}>${s}</option>`).join("")}
+      <input id="changes-view-filter" class="input input-sm" type="search" placeholder="Dəyişiklik sorğularını filtr et…" value="${escapeHtml(changesViewState.filter || "")}" aria-label="Dəyişiklik sorğularını filtr et" autocomplete="off" />
+      <select id="changes-view-status" class="input input-sm" aria-label="Statusa görə filtr et" style="width:auto">
+        <option value="">Bütün statuslar</option>
+        ${["pending", "approved", "rejected", "pushed", "push_failed"].map((s) => `<option value="${s}" ${changesViewState.status === s ? "selected" : ""}>${crStatusLabel(s)}</option>`).join("")}
       </select>
-      <span class="muted small">${list.length} of ${(changesViewState.list || []).length}</span>
+      <span class="muted small">${list.length} / ${(changesViewState.list || []).length}</span>
     </div>
     <div class="changes-view-layout">
       <div class="cr-list">${listHtml}</div>
@@ -5835,7 +6085,7 @@ async function loadTasks() {
     tasksState.error = "";
     tasksState.loaded = true;
   } catch (err) {
-    tasksState.error = err.status === 404 ? "Tasks API is not available on this server yet." : err.message || "Could not load tasks";
+    tasksState.error = err.status === 404 ? "Tapşırıqlar API-si bu serverdə hələ əlçatan deyil." : err.message || "Tapşırıqlar yüklənmədi";
     tasksState.loaded = true;
   } finally {
     tasksState.loading = false;
@@ -5865,7 +6115,7 @@ function taskMatchesFilters(t) {
 function formatDue(ms) {
   if (!ms) return "";
   try {
-    return new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" });
+    return new Date(ms).toLocaleDateString("az-AZ", { month: "short", day: "numeric" });
   } catch {
     return "";
   }
@@ -5883,15 +6133,15 @@ function taskCardHtml(t) {
   const labels = Array.isArray(t.labels) ? t.labels : [];
   const selected = t.id === selectedTaskId ? " selected" : "";
   return `<button type="button" class="task-card${selected}" data-task-id="${escapeHtml(t.id)}">
-    <span class="task-title">${escapeHtml(t.title || "(untitled)")}</span>
+    <span class="task-title">${escapeHtml(t.title || "(adsız)")}</span>
     <span class="task-meta">
-      <span class="badge badge-${escapeHtml(t.priority || "medium")}">${escapeHtml(t.priority || "medium")}</span>
+      <span class="badge badge-${escapeHtml(t.priority || "medium")}">${escapeHtml(priorityLabel(t.priority || "medium"))}</span>
       ${t.projectName ? `<span class="truncate" title="${escapeHtml(t.projectName)}">${escapeHtml(t.projectName)}</span>` : ""}
-      ${t.assigneeUsername ? `<span>@${escapeHtml(t.assigneeUsername)}</span>` : `<span>unassigned</span>`}
-      ${t.dueDate ? `<span>due ${escapeHtml(formatDue(t.dueDate))}</span>` : ""}
+      ${t.assigneeUsername ? `<span>@${escapeHtml(t.assigneeUsername)}</span>` : `<span>təyin edilməyib</span>`}
+      ${t.dueDate ? `<span>son tarix ${escapeHtml(formatDue(t.dueDate))}</span>` : ""}
     </span>
     ${labels.length ? `<span class="task-labels">${labels.slice(0, 4).map((l) => `<span class="task-label">${escapeHtml(l)}</span>`).join("")}</span>` : ""}
-    ${t.aiTokenBudget ? `<span class="task-meta">AI budget ${escapeHtml(formatNumber(t.aiTokenBudget))} tokens</span>` : ""}
+    ${t.aiTokenBudget ? `<span class="task-meta">AI büdcəsi ${escapeHtml(formatNumber(t.aiTokenBudget))} token</span>` : ""}
   </button>`;
 }
 
@@ -5901,29 +6151,29 @@ function taskFormHtml(task, isCreate) {
   const canEditAll = isAdminUser;
   const canStatus = isAdminUser || (authState.user && t.assigneeId === authState.user.id);
   const projectsOpts = projects.map((p) => `<option value="${escapeHtml(p.id)}" ${t.projectId === p.id ? "selected" : ""}>${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</option>`).join("");
-  const usersOpts = `<option value="">Unassigned</option>${tasksState.users.map((u) => `<option value="${escapeHtml(u.id)}" ${t.assigneeId === u.id ? "selected" : ""}>${escapeHtml(u.username)} (${escapeHtml(u.role)})</option>`).join("")}`;
+  const usersOpts = `<option value="">Təyin edilməyib</option>${tasksState.users.map((u) => `<option value="${escapeHtml(u.id)}" ${t.assigneeId === u.id ? "selected" : ""}>${escapeHtml(u.username)} (${escapeHtml(roleLabel(u.role))})</option>`).join("")}`;
   const dis = canEditAll ? "" : "disabled";
   return `<div class="card task-detail" id="task-detail">
-    <div class="overview-panel-head"><h2>${isCreate ? "New task" : "Task details"}</h2>${isCreate ? `<button class="btn-ghost btn-sm" type="button" data-task-action="cancel-form">Cancel</button>` : ""}</div>
+    <div class="overview-panel-head"><h2>${isCreate ? "Yeni tapşırıq" : "Tapşırıq təfərrüatları"}</h2>${isCreate ? `<button class="btn-ghost btn-sm" type="button" data-task-action="cancel-form">Ləğv et</button>` : ""}</div>
     ${tasksState.statusMessage ? `<div class="ws-status error" style="margin-bottom:10px">${escapeHtml(tasksState.statusMessage)}</div>` : ""}
-    ${!canEditAll && !isCreate ? `<div class="muted small" style="margin-bottom:10px">${canStatus ? "You can update the status of tasks assigned to you." : "Only administrators can edit this task."}</div>` : ""}
+    ${!canEditAll && !isCreate ? `<div class="muted small" style="margin-bottom:10px">${canStatus ? "Sizə təyin edilmiş tapşırıqların statusunu yeniləyə bilərsiniz." : "Bu tapşırığı yalnız administratorlar redaktə edə bilər."}</div>` : ""}
     <div class="task-form-grid">
-      <div class="field full"><label for="task-title">Title</label><input id="task-title" class="input" type="text" maxlength="160" value="${escapeHtml(t.title || "")}" ${isCreate ? "" : dis} /></div>
-      <div class="field full"><label for="task-description">Description</label><textarea id="task-description" class="input" rows="3" maxlength="5000" ${isCreate ? "" : dis}>${escapeHtml(t.description || "")}</textarea></div>
-      <div class="field"><label for="task-project">Project</label><select id="task-project" class="input" ${isCreate ? "" : dis}>${projectsOpts || `<option value="">No projects</option>`}</select></div>
-      <div class="field"><label for="task-assignee">Assignee</label><select id="task-assignee" class="input" ${isCreate ? "" : dis}>${usersOpts}</select></div>
-      <div class="field"><label for="task-status">Status</label><select id="task-status" class="input" ${isCreate ? "" : canStatus ? "" : "disabled"}>${TASK_STATUSES.map((s) => `<option value="${s}" ${((t.status || (isCreate ? "todo" : "")) === s) ? "selected" : ""}>${s}</option>`).join("")}</select></div>
-      <div class="field"><label for="task-priority">Priority</label><select id="task-priority" class="input" ${isCreate ? "" : dis}>${TASK_PRIORITIES.map((p) => `<option value="${p}" ${((t.priority || (isCreate ? "medium" : "")) === p) ? "selected" : ""}>${p}</option>`).join("")}</select></div>
-      <div class="field"><label for="task-due">Due date</label><input id="task-due" class="input" type="datetime-local" value="${escapeHtml(toLocalInputValue(t.dueDate))}" ${isCreate ? "" : dis} /></div>
-      <div class="field"><label for="task-budget">AI token budget (optional)</label><input id="task-budget" class="input" type="number" min="1" step="1" value="${t.aiTokenBudget != null ? escapeHtml(String(t.aiTokenBudget)) : ""}" ${isCreate ? "" : dis} /></div>
-      <div class="field full"><label for="task-labels">Labels (comma separated, max 20)</label><input id="task-labels" class="input" type="text" value="${escapeHtml((t.labels || []).join(", "))}" ${isCreate ? "" : dis} /></div>
+      <div class="field full"><label for="task-title">Başlıq</label><input id="task-title" class="input" type="text" maxlength="160" value="${escapeHtml(t.title || "")}" ${isCreate ? "" : dis} /></div>
+      <div class="field full"><label for="task-description">Təsvir</label><textarea id="task-description" class="input" rows="3" maxlength="5000" ${isCreate ? "" : dis}>${escapeHtml(t.description || "")}</textarea></div>
+      <div class="field"><label for="task-project">Layihə</label><select id="task-project" class="input" ${isCreate ? "" : dis}>${projectsOpts || `<option value="">Layihə yoxdur</option>`}</select></div>
+      <div class="field"><label for="task-assignee">Təyin olunan</label><select id="task-assignee" class="input" ${isCreate ? "" : dis}>${usersOpts}</select></div>
+      <div class="field"><label for="task-status">Status</label><select id="task-status" class="input" ${isCreate ? "" : canStatus ? "" : "disabled"}>${TASK_STATUSES.map((s) => `<option value="${s}" ${((t.status || (isCreate ? "todo" : "")) === s) ? "selected" : ""}>${statusLabel(s)}</option>`).join("")}</select></div>
+      <div class="field"><label for="task-priority">Prioritet</label><select id="task-priority" class="input" ${isCreate ? "" : dis}>${TASK_PRIORITIES.map((p) => `<option value="${p}" ${((t.priority || (isCreate ? "medium" : "")) === p) ? "selected" : ""}>${priorityLabel(p)}</option>`).join("")}</select></div>
+      <div class="field"><label for="task-due">Son tarix</label><input id="task-due" class="input" type="datetime-local" value="${escapeHtml(toLocalInputValue(t.dueDate))}" ${isCreate ? "" : dis} /></div>
+      <div class="field"><label for="task-budget">AI token büdcəsi (istəyə bağlı)</label><input id="task-budget" class="input" type="number" min="1" step="1" value="${t.aiTokenBudget != null ? escapeHtml(String(t.aiTokenBudget)) : ""}" ${isCreate ? "" : dis} /></div>
+      <div class="field full"><label for="task-labels">Etiketlər (vergüllə ayrılmış, maks. 20)</label><input id="task-labels" class="input" type="text" value="${escapeHtml((t.labels || []).join(", "))}" ${isCreate ? "" : dis} /></div>
     </div>
     <div class="admin-actions-row" style="margin-top:12px">
       ${isCreate
-        ? `<button class="btn-primary" type="button" data-task-action="create" ${tasksState.saving ? "disabled" : ""}>Create task</button>`
-        : `${canStatus ? `<button class="btn-primary" type="button" data-task-action="save" data-task-id="${escapeHtml(t.id)}" ${tasksState.saving ? "disabled" : ""}>Save</button>` : ""}
-           ${isAdminUser ? `<button class="btn-ghost btn-sm danger" type="button" data-task-action="delete" data-task-id="${escapeHtml(t.id)}">Delete</button>` : ""}
-           <button class="btn-ghost btn-sm" type="button" data-task-action="close-detail">Close</button>`}
+        ? `<button class="btn-primary" type="button" data-task-action="create" ${tasksState.saving ? "disabled" : ""}>Tapşırıq yarat</button>`
+        : `${canStatus ? `<button class="btn-primary" type="button" data-task-action="save" data-task-id="${escapeHtml(t.id)}" ${tasksState.saving ? "disabled" : ""}>Yadda saxla</button>` : ""}
+           ${isAdminUser ? `<button class="btn-ghost btn-sm danger" type="button" data-task-action="delete" data-task-id="${escapeHtml(t.id)}">Sil</button>` : ""}
+           <button class="btn-ghost btn-sm" type="button" data-task-action="close-detail">Bağla</button>`}
     </div>
   </div>`;
 }
@@ -5947,60 +6197,60 @@ function renderTasks() {
   const root = ui.tasksRoot;
   if (!root) return;
   const head = `<div class="view-page-head">
-    <div><h1>Tasks</h1><p>${isAdmin() ? "Create, assign and track work across projects." : "Tasks assigned to you. Move a task's status as you work on it."}</p></div>
+    <div><h1>Tapşırıqlar</h1><p>${isAdmin() ? "Layihələr üzrə iş yaradın, təyin edin və izləyin." : "Sizə təyin edilmiş tapşırıqlar. Üzərində işləyərkən statusunu dəyişin."}</p></div>
     <div class="row" style="margin-left:auto">
-      <button class="btn-ghost btn-sm" type="button" data-task-action="toggle-mode">${tasksState.mode === "board" ? "List view" : "Board view"}</button>
-      <button class="btn-ghost btn-sm" type="button" data-task-action="refresh">Refresh</button>
-      ${isAdmin() ? `<button class="btn-primary btn-sm" type="button" data-task-action="new">+ New task</button>` : ""}
+      <button class="btn-ghost btn-sm" type="button" data-task-action="toggle-mode">${tasksState.mode === "board" ? "Siyahı görünüşü" : "Lövhə görünüşü"}</button>
+      <button class="btn-ghost btn-sm" type="button" data-task-action="refresh">Yenilə</button>
+      ${isAdmin() ? `<button class="btn-primary btn-sm" type="button" data-task-action="new">+ Yeni tapşırıq</button>` : ""}
     </div>
   </div>`;
   const toolbar = `<div class="task-toolbar">
-      <input id="task-filter-q" class="input input-sm" type="search" placeholder="Search tasks…" value="${escapeHtml(tasksState.filters.q)}" aria-label="Search tasks" autocomplete="off" />
-      <select id="task-filter-project" class="input input-sm" aria-label="Filter by project">
-        <option value="">All projects</option>
+      <input id="task-filter-q" class="input input-sm" type="search" placeholder="Tapşırıqlarda axtar…" value="${escapeHtml(tasksState.filters.q)}" aria-label="Tapşırıqlarda axtar" autocomplete="off" />
+      <select id="task-filter-project" class="input input-sm" aria-label="Layihəyə görə filtr et">
+        <option value="">Bütün layihələr</option>
         ${projects.map((p) => `<option value="${escapeHtml(p.id)}" ${tasksState.filters.projectId === p.id ? "selected" : ""}>${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</option>`).join("")}
       </select>
-      <select id="task-filter-status" class="input input-sm" aria-label="Filter by status">
-        <option value="">All statuses</option>
-        ${TASK_STATUSES.map((s) => `<option value="${s}" ${tasksState.filters.status === s ? "selected" : ""}>${s}</option>`).join("")}
+      <select id="task-filter-status" class="input input-sm" aria-label="Statusa görə filtr et">
+        <option value="">Bütün statuslar</option>
+        ${TASK_STATUSES.map((s) => `<option value="${s}" ${tasksState.filters.status === s ? "selected" : ""}>${statusLabel(s)}</option>`).join("")}
       </select>
-      ${isAdmin() ? `<select id="task-filter-assignee" class="input input-sm" aria-label="Filter by assignee">
-        <option value="">All assignees</option>
+      ${isAdmin() ? `<select id="task-filter-assignee" class="input input-sm" aria-label="Təyin olunana görə filtr et">
+        <option value="">Bütün təyin olunanlar</option>
         ${tasksState.users.map((u) => `<option value="${escapeHtml(u.id)}" ${tasksState.filters.assigneeId === u.id ? "selected" : ""}>${escapeHtml(u.username)}</option>`).join("")}
       </select>` : ""}
-      <span class="muted small">${tasksState.list.length} task${tasksState.list.length === 1 ? "" : "s"}</span>
+      <span class="muted small">${tasksState.list.length} tapşırıq</span>
     </div>`;
   if (tasksState.loading && !tasksState.loaded) {
     root.innerHTML = head + toolbar + `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
     return;
   }
   if (tasksState.error) {
-    root.innerHTML = head + toolbar + `<div class="unavailable-state"><div class="state-title">Tasks unavailable</div><div>${escapeHtml(tasksState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-task-action="refresh">Retry</button></div></div>`;
+    root.innerHTML = head + toolbar + `<div class="unavailable-state"><div class="state-title">Tapşırıqlar əlçatan deyil</div><div>${escapeHtml(tasksState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-task-action="refresh">Yenidən cəhd et</button></div></div>`;
     return;
   }
   const list = tasksState.list.filter(taskMatchesFilters);
   let bodyHtml = "";
   if (!tasksState.list.length) {
-    bodyHtml = `<div class="empty-state-sm"><div class="state-title">No tasks yet</div>${isAdmin() ? "Create the first task to start tracking work." : "No tasks are assigned to you yet."}</div>`;
+    bodyHtml = `<div class="empty-state-sm"><div class="state-title">Hələ tapşırıq yoxdur</div>${isAdmin() ? "İşi izləməyə başlamaq üçün ilk tapşırığı yaradın." : "Hələ sizə tapşırıq təyin edilməyib."}</div>`;
   } else if (!list.length) {
-    bodyHtml = `<div class="empty-state-sm">No tasks match the current filters.</div>`;
+    bodyHtml = `<div class="empty-state-sm">Cari filtrlərə uyğun tapşırıq yoxdur.</div>`;
   } else if (tasksState.mode === "board") {
     bodyHtml = `<div class="task-board">${TASK_STATUSES.map((status) => {
       const col = list.filter((t) => (t.status || "todo") === status);
       return `<div class="task-col" data-task-col="${status}">
-        <div class="task-col-head"><span>${status.replace("_", " ")}</span><span class="count">${col.length}</span></div>
+        <div class="task-col-head"><span>${statusLabel(status)}</span><span class="count">${col.length}</span></div>
         ${col.map(taskCardHtml).join("")}
       </div>`;
     }).join("")}</div>`;
   } else {
     bodyHtml = `<div class="card" style="padding:0;overflow:hidden"><div class="tasks-list-view">
-      <div class="task-row head"><span>Task</span><span>Status</span><span>Project</span><span>Assignee</span><span>Priority</span></div>
+      <div class="task-row head"><span>Tapşırıq</span><span>Status</span><span>Layihə</span><span>Təyin olunan</span><span>Prioritet</span></div>
       ${list.map((t) => `<button type="button" class="task-row" data-task-id="${escapeHtml(t.id)}" style="border-left:0;border-right:0;border-top:0;background:transparent;text-align:left;color:var(--text);cursor:pointer">
-        <span class="truncate">${escapeHtml(t.title || "(untitled)")}</span>
-        <span><span class="badge badge-${escapeHtml(t.status)}">${escapeHtml(t.status || "")}</span></span>
+        <span class="truncate">${escapeHtml(t.title || "(adsız)")}</span>
+        <span><span class="badge badge-${escapeHtml(t.status)}">${escapeHtml(statusLabel(t.status || ""))}</span></span>
         <span class="truncate">${escapeHtml(t.projectName || "—")}</span>
         <span>${escapeHtml(t.assigneeUsername || "—")}</span>
-        <span><span class="badge badge-${escapeHtml(t.priority || "medium")}">${escapeHtml(t.priority || "")}</span></span>
+        <span><span class="badge badge-${escapeHtml(t.priority || "medium")}">${escapeHtml(priorityLabel(t.priority || ""))}</span></span>
       </button>`).join("")}
     </div></div>`;
   }
@@ -6017,12 +6267,12 @@ function renderTasks() {
 async function createTaskFromForm() {
   const payload = readTaskForm();
   if (!payload.title) {
-    tasksState.statusMessage = "Title is required.";
+    tasksState.statusMessage = "Başlıq tələb olunur.";
     renderTasks();
     return;
   }
   if (!payload.projectId) {
-    tasksState.statusMessage = "Project is required.";
+    tasksState.statusMessage = "Layihə tələb olunur.";
     renderTasks();
     return;
   }
@@ -6032,11 +6282,11 @@ async function createTaskFromForm() {
     await api("/api/tasks", { method: "POST", body: JSON.stringify(payload) });
     tasksState.saving = false;
     tasksState.formOpen = false;
-    toast("Task created");
+    toast("Tapşırıq yaradıldı");
     await loadTasks();
   } catch (err) {
     tasksState.saving = false;
-    tasksState.statusMessage = err.message || "Could not create task";
+    tasksState.statusMessage = err.message || "Tapşırıq yaradılmadı";
     renderTasks();
   }
 }
@@ -6051,17 +6301,17 @@ async function saveTaskFromForm(id) {
       await api(`/api/tasks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status: payload.status }) });
       tasksState.saving = false;
       tasksState.statusMessage = "";
-      toast("Task updated");
+      toast("Tapşırıq yeniləndi");
       await loadTasks();
     } catch (err) {
       tasksState.saving = false;
-      tasksState.statusMessage = err.message || "Could not update task";
+      tasksState.statusMessage = err.message || "Tapşırıq yenilənmədi";
       renderTasks();
     }
     return;
   }
   if (!payload.title) {
-    tasksState.statusMessage = "Title is required.";
+    tasksState.statusMessage = "Başlıq tələb olunur.";
     renderTasks();
     return;
   }
@@ -6070,24 +6320,24 @@ async function saveTaskFromForm(id) {
   try {
     await api(`/api/tasks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) });
     tasksState.saving = false;
-    toast("Task updated");
+    toast("Tapşırıq yeniləndi");
     await loadTasks();
   } catch (err) {
     tasksState.saving = false;
-    tasksState.statusMessage = err.message || "Could not update task";
+    tasksState.statusMessage = err.message || "Tapşırıq yenilənmədi";
     renderTasks();
   }
 }
 
 async function deleteTask(id) {
-  if (!window.confirm("Delete this task? This cannot be undone.")) return;
+  if (!window.confirm("Bu tapşırıq silinsin? Bu əməliyyat geri qaytarıla bilməz.")) return;
   try {
     await api(`/api/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
-    toast("Task deleted");
+    toast("Tapşırıq silindi");
     if (selectedTaskId === id) selectedTaskId = null;
     await loadTasks();
   } catch (err) {
-    tasksState.statusMessage = err.message || "Could not delete task";
+    tasksState.statusMessage = err.message || "Tapşırıq silinmədi";
     renderTasks();
   }
 }
@@ -6100,24 +6350,24 @@ function currentMonth() {
 const usageState = { month: currentMonth(), data: null, adminData: null, adminError: "", loading: false, error: "", loadedKey: "" };
 
 function usageBarsHtml(byDay) {
-  if (!Array.isArray(byDay) || !byDay.length) return `<div class="empty-state-sm">No usage recorded for this month.</div>`;
+  if (!Array.isArray(byDay) || !byDay.length) return `<div class="empty-state-sm">Bu ay üçün istifadə qeydə alınmayıb.</div>`;
   const days = byDay.slice(-31);
   const totalOf = (d) => (d.inputTokens || 0) + (d.outputTokens || 0) + (d.cachedReadTokens || 0) + (d.cachedWriteTokens || 0);
   const max = Math.max(1, ...days.map(totalOf));
-  return `<div class="bar-chart" role="img" aria-label="Daily token usage">${days.map((d) => {
+  return `<div class="bar-chart" role="img" aria-label="Gündəlik token istifadəsi">${days.map((d) => {
     const total = totalOf(d);
     const pct = Math.max(2, Math.round((total / max) * 100));
-    return `<div class="bar-col" title="${escapeHtml(d.date || "")}: ${escapeHtml(formatNumber(total))} tokens"><div class="bar" style="height:${pct}%"></div><span class="bar-label">${escapeHtml(String(d.date || "").slice(-2))}</span></div>`;
+    return `<div class="bar-col" title="${escapeHtml(d.date || "")}: ${escapeHtml(formatNumber(total))} token"><div class="bar" style="height:${pct}%"></div><span class="bar-label">${escapeHtml(String(d.date || "").slice(-2))}</span></div>`;
   }).join("")}</div>`;
 }
 
 function usageModelBarsHtml(byModel) {
-  if (!Array.isArray(byModel) || !byModel.length) return `<div class="empty-state-sm">No model usage recorded.</div>`;
+  if (!Array.isArray(byModel) || !byModel.length) return `<div class="empty-state-sm">Model istifadəsi qeydə alınmayıb.</div>`;
   const totalOf = (m) => (m.inputTokens || 0) + (m.outputTokens || 0) + (m.cachedReadTokens || 0) + (m.cachedWriteTokens || 0);
   const max = Math.max(1, ...byModel.map(totalOf));
   return `<div class="hbar-list">${byModel.map((m) => {
     const total = totalOf(m);
-    return `<div class="hbar-row"><span class="truncate" title="${escapeHtml(m.model || "")}">${escapeHtml(m.model || "(unknown)")}</span><div class="hbar-track"><div class="hbar-fill" style="width:${Math.max(2, Math.round((total / max) * 100))}%"></div></div><span class="muted small">${escapeHtml(formatNumber(total))}${m.costUsd != null ? ` · ${escapeHtml(fmtUsd(m.costUsd))}` : ""}</span></div>`;
+    return `<div class="hbar-row"><span class="truncate" title="${escapeHtml(m.model || "")}">${escapeHtml(m.model || "(naməlum)")}</span><div class="hbar-track"><div class="hbar-fill" style="width:${Math.max(2, Math.round((total / max) * 100))}%"></div></div><span class="muted small">${escapeHtml(formatNumber(total))}${m.costUsd != null ? ` · ${escapeHtml(fmtUsd(m.costUsd))}` : ""}</span></div>`;
   }).join("")}</div>`;
 }
 
@@ -6127,16 +6377,16 @@ function usageLimitsHtml(limits, pricing, totals) {
   if (lim.aiMonthlyTokenLimit != null) {
     const used = totals?.totalTokens || 0;
     const pct = Math.min(100, (used / lim.aiMonthlyTokenLimit) * 100);
-    rows.push(`<div class="limit-row"><div class="limit-head"><span>Monthly token budget</span><span class="limit-val">${escapeHtml(formatNumber(used))} / ${escapeHtml(formatNumber(lim.aiMonthlyTokenLimit))}${lim.tokensRemaining != null ? ` · ${escapeHtml(formatNumber(lim.tokensRemaining))} left` : ""}</span></div><div class="meter ${lim.exceeded && lim.reason === "tokens" ? "err" : pct >= 85 ? "warn" : ""}"><span style="width:${pct}%"></span></div></div>`);
+    rows.push(`<div class="limit-row"><div class="limit-head"><span>Aylıq token büdcəsi</span><span class="limit-val">${escapeHtml(formatNumber(used))} / ${escapeHtml(formatNumber(lim.aiMonthlyTokenLimit))}${lim.tokensRemaining != null ? ` · ${escapeHtml(formatNumber(lim.tokensRemaining))} qalıb` : ""}</span></div><div class="meter ${lim.exceeded && lim.reason === "tokens" ? "err" : pct >= 85 ? "warn" : ""}"><span style="width:${pct}%"></span></div></div>`);
   }
   if (lim.aiMonthlyCostLimit != null) {
     const used = totals?.costUsd;
     const pct = used != null ? Math.min(100, (used / lim.aiMonthlyCostLimit) * 100) : 0;
-    rows.push(`<div class="limit-row"><div class="limit-head"><span>Monthly cost budget</span><span class="limit-val">${used != null ? `${escapeHtml(fmtUsd(used))} / ${escapeHtml(fmtUsd(lim.aiMonthlyCostLimit))}` : `limit ${escapeHtml(fmtUsd(lim.aiMonthlyCostLimit))} · cost unavailable`}${lim.costRemaining != null ? ` · ${escapeHtml(fmtUsd(lim.costRemaining))} left` : ""}</span></div><div class="meter ${lim.exceeded && lim.reason === "cost" ? "err" : pct >= 85 ? "warn" : ""}"><span style="width:${pct}%"></span></div></div>`);
+    rows.push(`<div class="limit-row"><div class="limit-head"><span>Aylıq xərc büdcəsi</span><span class="limit-val">${used != null ? `${escapeHtml(fmtUsd(used))} / ${escapeHtml(fmtUsd(lim.aiMonthlyCostLimit))}` : `limit ${escapeHtml(fmtUsd(lim.aiMonthlyCostLimit))} · xərc əlçatan deyil`}${lim.costRemaining != null ? ` · ${escapeHtml(fmtUsd(lim.costRemaining))} qalıb` : ""}</span></div><div class="meter ${lim.exceeded && lim.reason === "cost" ? "err" : pct >= 85 ? "warn" : ""}"><span style="width:${pct}%"></span></div></div>`);
   }
-  if (!rows.length) rows.push(`<div class="muted small">No monthly limits are configured for this account.</div>`);
-  if (lim.exceeded) rows.push(`<div class="ws-status error" style="margin-top:8px">Budget exceeded (${escapeHtml(lim.reason || "limit")}). New prompts will be rejected until the limit increases or the month resets.</div>`);
-  if (pricing && pricing.configured === false) rows.push(`<div class="muted small" style="margin-top:8px">Cost estimates are hidden because model pricing is not configured on the server (AETHER_MODEL_PRICES). Token usage is real.</div>`);
+  if (!rows.length) rows.push(`<div class="muted small">Bu hesab üçün aylıq limit konfiqurasiya edilməyib.</div>`);
+  if (lim.exceeded) rows.push(`<div class="ws-status error" style="margin-top:8px">Büdcə aşıldı (${escapeHtml(budgetReasonLabel(lim.reason || "limit"))}). Limit artırılmadək və ya ay yenilənmədək yeni sorğular rədd ediləcək.</div>`);
+  if (pricing && pricing.configured === false) rows.push(`<div class="muted small" style="margin-top:8px">Serverdə model qiymətləri konfiqurasiya edilmədiyi üçün xərc təxminləri gizlədilib (AETHER_MODEL_PRICES). Token istifadəsi realdır.</div>`);
   return rows.join("");
 }
 
@@ -6154,7 +6404,7 @@ async function loadUsage() {
     usageState.data = meRes.value || null;
     usageState.error = "";
   } else {
-    usageState.error = meRes.reason?.status === 404 ? "Usage API is not available on this server yet." : meRes.reason?.message || "Could not load usage";
+    usageState.error = meRes.reason?.status === 404 ? "İstifadə API-si bu serverdə hələ əlçatan deyil." : meRes.reason?.message || "İstifadə yüklənmədi";
   }
   if (isAdmin() && settled[1]) {
     if (settled[1].status === "fulfilled") {
@@ -6162,7 +6412,7 @@ async function loadUsage() {
       usageState.adminError = "";
     } else {
       usageState.adminData = null;
-      usageState.adminError = settled[1].reason?.status === 404 ? "Admin usage API is not available on this server yet." : settled[1].reason?.message || "Could not load team usage";
+      usageState.adminError = settled[1].reason?.status === 404 ? "Admin istifadə API-si bu serverdə hələ əlçatan deyil." : settled[1].reason?.message || "Komanda istifadəsi yüklənmədi";
     }
   }
   usageState.loading = false;
@@ -6173,26 +6423,26 @@ async function loadUsage() {
 function usageTotalsKpis(totals, pricing) {
   const t = totals || {};
   const kpis = [
-    ["Input tokens", formatNumber(t.inputTokens || 0)],
-    ["Output tokens", formatNumber(t.outputTokens || 0)],
-    ["Cached read", formatNumber(t.cachedReadTokens || 0)],
-    ["Cached write", formatNumber(t.cachedWriteTokens || 0)],
-    ["Total tokens", formatNumber(t.totalTokens || 0)],
-    ["Requests", String(t.requests || 0)],
+    ["Giriş tokenləri", formatNumber(t.inputTokens || 0)],
+    ["Çıxış tokenləri", formatNumber(t.outputTokens || 0)],
+    ["Keşdən oxuma", formatNumber(t.cachedReadTokens || 0)],
+    ["Keşə yazma", formatNumber(t.cachedWriteTokens || 0)],
+    ["Cəmi tokenlər", formatNumber(t.totalTokens || 0)],
+    ["Sorğular", String(t.requests || 0)],
   ];
-  if (t.costUsd != null) kpis.push(["Estimated cost", fmtUsd(t.costUsd)]);
-  else kpis.push(["Estimated cost", "—"]);
-  return `<div class="kpi-strip">${kpis.map(([l, v]) => `<div class="kpi"><div class="kpi-label">${escapeHtml(l)}</div><div class="kpi-value">${escapeHtml(v)}</div>${l === "Estimated cost" && t.costUsd == null ? `<div class="kpi-sub">${pricing?.configured === false ? "pricing not configured" : "no priced usage"}</div>` : ""}</div>`).join("")}</div>`;
+  if (t.costUsd != null) kpis.push(["Təxmini xərc", fmtUsd(t.costUsd)]);
+  else kpis.push(["Təxmini xərc", "—"]);
+  return `<div class="kpi-strip">${kpis.map(([l, v]) => `<div class="kpi"><div class="kpi-label">${escapeHtml(l)}</div><div class="kpi-value">${escapeHtml(v)}</div>${l === "Təxmini xərc" && t.costUsd == null ? `<div class="kpi-sub">${pricing?.configured === false ? "qiymətlər konfiqurasiya edilməyib" : "qiymətləndirilən istifadə yoxdur"}</div>` : ""}</div>`).join("")}</div>`;
 }
 
 function renderUsage() {
   const root = ui.usageRoot;
   if (!root) return;
   const head = `<div class="view-page-head">
-    <div><h1>AI Usage</h1><p>Real token usage recorded from Jcode sessions. Costs are only shown when the server has pricing configured.</p></div>
+    <div><h1>AI İstifadəsi</h1><p>Jcode sessiyalarından qeydə alınmış real token istifadəsi. Xərclər yalnız serverdə qiymətlər konfiqurasiya edildikdə göstərilir.</p></div>
     <div class="row" style="margin-left:auto">
-      <input id="usage-month" class="input input-sm" type="month" value="${escapeHtml(usageState.month)}" aria-label="Month" />
-      <button class="btn-ghost btn-sm" type="button" id="usage-refresh-btn">Refresh</button>
+      <input id="usage-month" class="input input-sm" type="month" value="${escapeHtml(usageState.month)}" aria-label="Ay" lang="az" />
+      <button class="btn-ghost btn-sm" type="button" id="usage-refresh-btn">Yenilə</button>
     </div>
   </div>`;
   if (usageState.loading && !usageState.data) {
@@ -6200,12 +6450,12 @@ function renderUsage() {
     return;
   }
   if (usageState.error) {
-    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">Usage unavailable</div><div>${escapeHtml(usageState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" id="usage-retry-btn">Retry</button></div></div>`;
+    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">İstifadə əlçatan deyil</div><div>${escapeHtml(usageState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" id="usage-retry-btn">Yenidən cəhd et</button></div></div>`;
     return;
   }
   const data = usageState.data;
   if (!data) {
-    root.innerHTML = head + `<div class="empty-state-sm">No usage data.</div>`;
+    root.innerHTML = head + `<div class="empty-state-sm">İstifadə məlumatı yoxdur.</div>`;
     return;
   }
   const totals = data.totals || {};
@@ -6214,27 +6464,27 @@ function renderUsage() {
     ${usageTotalsKpis(totals, pricing)}
     <div style="height:16px"></div>
     <div class="usage-grid">
-      <div class="card"><div class="card-title">By model</div>${usageModelBarsHtml(data.byModel)}</div>
-      <div class="card"><div class="card-title">By day</div>${usageBarsHtml(data.byDay)}</div>
-      <div class="card usage-full"><div class="card-title">Limits &amp; pricing</div>${usageLimitsHtml(data.limit, pricing, totals)}</div>`;
+      <div class="card"><div class="card-title">Modelə görə</div>${usageModelBarsHtml(data.byModel)}</div>
+      <div class="card"><div class="card-title">Günə görə</div>${usageBarsHtml(data.byDay)}</div>
+      <div class="card usage-full"><div class="card-title">Limitlər və qiymətlər</div>${usageLimitsHtml(data.limit, pricing, totals)}</div>`;
   if (isAdmin()) {
     if (usageState.adminError) {
-      html += `<div class="card usage-full"><div class="card-title">Team usage</div><div class="unavailable-state"><div class="state-title">Team usage unavailable</div>${escapeHtml(usageState.adminError)}</div></div>`;
+      html += `<div class="card usage-full"><div class="card-title">Komanda istifadəsi</div><div class="unavailable-state"><div class="state-title">Komanda istifadəsi əlçatan deyil</div>${escapeHtml(usageState.adminError)}</div></div>`;
     } else if (usageState.adminData) {
       const users = Array.isArray(usageState.adminData.users) ? usageState.adminData.users : [];
-      html += `<div class="card usage-full"><div class="card-title">Team usage · ${escapeHtml(usageState.adminData.month || usageState.month)}</div>
-        <div class="data-table-wrap"><table class="data-table"><thead><tr><th>User</th><th>Role</th><th class="num">Input</th><th class="num">Output</th><th class="num">Cached</th><th class="num">Total</th><th class="num">Requests</th><th class="num">Cost</th><th>Limits</th></tr></thead><tbody>
+      html += `<div class="card usage-full"><div class="card-title">Komanda istifadəsi · ${escapeHtml(usageState.adminData.month || usageState.month)}</div>
+        <div class="data-table-wrap"><table class="data-table"><thead><tr><th>İstifadəçi</th><th>Rol</th><th class="num">Giriş</th><th class="num">Çıxış</th><th class="num">Keş</th><th class="num">Cəmi</th><th class="num">Sorğular</th><th class="num">Xərc</th><th>Limitlər</th></tr></thead><tbody>
         ${users.length ? users.map((u) => `<tr>
           <td class="cell-main">${escapeHtml(u.username || u.userId || "")}</td>
-          <td><span class="badge badge-${escapeHtml(u.role || "developer")}">${escapeHtml(u.role || "")}</span></td>
+          <td><span class="badge badge-${escapeHtml(u.role || "developer")}">${escapeHtml(roleLabel(u.role || ""))}</span></td>
           <td class="num">${escapeHtml(formatNumber(u.inputTokens || 0))}</td>
           <td class="num">${escapeHtml(formatNumber(u.outputTokens || 0))}</td>
           <td class="num">${escapeHtml(formatNumber((u.cachedReadTokens || 0) + (u.cachedWriteTokens || 0)))}</td>
           <td class="num">${escapeHtml(formatNumber(u.totalTokens || 0))}</td>
           <td class="num">${escapeHtml(String(u.requests || 0))}</td>
           <td class="num">${u.costUsd != null ? escapeHtml(fmtUsd(u.costUsd)) : "—"}</td>
-          <td>${u.limit?.aiMonthlyTokenLimit != null ? `tokens ${escapeHtml(formatNumber(u.limit.aiMonthlyTokenLimit))}` : ""}${u.limit?.aiMonthlyCostLimit != null ? ` ${u.limit.aiMonthlyTokenLimit != null ? "·" : ""} cost ${escapeHtml(fmtUsd(u.limit.aiMonthlyCostLimit))}` : ""}${u.limit?.exceeded ? ` <span class="badge badge-err">exceeded</span>` : ""}</td>
-        </tr>`).join("") : `<tr><td colspan="9" class="muted">No usage recorded for this month.</td></tr>`}
+          <td>${u.limit?.aiMonthlyTokenLimit != null ? `token ${escapeHtml(formatNumber(u.limit.aiMonthlyTokenLimit))}` : ""}${u.limit?.aiMonthlyCostLimit != null ? ` ${u.limit.aiMonthlyTokenLimit != null ? "·" : ""} xərc ${escapeHtml(fmtUsd(u.limit.aiMonthlyCostLimit))}` : ""}${u.limit?.exceeded ? ` <span class="badge badge-err">aşılıb</span>` : ""}</td>
+        </tr>`).join("") : `<tr><td colspan="9" class="muted">Bu ay üçün istifadə qeydə alınmayıb.</td></tr>`}
         </tbody></table></div></div>`;
     }
   }
@@ -6256,7 +6506,7 @@ async function loadRuntimeStatus() {
       terminalState.projectId = activeProjectId || projects[0]?.id || null;
     }
   } catch (err) {
-    terminalState.error = err.status === 404 ? "Runtime status API is not available on this server yet. The terminal stays disabled." : err.message || "Could not load runtime status";
+    terminalState.error = err.status === 404 ? "Runtime statusu API-si bu serverdə hələ əlçatan deyil. Terminal deaktiv qalır." : err.message || "Runtime statusu yüklənmədi";
   } finally {
     terminalState.loading = false;
     if (currentView === "terminal") renderTerminal();
@@ -6264,9 +6514,9 @@ async function loadRuntimeStatus() {
 }
 
 function terminalEntryHtml(e) {
-  if (e.pending) return `<div class="terminal-entry"><div class="terminal-cmd">${escapeHtml(e.command)}</div><div class="terminal-meta">running…</div></div>`;
+  if (e.pending) return `<div class="terminal-entry"><div class="terminal-cmd">${escapeHtml(e.command)}</div><div class="terminal-meta">işləyir…</div></div>`;
   if (e.error) return `<div class="terminal-entry"><div class="terminal-cmd">${escapeHtml(e.command)}</div><div class="terminal-out err">${escapeHtml(e.error)}</div></div>`;
-  const meta = `${e.exitCode != null ? `exit ${e.exitCode}` : ""}${e.signal ? ` · signal ${e.signal}` : ""}${e.timedOut ? " · timed out" : ""}${e.truncated ? " · output truncated" : ""}${e.durationMs != null ? ` · ${e.durationMs} ms` : ""}${e.provider ? ` · ${e.provider}` : ""}`;
+  const meta = `${e.exitCode != null ? `çıxış kodu ${e.exitCode}` : ""}${e.signal ? ` · siqnal ${e.signal}` : ""}${e.timedOut ? " · vaxt bitdi" : ""}${e.truncated ? " · çıxış kəsildi" : ""}${e.durationMs != null ? ` · ${e.durationMs} ms` : ""}${e.provider ? ` · ${e.provider}` : ""}`;
   return `<div class="terminal-entry">
     <div class="terminal-cmd">${escapeHtml(e.command)}</div>
     <div class="terminal-meta">${escapeHtml(meta)}</div>
@@ -6284,41 +6534,41 @@ function renderTerminal() {
     ui.terminalStatus.className = `badge ${cls || ""}`;
   };
   if (terminalState.loading && !terminalState.status) {
-    setStatusBadge("checking…", "");
+    setStatusBadge("yoxlanılır…", "");
     root.innerHTML = `<div class="editor-state"><div class="skeleton skeleton-row" style="width:50%"></div></div>`;
     return;
   }
   if (terminalState.error) {
     setStatusBadge("unavailable", "badge-err");
-    root.innerHTML = `<div class="editor-state"><div class="state-title">Terminal unavailable</div><div>${escapeHtml(terminalState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-terminal-action="refresh">Retry status</button></div></div>`;
+    root.innerHTML = `<div class="editor-state"><div class="state-title">Terminal əlçatan deyil</div><div>${escapeHtml(terminalState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-terminal-action="refresh">Statusu yenidən yoxla</button></div></div>`;
     return;
   }
   const t = terminalState.status;
   if (!t || !t.available) {
-    setStatusBadge("disabled", "badge-warn");
-    const reason = t?.reason || "The sandboxed terminal runtime is not available on this server.";
+    setStatusBadge("deaktiv", "badge-warn");
+    const reason = terminalReasonLabel(t?.reason) || "Sandbox terminal mühiti bu serverdə əlçatan deyil.";
     root.innerHTML = `<div class="editor-state">
-      <div class="state-title">Sandboxed terminal is not available</div>
+      <div class="state-title">Sandbox terminal əlçatan deyil</div>
       <div style="max-width:520px">${escapeHtml(reason)}</div>
-      ${t ? `<div class="muted small">Configured: ${escapeHtml(String(Boolean(t.configured)))} · Provider: ${escapeHtml(t.provider || "none")} · Workspace access: ${escapeHtml(t.workspaceAccess || "n/a")}</div>` : ""}
-      <div class="muted small">No host shell is exposed here. A command console activates only when the server reports <code>terminal.available</code>.</div>
-      <div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-terminal-action="refresh">Re-check status</button></div>
+      ${t ? `<div class="muted small">Konfiqurasiya: ${t.configured ? "bəli" : "xeyr"} · Provayder: ${escapeHtml(t.provider || "yoxdur")} · İş sahəsi girişi: ${escapeHtml(workspaceAccessLabel(t.workspaceAccess || "yoxdur"))}</div>` : ""}}
+      <div class="muted small">Burada host shell açılmır. Əmr konsolu yalnız server <code>terminal.available</code> bildirdikdə aktivləşir.</div>
+      <div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-terminal-action="refresh">Statusu yenidən yoxla</button></div>
     </div>`;
     return;
   }
-  setStatusBadge("available", "badge-ok");
+  setStatusBadge("əlçatandır", "badge-ok");
   const projOptions = projects.map((p) => `<option value="${escapeHtml(p.id)}" ${terminalState.projectId === p.id ? "selected" : ""}>${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</option>`).join("");
   const limits = t.limits || {};
   root.innerHTML = `
     <div class="view-page-head" style="padding:8px 14px;margin:0;border-bottom:1px solid #23232b;background:var(--bg-panel)">
-      <span class="muted small">Provider: ${escapeHtml(t.provider || "container")} · Image: <code>${escapeHtml(t.image || "")}</code> · Network: ${escapeHtml(t.network || "")} · ${escapeHtml(t.workspaceAccess || "")}${limits.timeoutMs ? ` · timeout ${Math.round(limits.timeoutMs / 1000)}s` : ""}${limits.outputBytes ? ` · output cap ${escapeHtml(formatBytes(limits.outputBytes))}` : ""}</span>
-      <select id="terminal-project" class="input input-sm" aria-label="Terminal project" style="width:auto;margin-left:auto">${projOptions || `<option value="">No project</option>`}</select>
+      <span class="muted small">Provayder: ${escapeHtml(t.provider || "konteyner")} · İmaj: <code>${escapeHtml(t.image || "")}</code> · Şəbəkə: ${escapeHtml(t.network || "")} · ${escapeHtml(workspaceAccessLabel(t.workspaceAccess || ""))}${limits.timeoutMs ? ` · timeout ${Math.round(limits.timeoutMs / 1000)}san` : ""}${limits.outputBytes ? ` · çıxış limiti ${escapeHtml(formatBytes(limits.outputBytes))}` : ""}</span>
+      <select id="terminal-project" class="input input-sm" aria-label="Terminal layihəsi" style="width:auto;margin-left:auto">${projOptions || `<option value="">Layihə yoxdur</option>`}</select>
     </div>
-    <div class="terminal-log" id="terminal-log" role="log" aria-live="polite">${terminalState.entries.length ? terminalState.entries.map(terminalEntryHtml).join("") : `<span class="muted small">No commands yet. Runs inside an isolated container against your workspace; default workspace access is read-only.</span>`}</div>
+    <div class="terminal-log" id="terminal-log" role="log" aria-live="polite">${terminalState.entries.length ? terminalState.entries.map(terminalEntryHtml).join("") : `<span class="muted small">Hələ əmr yoxdur. İş sahənizə qarşı izolyasiya edilmiş konteynerdə işləyir; standart iş sahəsi girişi yalnız oxudur.</span>`}</div>
     <div class="terminal-input-row">
       <span class="prompt-char" aria-hidden="true">$</span>
-      <input id="terminal-input" type="text" placeholder="${terminalState.projectId ? "Enter a command…" : "Select a project first"}" aria-label="Terminal command" autocomplete="off" spellcheck="false" ${terminalState.busy || !terminalState.projectId ? "disabled" : ""} />
-      <button class="btn-primary btn-sm" type="button" data-terminal-action="run" ${terminalState.busy || !terminalState.projectId ? "disabled" : ""}>${terminalState.busy ? "Running…" : "Run"}</button>
+      <input id="terminal-input" type="text" placeholder="${terminalState.projectId ? "Əmr daxil edin…" : "Əvvəlcə layihə seçin"}" aria-label="Terminal əmri" autocomplete="off" spellcheck="false" ${terminalState.busy || !terminalState.projectId ? "disabled" : ""} />
+      <button class="btn-primary btn-sm" type="button" data-terminal-action="run" ${terminalState.busy || !terminalState.projectId ? "disabled" : ""}>${terminalState.busy ? "İşləyir…" : "İcra et"}</button>
     </div>`;
   const log = $("#terminal-log");
   if (log && terminalState.entries.length) log.scrollTop = log.scrollHeight;
@@ -6351,7 +6601,7 @@ async function runTerminalCommand() {
   if (!t?.available) return;
   const projectId = terminalState.projectId;
   if (!projectId) {
-    toast("Select a project first", true);
+    toast("Əvvəlcə layihə seçin", true);
     return;
   }
   terminalState.history.push(command);
@@ -6371,7 +6621,7 @@ async function runTerminalCommand() {
     else terminalState.entries.push(entry);
   } catch (err) {
     const idx = terminalState.entries.indexOf(pending);
-    const entry = { command, error: err.message || "Execution failed" };
+    const entry = { command, error: err.message || "İcra alınmadı" };
     if (idx >= 0) terminalState.entries[idx] = entry;
     else terminalState.entries.push(entry);
   } finally {
@@ -6400,14 +6650,14 @@ async function loadAdminSecurity() {
     adminSecurityState.eventsError = "";
   } else {
     adminSecurityState.events = [];
-    adminSecurityState.eventsError = ev.reason?.status === 404 ? "Security events API is not available on this server yet." : ev.reason?.message || "Could not load security events";
+    adminSecurityState.eventsError = ev.reason?.status === 404 ? "Təhlükəsizlik hadisələri API-si bu serverdə hələ əlçatan deyil." : ev.reason?.message || "Təhlükəsizlik hadisələri yüklənmədi";
   }
   if (sess.status === "fulfilled") {
     adminSecurityState.sessions = Array.isArray(sess.value?.sessions) ? sess.value.sessions : [];
     adminSecurityState.sessionsError = "";
   } else {
     adminSecurityState.sessions = [];
-    adminSecurityState.sessionsError = sess.reason?.status === 404 ? "Security sessions API is not available on this server yet." : sess.reason?.message || "Could not load active sessions";
+    adminSecurityState.sessionsError = sess.reason?.status === 404 ? "Təhlükəsizlik sessiyaları API-si bu serverdə hələ əlçatan deyil." : sess.reason?.message || "Aktiv sessiyalar yüklənmədi";
   }
   adminSecurityState.loading = false;
   renderAdminSecurity();
@@ -6425,63 +6675,63 @@ function renderAdminSecurity() {
     return true;
   });
   const eventHtml = st.eventsError
-    ? `<div class="unavailable-state"><div class="state-title">Security events unavailable</div><div>${escapeHtml(st.eventsError)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-action="security-refresh">Retry</button></div></div>`
+    ? `<div class="unavailable-state"><div class="state-title">Təhlükəsizlik hadisələri əlçatan deyil</div><div>${escapeHtml(st.eventsError)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-action="security-refresh">Yenidən cəhd et</button></div></div>`
     : events.length
       ? `<div class="sec-event-list">${events.slice(0, 200).map((e, i) => `<div>
           <div class="sec-event" data-sec-idx="${i}" role="button" tabindex="0">
             <span class="audit-time">${escapeHtml(formatTimestamp(e.at))}</span>
-            <span class="sec-sev ${escapeHtml(e.severity || "info")}">${escapeHtml(e.severity || "info")}</span>
-            <span class="truncate"><strong>${escapeHtml(e.type || "")}</strong> · ${escapeHtml(e.username || "—")}</span>
+            <span class="sec-sev ${escapeHtml(e.severity || "info")}">${escapeHtml(severityLabel(e.severity || "info"))}</span>
+            <span class="truncate"><strong>${escapeHtml(eventTypeLabel(e.type || ""))}</strong> · ${escapeHtml(e.username || "—")}</span>
             <span class="truncate muted">${escapeHtml(e.detail || e.ip || "")}</span>
           </div>
           ${st.expanded === i ? `<div class="card" style="margin:4px 0 8px">
-            <div class="system-kv"><span>Event</span><span>${escapeHtml(e.type || "")}</span></div>
-            <div class="system-kv"><span>Actor</span><span>${escapeHtml(e.username || "—")}${e.userId ? ` · ${escapeHtml(e.userId)}` : ""}</span></div>
-            <div class="system-kv"><span>Severity</span><span>${escapeHtml(e.severity || "info")}</span></div>
+            <div class="system-kv"><span>Hadisə</span><span>${escapeHtml(eventTypeLabel(e.type || ""))}</span></div>
+            <div class="system-kv"><span>İcraçı</span><span>${escapeHtml(e.username || "—")}${e.userId ? ` · ${escapeHtml(e.userId)}` : ""}</span></div>
+            <div class="system-kv"><span>Ciddilik</span><span>${escapeHtml(severityLabel(e.severity || "info"))}</span></div>
             <div class="system-kv"><span>IP</span><span>${escapeHtml(e.ip || "—")}</span></div>
-            <div class="system-kv"><span>User agent</span><span>${escapeHtml(e.userAgent || "—")}</span></div>
-            <div class="system-kv"><span>Timestamp</span><span>${escapeHtml(formatTimestamp(e.at))} (${escapeHtml(String(e.at || ""))})</span></div>
-            <div class="system-kv"><span>Detail</span><span>${escapeHtml(e.detail || "—")}</span></div>
-            <div class="system-kv"><span>Event ID</span><span>${escapeHtml(e.id || "—")}</span></div>
+            <div class="system-kv"><span>Brauzer agenti</span><span>${escapeHtml(e.userAgent || "—")}</span></div>
+            <div class="system-kv"><span>Vaxt</span><span>${escapeHtml(formatTimestamp(e.at))} (${escapeHtml(String(e.at || ""))})</span></div>
+            <div class="system-kv"><span>Detal</span><span>${escapeHtml(e.detail || "—")}</span></div>
+            <div class="system-kv"><span>Hadisə ID</span><span>${escapeHtml(e.id || "—")}</span></div>
           </div>` : ""}
         </div>`).join("")}</div>`
-      : `<div class="empty-state-sm">No security events match the filters.</div>`;
+      : `<div class="empty-state-sm">Filtrlərə uyğun təhlükəsizlik hadisəsi yoxdur.</div>`;
   const sessionsHtml = st.sessionsError
-    ? `<div class="unavailable-state"><div class="state-title">Active sessions unavailable</div><div>${escapeHtml(st.sessionsError)}</div></div>`
+    ? `<div class="unavailable-state"><div class="state-title">Aktiv sessiyalar əlçatan deyil</div><div>${escapeHtml(st.sessionsError)}</div></div>`
     : st.sessions.length
-      ? `<div class="data-table-wrap"><table class="data-table"><thead><tr><th>User</th><th>Role</th><th>IP</th><th>Created</th><th>Last seen</th><th>Expires</th><th></th></tr></thead><tbody>
+      ? `<div class="data-table-wrap"><table class="data-table"><thead><tr><th>İstifadəçi</th><th>Rol</th><th>IP</th><th>Yaradıldı</th><th>Son görünmə</th><th>Bitir</th><th></th></tr></thead><tbody>
         ${st.sessions.map((s) => `<tr>
-          <td class="cell-main">${escapeHtml(s.username || s.userId || "")}${s.current ? ` <span class="badge badge-info">this session</span>` : ""}</td>
-          <td>${escapeHtml(s.role || "")}</td>
+          <td class="cell-main">${escapeHtml(s.username || s.userId || "")}${s.current ? ` <span class="badge badge-info">bu sessiya</span>` : ""}</td>
+          <td>${escapeHtml(roleLabel(s.role || ""))}</td>
           <td class="mono small">${escapeHtml(s.ip || "—")}</td>
           <td class="small">${escapeHtml(formatTimestamp(s.createdAt))}</td>
           <td class="small">${escapeHtml(formatTimestamp(s.lastSeenAt))}</td>
           <td class="small">${escapeHtml(formatTimestamp(s.expiresAt))}</td>
-          <td class="cell-actions"><button class="btn-ghost btn-sm danger" type="button" data-revoke-session="${escapeHtml(s.id)}">Revoke</button></td>
+          <td class="cell-actions"><button class="btn-ghost btn-sm danger" type="button" data-revoke-session="${escapeHtml(s.id)}">Ləğv et</button></td>
         </tr>`).join("")}
         </tbody></table></div>`
-      : `<div class="empty-state-sm">No active sessions reported.</div>`;
-  const mfa = authState.user?.mfaEnabled ? `<span class="badge badge-ok">MFA enabled</span>` : `<span class="badge badge-warn">MFA not enabled</span>`;
+      : `<div class="empty-state-sm">Aktiv sessiya bildirilməyib.</div>`;
+  const mfa = authState.user?.mfaEnabled ? `<span class="badge badge-ok">MFA aktivdir</span>` : `<span class="badge badge-warn">MFA aktiv deyil</span>`;
   root.innerHTML = `
-    <div class="card" style="margin-bottom:12px"><div class="row-wrap"><span class="muted small">Your account:</span> <strong>${escapeHtml(authState.user?.username || "local")}</strong> ${mfa} <span class="muted small">Manage MFA in Settings → Account &amp; Security.</span><button class="btn-ghost btn-sm" type="button" data-admin-action="security-refresh" style="margin-left:auto">Refresh</button></div></div>
+    <div class="card" style="margin-bottom:12px"><div class="row-wrap"><span class="muted small">Hesabınız:</span> <strong>${escapeHtml(authState.user?.username || "local")}</strong> ${mfa} <span class="muted small">MFA-nı Tənzimləmələr → Hesab və Təhlükəsizlik bölməsində idarə edin.</span><button class="btn-ghost btn-sm" type="button" data-admin-action="security-refresh" style="margin-left:auto">Yenilə</button></div></div>
     <div class="card" style="margin-bottom:12px">
-      <div class="overview-panel-head"><h2>Security events</h2><span class="muted small">${events.length} of ${st.events.length}</span></div>
+      <div class="overview-panel-head"><h2>Təhlükəsizlik hadisələri</h2><span class="muted small">${events.length} / ${st.events.length}</span></div>
       <div class="table-toolbar">
-        <input id="sec-filter-q" class="ws-input" type="search" placeholder="Search type, user, IP, detail…" value="${escapeHtml(st.q)}" aria-label="Search security events" autocomplete="off" />
-        <select id="sec-filter-type" class="ws-input" aria-label="Filter event type" style="width:auto">
-          <option value="">All types</option>
-          ${["auth.login", "auth.login.failed", "auth.login.mfa", "auth.mfa", "security.session", "workspace.", "change.", "permission."].map((t) => `<option value="${t}" ${st.filterType === t ? "selected" : ""}>${t}</option>`).join("")}
+        <input id="sec-filter-q" class="ws-input" type="search" placeholder="Tip, istifadəçi, IP, detal axtar…" value="${escapeHtml(st.q)}" aria-label="Təhlükəsizlik hadisələrində axtar" autocomplete="off" />
+        <select id="sec-filter-type" class="ws-input" aria-label="Hadisə tipinə görə filtr et" style="width:auto">
+          <option value="">Bütün tiplər</option>
+          ${["auth.login", "auth.login.failed", "auth.login.mfa", "auth.mfa", "security.session", "workspace.", "change.", "permission."].map((t) => `<option value="${t}" ${st.filterType === t ? "selected" : ""}>${eventTypeLabel(t)}</option>`).join("")}
         </select>
-        <select id="sec-filter-severity" class="ws-input" aria-label="Filter severity" style="width:auto">
-          <option value="">All severities</option>
-          ${["info", "warning", "critical"].map((s) => `<option value="${s}" ${st.filterSeverity === s ? "selected" : ""}>${s}</option>`).join("")}
+        <select id="sec-filter-severity" class="ws-input" aria-label="Ciddiliyə görə filtr et" style="width:auto">
+          <option value="">Bütün ciddiliklər</option>
+          ${["info", "warning", "critical"].map((s) => `<option value="${s}" ${st.filterSeverity === s ? "selected" : ""}>${severityLabel(s)}</option>`).join("")}
         </select>
-        <span class="muted small">Failed logins are authentication failures, not confirmed attacks.</span>
+        <span class="muted small">Uğursuz girişlər autentifikasiya uğursuzluqlarıdır, təsdiqlənmiş hücumlar deyil.</span>
       </div>
       ${eventHtml}
     </div>
     <div class="card">
-      <div class="overview-panel-head"><h2>Active sessions</h2><span class="muted small">${st.sessions.length}</span></div>
+      <div class="overview-panel-head"><h2>Aktiv sessiyalar</h2><span class="muted small">${st.sessions.length}</span></div>
       ${sessionsHtml}
     </div>`;
 }
@@ -6495,7 +6745,7 @@ async function loadAdminGithub() {
   root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
   const [st, projs] = await Promise.allSettled([api("/api/github/status"), api("/api/projects")]);
   if (st.status === "fulfilled") { adminGithubState.status = st.value || null; adminGithubState.statusError = ""; }
-  else { adminGithubState.status = null; adminGithubState.statusError = st.reason?.status === 404 ? "GitHub status API is not available on this server yet." : st.reason?.message || "Could not load GitHub status"; }
+  else { adminGithubState.status = null; adminGithubState.statusError = st.reason?.status === 404 ? "GitHub statusu API-si bu serverdə hələ əlçatan deyil." : st.reason?.message || "GitHub statusu yüklənmədi"; }
   if (projs.status === "fulfilled") adminGithubState.projects = Array.isArray(projs.value) ? projs.value : [];
   if (!adminGithubState.projectId || !adminGithubState.projects.some((p) => p.id === adminGithubState.projectId)) {
     adminGithubState.projectId = adminGithubState.projects[0]?.id || null;
@@ -6518,9 +6768,9 @@ async function loadAdminGithubProject(projectId) {
   ]);
   if (adminGithubState.projectId !== projectId) return;
   if (br.status === "fulfilled") adminGithubState.branches = Array.isArray(br.value?.branches) ? br.value.branches : [];
-  else adminGithubState.branchesError = br.reason?.message || "Could not load branches";
+  else adminGithubState.branchesError = br.reason?.message || "Budaqlar yüklənmədi";
   if (pr.status === "fulfilled") adminGithubState.pulls = Array.isArray(pr.value?.pulls) ? pr.value.pulls : [];
-  else adminGithubState.pullsError = pr.reason?.message || "Could not load pull requests";
+  else adminGithubState.pullsError = pr.reason?.message || "Pull request-lər yüklənmədi";
   renderAdminGithub();
 }
 
@@ -6529,44 +6779,44 @@ function renderAdminGithub() {
   if (!root) return;
   const st = adminGithubState;
   const statusCard = st.statusError
-    ? `<div class="unavailable-state"><div class="state-title">GitHub status unavailable</div><div>${escapeHtml(st.statusError)}</div></div>`
+    ? `<div class="unavailable-state"><div class="state-title">GitHub statusu əlçatan deyil</div><div>${escapeHtml(st.statusError)}</div></div>`
     : st.status
       ? `<div class="system-grid">
-          <div class="system-card"><div class="system-kv"><span>Configured</span><span>${st.status.configured ? "yes" : "no"}</span></div><div class="system-kv"><span>Auth mode</span><span>${escapeHtml(st.status.authMode || "none")}</span></div><div class="system-kv"><span>API base</span><span>${escapeHtml(st.status.apiBase || "—")}</span></div></div>
-          <div class="system-card"><div class="system-kv"><span>GitHub App</span><span>${st.status.capabilities?.app ? "capable" : "not configured"}</span></div><div class="system-kv"><span>Webhook</span><span>${st.status.webhookConfigured ? "configured" : "not configured"}</span></div><div class="system-kv"><span>Branch protection API</span><span>${st.status.capabilities?.branchProtection ? "supported" : "not supported"}</span></div></div>
-          <div class="system-card"><div class="muted small">${escapeHtml(st.status.message || "")}</div></div>
+          <div class="system-card"><div class="system-kv"><span>Konfiqurasiya edilib</span><span>${st.status.configured ? "bəli" : "xeyr"}</span></div><div class="system-kv"><span>Autentifikasiya rejimi</span><span>${escapeHtml(st.status.authMode || "yoxdur")}</span></div><div class="system-kv"><span>API bazası</span><span>${escapeHtml(st.status.apiBase || "—")}</span></div></div>
+          <div class="system-card"><div class="system-kv"><span>GitHub App</span><span>${st.status.capabilities?.app ? "dəstəklənir" : "konfiqurasiya edilməyib"}</span></div><div class="system-kv"><span>Webhook</span><span>${st.status.webhookConfigured ? "konfiqurasiya edilib" : "konfiqurasiya edilməyib"}</span></div><div class="system-kv"><span>Budaq qoruması API-si</span><span>${st.status.capabilities?.branchProtection ? "dəstəklənir" : "dəstəklənmir"}</span></div></div>
+          <div class="system-card"><div class="muted small">${escapeHtml(githubMessageLabel(st.status.message || ""))}</div></div>
         </div>`
-      : `<div class="empty-state-sm">No GitHub status reported.</div>`;
+      : `<div class="empty-state-sm">GitHub statusu bildirilməyib.</div>`;
   const projectOpts = st.projects.map((p) => `<option value="${escapeHtml(p.id)}" ${st.projectId === p.id ? "selected" : ""}>${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</option>`).join("");
   const branchesHtml = !st.projectId
-    ? `<div class="empty-state-sm">Select a project to inspect branches.</div>`
+    ? `<div class="empty-state-sm">Budaqlara baxmaq üçün layihə seçin.</div>`
     : st.branchesError
-      ? `<div class="unavailable-state"><div class="state-title">Branches unavailable</div><div>${escapeHtml(st.branchesError)}</div></div>`
+      ? `<div class="unavailable-state"><div class="state-title">Budaqlar əlçatan deyil</div><div>${escapeHtml(st.branchesError)}</div></div>`
       : st.branches == null
         ? `<div class="skeleton skeleton-row"></div>`
         : st.branches.length
-          ? `<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Branch</th><th>Commit</th><th>Protected</th></tr></thead><tbody>${st.branches.map((b) => `<tr><td class="cell-main">${escapeHtml(b.name)}</td><td class="mono small">${escapeHtml(String(b.sha || "").slice(0, 12))}</td><td>${b.protected ? `<span class="badge badge-ok">protected</span>` : `<span class="muted small">no</span>`}</td></tr>`).join("")}</tbody></table></div>`
-          : `<div class="empty-state-sm">No branches returned.</div>`;
+          ? `<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Budaq</th><th>Commit</th><th>Qorunur</th></tr></thead><tbody>${st.branches.map((b) => `<tr><td class="cell-main">${escapeHtml(b.name)}</td><td class="mono small">${escapeHtml(String(b.sha || "").slice(0, 12))}</td><td>${b.protected ? `<span class="badge badge-ok">qorunur</span>` : `<span class="muted small">xeyr</span>`}</td></tr>`).join("")}</tbody></table></div>`
+          : `<div class="empty-state-sm">Budaq qaytarılmadı.</div>`;
   const pullsHtml = !st.projectId
-    ? `<div class="empty-state-sm">Select a project to inspect pull requests.</div>`
+    ? `<div class="empty-state-sm">Pull request-lərə baxmaq üçün layihə seçin.</div>`
     : st.pullsError
-      ? `<div class="unavailable-state"><div class="state-title">Pull requests unavailable</div><div>${escapeHtml(st.pullsError)}</div></div>`
+      ? `<div class="unavailable-state"><div class="state-title">Pull request-lər əlçatan deyil</div><div>${escapeHtml(st.pullsError)}</div></div>`
       : st.pulls == null
         ? `<div class="skeleton skeleton-row"></div>`
         : st.pulls.length
           ? `<div class="stack">${st.pulls.map((p) => `<div class="card" style="padding:10px">
-              <div class="row-wrap"><strong>#${escapeHtml(String(p.number))} ${escapeHtml(p.title || "")}</strong>${p.draft ? `<span class="badge">draft</span>` : ""}${p.merged ? `<span class="badge badge-ok">merged</span>` : `<span class="badge badge-info">${escapeHtml(p.state || "")}</span>`}</div>
-              <div class="muted small">${escapeHtml(p.headRef || "")} → ${escapeHtml(p.baseRef || "")} · ${escapeHtml(p.author || "")} · updated ${escapeHtml(formatTimestamp(p.updatedAt))}</div>
-              ${p.htmlUrl ? `<a href="${escapeHtml(p.htmlUrl)}" target="_blank" rel="noopener noreferrer" class="small">Open on GitHub</a>` : ""}
+              <div class="row-wrap"><strong>#${escapeHtml(String(p.number))} ${escapeHtml(p.title || "")}</strong>${p.draft ? `<span class="badge">qaralama</span>` : ""}${p.merged ? `<span class="badge badge-ok">birləşdirildi</span>` : `<span class="badge badge-info">${escapeHtml(statusLabel(p.state || ""))}</span>`}</div>
+              <div class="muted small">${escapeHtml(p.headRef || "")} → ${escapeHtml(p.baseRef || "")} · ${escapeHtml(p.author || "")} · yeniləndi ${escapeHtml(formatTimestamp(p.updatedAt))}</div>
+              ${p.htmlUrl ? `<a href="${escapeHtml(p.htmlUrl)}" target="_blank" rel="noopener noreferrer" class="small">GitHub-da aç</a>` : ""}
             </div>`).join("")}</div>`
-          : `<div class="empty-state-sm">No open pull requests.</div>`;
+          : `<div class="empty-state-sm">Açıq pull request yoxdur.</div>`;
   root.innerHTML = `
-    <div class="card" style="margin-bottom:12px"><div class="overview-panel-head"><h2>GitHub integration status</h2><button class="btn-ghost btn-sm" type="button" data-admin-action="github-refresh">Refresh</button></div>${statusCard}
-      <div class="muted small" style="margin-top:8px">No merge or reopen actions are provided because no API exists for them. Pull requests are opened by the change-request push flow.</div>
+    <div class="card" style="margin-bottom:12px"><div class="overview-panel-head"><h2>GitHub inteqrasiyası statusu</h2><button class="btn-ghost btn-sm" type="button" data-admin-action="github-refresh">Yenilə</button></div>${statusCard}
+      <div class="muted small" style="margin-top:8px">Birləşdirmə və ya yenidən açma əməliyyatları təqdim olunmur, çünki onlar üçün API mövcud deyil. Pull request-lər dəyişiklik sorğusunun göndərmə axını ilə açılır.</div>
     </div>
     <div class="github-grid">
-      <div class="card"><div class="overview-panel-head"><h2>Branches</h2><select id="github-project-select" class="ws-input" aria-label="Project" style="width:auto;margin-left:auto">${projectOpts || `<option value="">No projects</option>`}</select></div>${branchesHtml}</div>
-      <div class="card"><div class="overview-panel-head"><h2>Open pull requests</h2></div>${pullsHtml}</div>
+      <div class="card"><div class="overview-panel-head"><h2>Budaqlar</h2><select id="github-project-select" class="ws-input" aria-label="Layihə" style="width:auto;margin-left:auto">${projectOpts || `<option value="">Layihə yoxdur</option>`}</select></div>${branchesHtml}</div>
+      <div class="card"><div class="overview-panel-head"><h2>Açıq pull request-lər</h2></div>${pullsHtml}</div>
     </div>`;
 }
 
@@ -6585,7 +6835,7 @@ async function loadAdminUsage() {
     adminUsageState.error = "";
   } catch (err) {
     adminUsageState.data = null;
-    adminUsageState.error = err.status === 404 ? "Admin usage API is not available on this server yet." : err.message || "Could not load team usage";
+    adminUsageState.error = err.status === 404 ? "Admin istifadə API-si bu serverdə hələ əlçatan deyil." : err.message || "Komanda istifadəsi yüklənmədi";
   } finally {
     adminUsageState.loading = false;
     renderAdminUsage();
@@ -6595,26 +6845,26 @@ async function loadAdminUsage() {
 function renderAdminUsage() {
   const root = $("#admin-usage");
   if (!root) return;
-  const head = `<div class="table-toolbar"><input id="admin-usage-month" class="ws-input" type="month" value="${escapeHtml(adminUsageState.month)}" aria-label="Usage month" style="width:auto" /><button class="btn-ghost btn-sm" type="button" data-admin-action="usage-refresh">Refresh</button></div>`;
+  const head = `<div class="table-toolbar"><input id="admin-usage-month" class="ws-input" type="month" value="${escapeHtml(adminUsageState.month)}" aria-label="İstifadə ayı" lang="az" style="width:auto" /><button class="btn-ghost btn-sm" type="button" data-admin-action="usage-refresh">Yenilə</button></div>`;
   if (adminUsageState.loading && !adminUsageState.data) {
     root.innerHTML = head + `<div class="skeleton skeleton-row"></div>`;
     return;
   }
   if (adminUsageState.error) {
-    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">Team usage unavailable</div><div>${escapeHtml(adminUsageState.error)}</div></div>`;
+    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">Komanda istifadəsi əlçatan deyil</div><div>${escapeHtml(adminUsageState.error)}</div></div>`;
     return;
   }
   const data = adminUsageState.data;
-  if (!data) { root.innerHTML = head + `<div class="empty-state-sm">No usage data.</div>`; return; }
+  if (!data) { root.innerHTML = head + `<div class="empty-state-sm">İstifadə məlumatı yoxdur.</div>`; return; }
   const users = Array.isArray(data.users) ? data.users : [];
   const totals = data.totals || {};
   const pricing = data.pricing || {};
   root.innerHTML = `${head}
-    <div class="row-wrap" style="margin-bottom:10px"><span class="badge">${escapeHtml(data.month || adminUsageState.month)}</span><span class="muted small">${escapeHtml(formatNumber(totals.totalTokens || 0))} tokens · ${escapeHtml(String(totals.requests || 0))} requests${totals.costUsd != null ? ` · ${escapeHtml(fmtUsd(totals.costUsd))}` : ""}</span>${pricing.configured ? `<span class="badge badge-ok">pricing configured</span>` : `<span class="badge badge-warn">pricing not configured</span>`}${Array.isArray(pricing.models) && pricing.models.length ? `<span class="muted small">models: ${escapeHtml(pricing.models.join(", "))}</span>` : ""}</div>
-    <div class="data-table-wrap"><table class="data-table"><thead><tr><th>User</th><th>Role</th><th class="num">Input</th><th class="num">Output</th><th class="num">Cached read</th><th class="num">Cached write</th><th class="num">Total</th><th class="num">Requests</th><th class="num">Cost</th><th>Budget status</th></tr></thead><tbody>
+    <div class="row-wrap" style="margin-bottom:10px"><span class="badge">${escapeHtml(data.month || adminUsageState.month)}</span><span class="muted small">${escapeHtml(formatNumber(totals.totalTokens || 0))} token · ${escapeHtml(String(totals.requests || 0))} sorğu${totals.costUsd != null ? ` · ${escapeHtml(fmtUsd(totals.costUsd))}` : ""}</span>${pricing.configured ? `<span class="badge badge-ok">qiymətlər konfiqurasiya edilib</span>` : `<span class="badge badge-warn">qiymətlər konfiqurasiya edilməyib</span>`}${Array.isArray(pricing.models) && pricing.models.length ? `<span class="muted small">modellər: ${escapeHtml(pricing.models.join(", "))}</span>` : ""}</div>
+    <div class="data-table-wrap"><table class="data-table"><thead><tr><th>İstifadəçi</th><th>Rol</th><th class="num">Giriş</th><th class="num">Çıxış</th><th class="num">Keşdən oxuma</th><th class="num">Keşə yazma</th><th class="num">Cəmi</th><th class="num">Sorğular</th><th class="num">Xərc</th><th>Büdcə statusu</th></tr></thead><tbody>
     ${users.length ? users.map((u) => `<tr>
       <td class="cell-main">${escapeHtml(u.username || u.userId || "")}</td>
-      <td><span class="badge badge-${escapeHtml(u.role || "developer")}">${escapeHtml(u.role || "")}</span></td>
+      <td><span class="badge badge-${escapeHtml(u.role || "developer")}">${escapeHtml(roleLabel(u.role || ""))}</span></td>
       <td class="num">${escapeHtml(formatNumber(u.inputTokens || 0))}</td>
       <td class="num">${escapeHtml(formatNumber(u.outputTokens || 0))}</td>
       <td class="num">${escapeHtml(formatNumber(u.cachedReadTokens || 0))}</td>
@@ -6622,44 +6872,44 @@ function renderAdminUsage() {
       <td class="num">${escapeHtml(formatNumber(u.totalTokens || 0))}</td>
       <td class="num">${escapeHtml(String(u.requests || 0))}</td>
       <td class="num">${u.costUsd != null ? escapeHtml(fmtUsd(u.costUsd)) : "—"}</td>
-      <td>${u.limit?.aiMonthlyTokenLimit != null ? `tokens ${escapeHtml(formatNumber(u.limit.aiMonthlyTokenLimit))}` : ""}${u.limit?.aiMonthlyCostLimit != null ? ` ${u.limit?.aiMonthlyTokenLimit != null ? "·" : ""} cost ${escapeHtml(fmtUsd(u.limit.aiMonthlyCostLimit))}` : ""}${u.limit?.exceeded ? ` <span class="badge badge-err">exceeded (${escapeHtml(u.limit.reason || "")})</span>` : ""}${!u.limit?.aiMonthlyTokenLimit && !u.limit?.aiMonthlyCostLimit ? `<span class="muted small">unlimited</span>` : ""}</td>
-    </tr>`).join("") : `<tr><td colspan="10" class="muted">No usage recorded for this month.</td></tr>`}
+      <td>${u.limit?.aiMonthlyTokenLimit != null ? `token ${escapeHtml(formatNumber(u.limit.aiMonthlyTokenLimit))}` : ""}${u.limit?.aiMonthlyCostLimit != null ? ` ${u.limit?.aiMonthlyTokenLimit != null ? "·" : ""} xərc ${escapeHtml(fmtUsd(u.limit.aiMonthlyCostLimit))}` : ""}${u.limit?.exceeded ? ` <span class="badge badge-err">aşılıb (${escapeHtml(u.limit.reason || "")})</span>` : ""}${!u.limit?.aiMonthlyTokenLimit && !u.limit?.aiMonthlyCostLimit ? `<span class="muted small">limitsiz</span>` : ""}</td>
+    </tr>`).join("") : `<tr><td colspan="10" class="muted">Bu ay üçün istifadə qeydə alınmayıb.</td></tr>`}
     </tbody></table></div>`;
 }
 
 function systemMetricsHtml(m) {
-  if (!m) return `<div class="empty-state-sm">No metrics reported.</div>`;
+  if (!m) return `<div class="empty-state-sm">Metrik bildirilməyib.</div>`;
   return `<div class="system-grid">
     <div class="system-card"><div class="overview-panel-head"><h2>Host</h2></div>
-      <div class="system-kv"><span>Hostname</span><span>${escapeHtml(m.hostname || "")}</span></div>
-      <div class="system-kv"><span>Platform</span><span>${escapeHtml(m.platform || "")} ${escapeHtml(m.release || "")}</span></div>
+      <div class="system-kv"><span>Host adı</span><span>${escapeHtml(m.hostname || "")}</span></div>
+      <div class="system-kv"><span>Platforma</span><span>${escapeHtml(m.platform || "")} ${escapeHtml(m.release || "")}</span></div>
       <div class="system-kv"><span>Node</span><span>${escapeHtml(m.nodeVersion || "")}</span></div>
-      <div class="system-kv"><span>Uptime</span><span>${escapeHtml(formatUptime(m.uptimeSec))}</span></div>
-      <div class="system-kv"><span>Sampled</span><span>${escapeHtml(formatTimestamp(m.at))}</span></div>
+      <div class="system-kv"><span>İşləmə vaxtı</span><span>${escapeHtml(formatUptime(m.uptimeSec))}</span></div>
+      <div class="system-kv"><span>Nümunə vaxtı</span><span>${escapeHtml(formatTimestamp(m.at))}</span></div>
     </div>
     <div class="system-card"><div class="overview-panel-head"><h2>CPU</h2></div>
       <div class="system-kv"><span>Model</span><span class="truncate" title="${escapeHtml(m.cpu?.model || "")}">${escapeHtml(m.cpu?.model || "")}</span></div>
-      <div class="system-kv"><span>Usage</span><span>${m.cpu?.usagePct != null ? `${escapeHtml(String(Math.round(m.cpu.usagePct)))}%` : "measuring… (first sample)"}</span></div>
+      <div class="system-kv"><span>İstifadə</span><span>${m.cpu?.usagePct != null ? `${escapeHtml(String(Math.round(m.cpu.usagePct)))}%` : "ölçülür… (ilk nümunə)"}</span></div>
       <div class="meter ${m.cpu?.usagePct >= 85 ? "err" : m.cpu?.usagePct >= 65 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.cpu?.usagePct) || 0))}%"></span></div>
-      <div class="system-kv"><span>Cores</span><span>${escapeHtml(String(m.cpu?.cores ?? ""))}</span></div>
-      <div class="system-kv"><span>Load 1 / 5 / 15</span><span>${escapeHtml(String(m.cpu?.load1 ?? ""))} / ${escapeHtml(String(m.cpu?.load5 ?? ""))} / ${escapeHtml(String(m.cpu?.load15 ?? ""))}</span></div>
+      <div class="system-kv"><span>Nüvələr</span><span>${escapeHtml(String(m.cpu?.cores ?? ""))}</span></div>
+      <div class="system-kv"><span>Yük 1 / 5 / 15</span><span>${escapeHtml(String(m.cpu?.load1 ?? ""))} / ${escapeHtml(String(m.cpu?.load5 ?? ""))} / ${escapeHtml(String(m.cpu?.load15 ?? ""))}</span></div>
     </div>
-    <div class="system-card"><div class="overview-panel-head"><h2>Memory</h2></div>
-      <div class="system-kv"><span>Used</span><span>${escapeHtml(formatBytes(m.memory?.used))} / ${escapeHtml(formatBytes(m.memory?.total))}</span></div>
-      <div class="system-kv"><span>Used %</span><span>${escapeHtml(String(Math.round(m.memory?.usedPct || 0)))}%</span></div>
+    <div class="system-card"><div class="overview-panel-head"><h2>Yaddaş</h2></div>
+      <div class="system-kv"><span>İstifadə</span><span>${escapeHtml(formatBytes(m.memory?.used))} / ${escapeHtml(formatBytes(m.memory?.total))}</span></div>
+      <div class="system-kv"><span>İstifadə %</span><span>${escapeHtml(String(Math.round(m.memory?.usedPct || 0)))}%</span></div>
       <div class="meter ${m.memory?.usedPct >= 85 ? "err" : m.memory?.usedPct >= 70 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.memory?.usedPct) || 0))}%"></span></div>
-      <div class="system-kv"><span>Free</span><span>${escapeHtml(formatBytes(m.memory?.free))}</span></div>
+      <div class="system-kv"><span>Boş</span><span>${escapeHtml(formatBytes(m.memory?.free))}</span></div>
     </div>
-    <div class="system-card"><div class="overview-panel-head"><h2>Process</h2></div>
+    <div class="system-card"><div class="overview-panel-head"><h2>Proses</h2></div>
       <div class="system-kv"><span>PID</span><span>${escapeHtml(String(m.process?.pid ?? ""))}</span></div>
       <div class="system-kv"><span>RSS</span><span>${escapeHtml(formatBytes(m.process?.rss))}</span></div>
-      <div class="system-kv"><span>Heap</span><span>${escapeHtml(formatBytes(m.process?.heapUsed))} / ${escapeHtml(formatBytes(m.process?.heapTotal))}</span></div>
+      <div class="system-kv"><span>Yığın yaddaşı</span><span>${escapeHtml(formatBytes(m.process?.heapUsed))} / ${escapeHtml(formatBytes(m.process?.heapTotal))}</span></div>
     </div>
     <div class="system-card"><div class="overview-panel-head"><h2>Disk</h2></div>
-      ${m.disk ? `<div class="system-kv"><span>Path</span><span class="truncate" title="${escapeHtml(m.disk.path || "")}">${escapeHtml(m.disk.path || "")}</span></div>
-        <div class="system-kv"><span>Used / total</span><span>${escapeHtml(formatBytes(m.disk.used))} / ${escapeHtml(formatBytes(m.disk.total))}</span></div>
-        <div class="system-kv"><span>Used %</span><span>${escapeHtml(String(Math.round(m.disk.usedPct || 0)))}%</span></div>
-        <div class="meter ${m.disk.usedPct >= 85 ? "err" : m.disk.usedPct >= 70 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.disk.usedPct) || 0))}%"></span></div>` : `<div class="muted small">Disk metrics are not available on this platform.</div>`}
+      ${m.disk ? `<div class="system-kv"><span>Yol</span><span class="truncate" title="${escapeHtml(m.disk.path || "")}">${escapeHtml(m.disk.path || "")}</span></div>
+        <div class="system-kv"><span>İstifadə / cəmi</span><span>${escapeHtml(formatBytes(m.disk.used))} / ${escapeHtml(formatBytes(m.disk.total))}</span></div>
+        <div class="system-kv"><span>İstifadə %</span><span>${escapeHtml(String(Math.round(m.disk.usedPct || 0)))}%</span></div>
+        <div class="meter ${m.disk.usedPct >= 85 ? "err" : m.disk.usedPct >= 70 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.disk.usedPct) || 0))}%"></span></div>` : `<div class="muted small">Disk metrikləri bu platformada əlçatan deyil.</div>`}
     </div>
   </div>`;
 }
@@ -6670,10 +6920,10 @@ async function loadAdminSystem() {
   root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
   try {
     const data = await api("/api/system/metrics");
-    root.innerHTML = `<div class="overview-panel-head"><h2>System metrics</h2><button class="btn-ghost btn-sm" type="button" data-admin-action="system-refresh">Refresh</button></div>${systemMetricsHtml(data)}`;
+    root.innerHTML = `<div class="overview-panel-head"><h2>Sistem metrikləri</h2><button class="btn-ghost btn-sm" type="button" data-admin-action="system-refresh">Yenilə</button></div>${systemMetricsHtml(data)}`;
   } catch (err) {
-    const msg = err.status === 404 ? "System metrics API is not available on this server yet." : err.message || "Could not load system metrics";
-    root.innerHTML = `<div class="unavailable-state"><div class="state-title">System metrics unavailable</div><div>${escapeHtml(msg)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-action="system-refresh">Retry</button></div></div>`;
+    const msg = err.status === 404 ? "Sistem metrikləri API-si bu serverdə hələ əlçatan deyil." : err.message || "Sistem metrikləri yüklənmədi";
+    root.innerHTML = `<div class="unavailable-state"><div class="state-title">Sistem metrikləri əlçatan deyil</div><div>${escapeHtml(msg)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-action="system-refresh">Yenidən cəhd et</button></div></div>`;
   }
 }
 
@@ -6685,21 +6935,21 @@ async function loadAdminSystemSettings() {
     const data = await api("/api/admin/settings");
     const s = data?.settings || {};
     root.innerHTML = `<div class="card">
-      <div class="overview-panel-head"><h2>System settings</h2><span class="muted small">${s.updatedAt ? `updated ${escapeHtml(formatTimestamp(s.updatedAt))}` : "not updated yet"}</span></div>
-      <div class="field" style="margin-bottom:12px"><label for="admin-announcement">Announcement banner (max 280 chars)</label>
-        <textarea id="admin-announcement" class="input" rows="2" maxlength="280" placeholder="Shown to all users on the sign-in screen and overview.">${escapeHtml(s.announcement || "")}</textarea>
-        <span class="field-hint">Visible publicly on the login screen. Do not include secrets.</span>
+      <div class="overview-panel-head"><h2>Sistem tənzimləmələri</h2><span class="muted small">${s.updatedAt ? `yeniləndi ${escapeHtml(formatTimestamp(s.updatedAt))}` : "hələ yenilənməyib"}</span></div>
+      <div class="field" style="margin-bottom:12px"><label for="admin-announcement">Elandırma banneri (maks. 280 simvol)</label>
+        <textarea id="admin-announcement" class="input" rows="2" maxlength="280" placeholder="Bütün istifadəçilərə giriş ekranında və icmalda göstərilir.">${escapeHtml(s.announcement || "")}</textarea>
+        <span class="field-hint">Giriş ekranında hamıya görünür. Sirr məlumatı əlavə etməyin.</span>
       </div>
-      <div class="field" style="margin-bottom:12px;max-width:260px"><label for="admin-default-theme">Default theme for new users</label>
+      <div class="field" style="margin-bottom:12px;max-width:260px"><label for="admin-default-theme">Yeni istifadəçilər üçün standart mövzu</label>
         <select id="admin-default-theme" class="input">${Object.entries(THEME_LABELS).map(([v, l]) => `<option value="${v}" ${(s.defaultTheme || "aether-dark") === v ? "selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select>
       </div>
-      <div class="admin-actions-row"><button id="admin-settings-save" class="btn-primary" type="button">Save system settings</button></div>
+      <div class="admin-actions-row"><button id="admin-settings-save" class="btn-primary" type="button">Sistem tənzimləmələrini yadda saxla</button></div>
       <div id="admin-settings-status" class="ws-status hidden" role="status" style="margin-top:10px"></div>
-      <div class="muted small" style="margin-top:10px">Global settings affect all users and are audited (<code>settings.system.update</code>).</div>
+      <div class="muted small" style="margin-top:10px">Qlobal tənzimləmələr bütün istifadəçilərə təsir edir və auditə yazılır (<code>settings.system.update</code>).</div>
     </div>`;
   } catch (err) {
-    const msg = err.status === 404 ? "System settings API is not available on this server yet." : err.message || "Could not load system settings";
-    root.innerHTML = `<div class="unavailable-state"><div class="state-title">System settings unavailable</div><div>${escapeHtml(msg)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-action="system-settings-refresh">Retry</button></div></div>`;
+    const msg = err.status === 404 ? "Sistem tənzimləmələri API-si bu serverdə hələ əlçatan deyil." : err.message || "Sistem tənzimləmələri yüklənmədi";
+    root.innerHTML = `<div class="unavailable-state"><div class="state-title">Sistem tənzimləmələri əlçatan deyil</div><div>${escapeHtml(msg)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-action="system-settings-refresh">Yenidən cəhd et</button></div></div>`;
   }
 }
 
@@ -6708,7 +6958,7 @@ async function saveAdminSystemSettings() {
   const announcement = $("#admin-announcement")?.value || "";
   const defaultTheme = $("#admin-default-theme")?.value || "aether-dark";
   if (announcement.length > 280) {
-    if (status) { status.textContent = "Announcement must be 280 characters or fewer."; status.className = "ws-status error"; status.classList.remove("hidden"); }
+    if (status) { status.textContent = "Elandırma 280 simvoldan çox olmamalıdır."; status.className = "ws-status error"; status.classList.remove("hidden"); }
     return;
   }
   const btn = $("#admin-settings-save");
@@ -6716,10 +6966,10 @@ async function saveAdminSystemSettings() {
   try {
     const data = await api("/api/admin/settings", { method: "PUT", body: JSON.stringify({ announcement, defaultTheme }) });
     if (data?.settings) authState.system = { ...(authState.system || {}), announcement: data.settings.announcement, defaultTheme: data.settings.defaultTheme };
-    if (status) { status.textContent = "System settings saved."; status.className = "ws-status"; status.classList.remove("hidden"); }
-    toast("System settings saved");
+    if (status) { status.textContent = "Sistem tənzimləmələri yadda saxlanıldı."; status.className = "ws-status"; status.classList.remove("hidden"); }
+    toast("Sistem tənzimləmələri yadda saxlanıldı");
   } catch (err) {
-    if (status) { status.textContent = err.message || "Could not save system settings"; status.className = "ws-status error"; status.classList.remove("hidden"); }
+    if (status) { status.textContent = err.message || "Sistem tənzimləmələri yadda saxlanılmadı"; status.className = "ws-status error"; status.classList.remove("hidden"); }
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -6871,13 +7121,13 @@ function initFeatureUi() {
     const revoke = event.target.closest("[data-revoke-session]");
     if (revoke) {
       const id = revoke.dataset.revokeSession;
-      if (!window.confirm("Revoke this session? The user will be signed out of that browser.")) return;
+      if (!window.confirm("Bu sessiya ləğv edilsin? İstifadəçi həmin brauzerdən çıxarılacaq.")) return;
       try {
         await api(`/api/security/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
-        toast("Session revoked");
+        toast("Sessiya ləğv edildi");
         await loadAdminSecurity();
       } catch (err) {
-        toast(err.message || "Could not revoke session", true);
+        toast(err.message || "Sessiya ləğv edilmədi", true);
       }
     }
   });
@@ -6937,8 +7187,8 @@ function initFeatureUi() {
     const show = input.type === "password";
     input.type = show ? "text" : "password";
     if (btn) {
-      btn.textContent = show ? "Hide" : "Show";
-      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      btn.textContent = show ? "Gizlət" : "Göstər";
+      btn.setAttribute("aria-label", show ? "Şifrəni gizlət" : "Şifrəni göstər");
       btn.setAttribute("aria-pressed", show ? "true" : "false");
     }
   });
@@ -7069,7 +7319,7 @@ function initFeatureUi() {
     ensureFilesLoaded();
   });
   $("#files-refresh")?.addEventListener("click", () => { if (filesState.projectId) { filesState.dirs = new Map(); loadFilesDir(""); renderFiles(); } });
-  $("#files-open-changes")?.addEventListener("click", () => { if (activeProjectId) openChangesModal(); else toast("Select a project first", true); });
+  $("#files-open-changes")?.addEventListener("click", () => { if (activeProjectId) openChangesModal(); else toast("Əvvəlcə layihə seçin", true); });
   ui.filesRoot?.addEventListener("click", async (event) => {
     const retry = event.target.closest("[data-ft-retry]");
     if (retry) { loadFilesDir(retry.dataset.ftRetry, true); return; }
@@ -7091,7 +7341,7 @@ function initFeatureUi() {
       event.stopPropagation();
       const path = closeTab.dataset.tabClose;
       const tab = filesState.tabs.find((t) => t.path === path);
-      if (tab?.dirty && !window.confirm(`Close ${path} without saving? Unsaved changes will be lost.`)) return;
+      if (tab?.dirty && !window.confirm(`${path} yadda saxlanmadan bağlansın? Yadda saxlanılmamış dəyişikliklər itəcək.`)) return;
       filesState.tabs = filesState.tabs.filter((t) => t.path !== path);
       if (filesState.activePath === path) filesState.activePath = filesState.tabs[0]?.path || null;
       filesState.editorError = "";
@@ -7113,7 +7363,7 @@ function initFeatureUi() {
       else if (act === "delete-file") deleteActiveFile();
       else if (act === "new-file") newWorkspaceFile();
       else if (act === "refresh-tree" || act === "refresh") { filesState.dirs = new Map(); loadFilesDir(""); renderFiles(); }
-      else if (act === "open-changes") { if (activeProjectId) openChangesModal(); else toast("Select a project first", true); }
+      else if (act === "open-changes") { if (activeProjectId) openChangesModal(); else toast("Əvvəlcə layihə seçin", true); }
     }
   });
   ui.filesRoot?.addEventListener("input", (event) => {

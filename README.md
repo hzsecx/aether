@@ -22,6 +22,7 @@ Aether uses that as its backend boundary. It never imports Jcode internals and n
 
 ## Features
 
+- **Azerbaijani interface**: the complete web UI is localized to Azerbaijani (Latin script), including setup/login/MFA, all views, admin panels, settings, dynamic labels, date/time formatting, server notifications and client-side translation of backend errors. See `docs/ui/LOCALIZATION_AZ.md`.
 - **Enterprise workspace UI (Option C)**: dark-first 7-theme design system (`aether-dark`, light, midnight, graphite, emerald, nord, high-contrast), 48px top bar, navigation sidebar, resizable panels, responsive drawers and mobile layouts, keyboard-accessible modals and reduced-motion support.
 - **Overview, files, editor and terminal console**: real-data dashboard, ACL-aware workspace file tree, text editor with line numbers (save/revert/delete), diff-aware changes view, and an optional sandboxed command console. The console runs one-off Docker/Podman commands with only the workspace mounted, no network by default, read-only workspace by default and CPU/memory/PID/time limits; it never opens a host shell and is disabled unless `AETHER_TERMINAL_RUNTIME` is configured.
 - **Tasks, usage and budgets**: kanban/list task board with assignment notifications, admin CRUD and assignee status updates; real token usage tracking from Jcode transcripts, estimated cost only when `AETHER_MODEL_PRICES` is configured, and monthly token/cost budgets enforced before prompts.
