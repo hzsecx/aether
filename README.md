@@ -1,0 +1,84 @@
+# Aether
+
+A custom, self-contained web UI for the [Jcode](https://github.com/1jehuang/jcode) coding agent. It keeps Jcode's agent runtime, providers, tools and sessions untouched and replaces only the interface.
+
+```
+Browser (public/)  <-- HTTP + SSE -->  Aether gateway (server.mjs)  <-- ACP / JSON-RPC over stdio -->  jcode acp
+```
+
+## Why ACP?
+
+Jcode ships an [Agent Client Protocol](https://agentclientprotocol.com) adapter (`jcode acp`). It is cross-platform (including Windows, where the harness API bridge is Unix-only), versioned, and already exposes everything a rich client needs:
+
+- streaming assistant text and reasoning chunks
+- tool calls with input, status and output
+- plan updates
+- model and reasoning-effort config options
+- context usage updates
+- available commands and skills
+- session create/load/fork/close and cancellation
+
+Aether uses that as its backend boundary. It never imports Jcode internals and never forks the monorepo.
+
+## Features
+
+- Session sidebar: create, switch, attach by session id, forget from the local index
+- **Workspaces**: open any local folder or clone a GitHub repository into a new session, with a folder browser, recent workspaces, live clone progress and "reveal in file manager"
+- **Jcode-native history**: loaded sessions render from Jcode's own transcript (`~/.jcode/sessions/<id>.json`) with tool calls and tool results grouped exactly like the TUI, plus inline images and last-turn token usage. Reasoning blocks follow Jcode's `display.reasoning_display` setting: `current` (default here) keeps reasoning live-only and hides it on reload, `full` renders every historical block.
+- Streaming chat with Markdown, code blocks and copy buttons
+- Collapsible reasoning blocks: open while thinking, auto-collapse when done, show duration when Jcode reports it
+- Live tool cards (pending / running / completed / failed) with input and output
+- Notice cards for background tasks, compaction, turn stops and provider guardrails
+- Agents panel: live subagent roster from Jcode's `subagent_update` stream
+- Inspector: model picker, reasoning effort, context ring, last-turn token usage
+- One-click **DeepSeek · OpenCode Go** preset (`deepseek-v4.1-flash`), also the default for new sessions
+- Live plan/todo list
+- Slash command palette fed by the runtime's `available_commands_update`
+- Stop button and Escape to cancel a turn
+- Fork session, export transcript as Markdown
+- Four accent themes, persisted in `localStorage`
+- Keyboard shortcuts: `Ctrl+K` focus composer, `Ctrl+N` new session
+
+The gateway launches `jcode acp` with `JCODE_ACP_PROFILE=extended` and advertises the `subagents` and `session.notices` client capabilities. That unlocks Jcode's raw `_jcode/server_event` stream (provider retries with rollback, compaction, token usage, reasoning completion, swarm status) in addition to standard ACP updates.
+
+## Run
+
+Requirements: Node 20+ and `jcode` on `PATH` (or set `JCODE_BINARY`).
+
+```bash
+cd /d C:\Users\user\jcode-alt-ui
+node server.mjs
+# open http://127.0.0.1:8787
+```
+
+Environment variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `8787` | Local HTTP port (binds 127.0.0.1) |
+| `AETHER_CWD` | project directory | Workspace passed to `jcode acp -C` and new sessions |
+| `JCODE_BINARY` | `jcode` | Path to the Jcode executable |
+| `AETHER_DEFAULT_MODEL` | `deepseek-v4.1-flash` | Model selected for new sessions; set empty to keep the daemon default |
+| `JCODE_ACP_PROFILE` | `extended` | ACP profile passed to `jcode acp` (`standard`, `extended`, `full`) |
+| `JCODE_HOME` | `~/.jcode` | Jcode data directory used to read session transcripts and images |
+| `AETHER_WORKSPACES_DIR` | `~/jcode-workspaces` | Default parent folder for cloned GitHub repositories |
+| `AETHER_WORKSPACE_ROOTS` | unset | Optional comma-separated allow-list of folders for the workspace browser and open/clone targets |
+| `GITHUB_TOKEN` | unset | Optional GitHub token for private repositories and higher API limits |
+| `AETHER_SHOW_HISTORY_REASONING` | unset | Set to `1` to force historical reasoning blocks into loaded sessions regardless of `display.reasoning_display` |
+| `AETHER_DEBUG` | unset | Forward `jcode acp` stderr to the terminal |
+
+## Files
+
+- `server.mjs` - HTTP gateway, JSON-RPC client for `jcode acp`, SSE fan-out, session index in `data/sessions.json`
+- `public/index.html` - layout
+- `public/style.css` - visual system and themes
+- `public/app.js` - ACP event reducer, Markdown renderer, UI state and interactions
+- `docs/workspace-api.md` - workspace endpoints, clone stream format and UI element contract
+
+## Notes
+
+- Aether drives the user's Jcode daemon, so sessions created here are visible to Jcode and vice versa. The sidebar index (`data/sessions.json`) is only Aether's local list; forgetting a session does not delete the Jcode transcript.
+- History comes from the Jcode session JSON (the same source the TUI uses), so reloaded sessions keep tool cards, tool output, images and token usage, and reasoning according to `display.reasoning_display` (Jcode's `current` mode hides persisted reasoning, `full` shows it). ACP's plain-text `session/load` replay is only a fallback when no session file exists yet.
+- Provider authentication stays with Jcode (`jcode login`, `jcode auth status`). Aether only renders whatever the runtime reports, including provider errors.
+- GitHub clones download the repository zip from codeload.github.com and extract it in Node, so they do not depend on a local `git` install. Private repositories need `GITHUB_TOKEN`; branch names and `owner/repo` or full GitHub URLs are accepted.
+- Jcode is MIT licensed. Aether keeps the Jcode name only as a factual integration reference.
