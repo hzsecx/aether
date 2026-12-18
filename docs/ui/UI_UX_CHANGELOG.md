@@ -7,6 +7,10 @@
 - API contracts, identifiers, routes, storage keys, DOM ids, and logic values are unchanged.
 - See [LOCALIZATION_AZ.md](LOCALIZATION_AZ.md) for scope, intentionally untranslated runtime content, verification counts and screenshots.
 
+## Inspector cleanup
+
+- Removed the redundant Jcode commands list from the right inspector (`#command-list` / `.cmd-row` panel and `renderCommandsPanel`). Runtime slash commands remain available on demand through the composer `/` menu and the command palette; `available_commands_update` still updates session state.
+
 ## Shell and navigation
 
 - New app shell: 48px top bar (sidebar/menu, brand, project + active session crumb, branch chip from real project data, global search, connection pill, running-agent count, theme selector, notifications button with unread badge, palette button, user chip, mobile inspector toggle).

@@ -85,8 +85,11 @@ for (const [key, value] of mapKeys) {
 }
 ok(`frontend maps all ${serverErrors.size} static backend errors (${mapKeys.size} entries)`);
 
-// --- Dynamic runtime content may remain upstream ----------------------------
-assert.match(app, /class="cmd-row"/, "command panel renders runtime command descriptions");
-ok("runtime command descriptions remain upstream content");
+// --- Runtime commands stay available on demand ---------------------------
+assert.doesNotMatch(html, /id="command-list"|id="command-count"/, "redundant commands panel is gone from the right inspector");
+assert.doesNotMatch(app, /renderCommandsPanel/, "no renderer left for the removed inspector panel");
+assert.doesNotMatch(app, /\bcommand(?:List|Count)\b/, "no stale inspector command bindings remain");
+assert.match(app, /case "available_commands_update"/, "runtime commands are still consumed for the slash menu and palette");
+ok("redundant inspector commands panel removed; runtime commands still wired");
 
 console.log(`\nlocalization-az: ${passed} checks passed`);

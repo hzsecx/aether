@@ -5,6 +5,8 @@ Worker: QA (Option C)
 Status: **QA verified - all executed suites green; explicit gaps listed below**
 
 > **Azerbaijani localization update (2026-12-18):** The UI is now fully Azerbaijani. The local browser suites were adapted to the Azerbaijani labels and re-run isolated against the final product (optionc-ui 50/50, e2e-multiuser 23/23, multiuser-e2e 24/24, legacy-smoke-isolated 7/7, ui-smoke 19/19; non-UI: terminal-runtime 9/9, optionc-api 28/28, multiuser-api 41/41, deploy-modes 11/11). See `docs/ui/LOCALIZATION_AZ.md` for new localization suites (`tests/test-localization-az.mjs` 7/7, `data/test-az-ui.mjs` 38/38), visible-English audit, and intentionally untranslated runtime content. Historical bullets below use the pre-localization English labels.
+>
+> **Inspector cleanup follow-up (2026-12-18):** Removed the redundant Jcode commands panel from the right inspector; runtime slash commands remain available in the composer `/` menu and command palette. Re-verified: localization-az 7/7, az-ui 38/38, optionc-ui 50/50, clean browser console.
 
 ## Test environment
 

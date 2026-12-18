@@ -58,8 +58,6 @@ const el = {
   planCount: $("#plan-count"),
   subagentList: $("#subagent-list"),
   subagentCount: $("#subagent-count"),
-  commandList: $("#command-list"),
-  commandCount: $("#command-count"),
   accentRow: $("#accent-row"),
   themeToggle: $("#theme-toggle"),
   themeLabel: $("#theme-label"),
@@ -1324,24 +1322,11 @@ function renderSubagentsPanel(s) {
     .join("");
 }
 
-function renderCommandsPanel(s) {
-  const cmds = s.commands || [];
-  el.commandCount.textContent = cmds.length ? String(cmds.length) : "";
-  if (!cmds.length) {
-    el.commandList.innerHTML = `<div class="muted small">Əmrlər sessiya qoşulandan sonra görünür.</div>`;
-    return;
-  }
-  el.commandList.innerHTML = cmds
-    .map((c) => `<button class="cmd-row" data-cmd="${escapeHtml(c.name)}" type="button"><span class="cmd-name">/${escapeHtml(c.name)}</span><span class="cmd-desc">${escapeHtml(c.description || "")}</span></button>`)
-    .join("");
-}
-
 function renderInspectorAll(s) {
   renderModelControls(s);
   renderContextPanel(s);
   renderPlanPanel(s);
   renderSubagentsPanel(s);
-  renderCommandsPanel(s);
 }
 
 function renderAllForActive(s, { rebuildMessages = false } = {}) {
@@ -3592,9 +3577,6 @@ function handleEvent(msg) {
             renderModelControls(s);
             renderTopbar();
             break;
-          case "available_commands_update":
-            renderCommandsPanel(s);
-            break;
           case "session_info_update":
             renderTopbar();
             renderSessionList();
@@ -4103,12 +4085,6 @@ el.commandMenu.addEventListener("click", (event) => {
   const item = event.target.closest("[data-menu-index]");
   if (!item) return;
   chooseCommand(menuItems[Number(item.dataset.menuIndex)].name);
-});
-
-el.commandList.addEventListener("click", (event) => {
-  const row = event.target.closest("[data-cmd]");
-  if (!row) return;
-  chooseCommand(row.dataset.cmd);
 });
 
 el.emptyState.addEventListener("click", (event) => {
