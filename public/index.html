@@ -31,6 +31,18 @@
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
           <span>Open workspace</span>
         </button>
+        <button id="changes-btn" class="btn-secondary hidden" type="button">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z" /><path d="M9 2.5v3h3M6 8h4M6 10.5h4" /></svg>
+          <span>Changes</span>
+        </button>
+
+        <div id="projects-section" class="hidden">
+          <div class="sidebar-label">
+            <span>Projects</span>
+            <span id="project-count" class="count">0</span>
+          </div>
+          <div id="project-list" class="project-list"></div>
+        </div>
 
         <div class="sidebar-label">
           <span>Sessions</span>
@@ -49,6 +61,13 @@
           <div class="conn">
             <span id="conn-dot" class="dot dot-pending"></span>
             <span id="conn-text">connecting…</span>
+          </div>
+          <div id="user-footer" class="user-footer hidden">
+            <span id="current-user" class="current-user"></span>
+            <div class="user-footer-actions">
+              <button id="admin-btn" class="btn-ghost btn-sm hidden" type="button" title="Admin panel">Admin</button>
+              <button id="logout-btn" class="btn-ghost btn-sm hidden" type="button" title="Sign out">Log out</button>
+            </div>
           </div>
         </div>
       </aside>
@@ -181,6 +200,142 @@
           </div>
         </section>
       </aside>
+    </div>
+
+    <div id="auth-screen" class="auth-screen hidden">
+      <form id="auth-form" class="auth-card" novalidate>
+        <div class="auth-brand">
+          <div class="brand-mark">A</div>
+          <div class="brand-text">
+            <h1>Aether</h1>
+            <p>jcode client</p>
+          </div>
+        </div>
+        <h2 id="auth-title">Sign in to Aether</h2>
+        <p id="auth-subtitle" class="muted small">Sign in with your account to continue.</p>
+        <div class="auth-field">
+          <label for="auth-username">Username</label>
+          <input id="auth-username" type="text" autocomplete="username" spellcheck="false" autofocus />
+        </div>
+        <div class="auth-field">
+          <label for="auth-password">Password</label>
+          <input id="auth-password" type="password" autocomplete="current-password" />
+        </div>
+        <div id="auth-confirm-row" class="auth-field hidden">
+          <label for="auth-confirm">Confirm password</label>
+          <input id="auth-confirm" type="password" autocomplete="new-password" />
+        </div>
+        <div id="auth-error" class="auth-error hidden" role="alert"></div>
+        <button id="auth-submit" class="btn-primary auth-submit" type="submit">Sign in</button>
+      </form>
+    </div>
+
+    <div id="changes-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="changes-modal-title">
+      <div class="modal-card modal-card-wide" role="document">
+        <div class="modal-head">
+          <div>
+            <h2 id="changes-modal-title">Changes</h2>
+            <p id="changes-project-name" class="muted small">Review your workspace changes and submit them for approval.</p>
+          </div>
+          <button id="changes-close" class="icon-btn" type="button" title="Close" aria-label="Close changes dialog">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
+        <div class="changes-body">
+          <div class="changes-side">
+            <div id="changes-summary" class="changes-summary muted small"></div>
+            <div id="changes-files" class="changes-files"></div>
+          </div>
+          <div class="changes-main">
+            <div id="changes-diff" class="changes-diff">
+              <div class="muted small">Select a file to view its diff.</div>
+            </div>
+          </div>
+        </div>
+        <div class="changes-composer">
+          <input id="submit-message" class="ws-input" type="text" placeholder="Describe your change…" autocomplete="off" />
+          <button id="submit-btn" class="btn-primary" type="button">Submit for review</button>
+        </div>
+        <div id="submit-status" class="ws-status hidden" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div id="admin-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
+      <div class="modal-card modal-card-wide admin-card" role="document">
+        <div class="modal-head">
+          <div>
+            <h2 id="admin-modal-title">Admin</h2>
+            <p class="muted small">Manage users, projects, change requests and audit history.</p>
+          </div>
+          <button id="admin-close" class="icon-btn" type="button" title="Close" aria-label="Close admin panel">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
+        <div class="modal-tabs" role="tablist" aria-label="Admin sections">
+          <button id="admin-tab-users" class="modal-tab active" type="button" role="tab" aria-selected="true">Users</button>
+          <button id="admin-tab-projects" class="modal-tab" type="button" role="tab" aria-selected="false">Projects</button>
+          <button id="admin-tab-changes" class="modal-tab" type="button" role="tab" aria-selected="false">Changes</button>
+          <button id="admin-tab-audit" class="modal-tab" type="button" role="tab" aria-selected="false">Audit</button>
+        </div>
+
+        <section id="admin-panel-users" class="modal-panel admin-panel" role="tabpanel" aria-labelledby="admin-tab-users">
+          <div id="admin-users" class="admin-list"></div>
+          <div class="admin-form">
+            <input id="new-user-username" class="ws-input" type="text" placeholder="Username" autocomplete="off" spellcheck="false" />
+            <input id="new-user-password" class="ws-input" type="password" placeholder="Password (min 10 chars)" autocomplete="new-password" />
+            <select id="new-user-role" class="ws-input" aria-label="Role">
+              <option value="developer">developer</option>
+              <option value="admin">admin</option>
+            </select>
+            <button id="new-user-btn" class="btn-primary" type="button">Add user</button>
+          </div>
+        </section>
+
+        <section id="admin-panel-projects" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-projects">
+          <div id="admin-projects" class="admin-list"></div>
+          <div class="admin-form">
+            <input id="new-project-name" class="ws-input" type="text" placeholder="Display name (optional)" autocomplete="off" />
+            <input id="new-project-repo" class="ws-input ws-mono" type="text" placeholder="owner/repo or GitHub URL" autocomplete="off" spellcheck="false" />
+            <button id="new-project-btn" class="btn-primary" type="button">Add project</button>
+          </div>
+          <div class="admin-subsection">
+            <div class="admin-subsection-title">Path permissions</div>
+            <div class="admin-form admin-form-perm">
+              <select id="permission-project" class="ws-input" aria-label="Permission project"></select>
+              <select id="permission-user" class="ws-input" aria-label="Permission user"></select>
+            </div>
+            <textarea id="permission-paths" class="ws-input ws-mono" rows="3" placeholder="Comma or newline separated globs, e.g. src/**, README.md" spellcheck="false"></textarea>
+            <div class="admin-actions-row">
+              <button id="permission-save" class="btn-primary" type="button">Save permissions</button>
+            </div>
+            <div id="permission-list" class="permission-list"></div>
+          </div>
+        </section>
+
+        <section id="admin-panel-changes" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-changes">
+          <div class="admin-changes-layout">
+            <div id="admin-changes" class="admin-list"></div>
+            <div class="admin-change-review">
+              <div id="change-detail" class="change-detail">
+                <div class="muted small">Select a change request to review.</div>
+              </div>
+              <div class="admin-review-controls">
+                <textarea id="change-review-comment" class="ws-input" rows="2" placeholder="Review comment (optional)" spellcheck="false"></textarea>
+                <div class="admin-actions-row">
+                  <button id="change-approve-btn" class="btn-primary" type="button">Approve</button>
+                  <button id="change-reject-btn" class="btn-ghost" type="button">Reject</button>
+                  <button id="change-push-btn" class="btn-primary" type="button">Push to GitHub</button>
+                </div>
+                <div id="change-action-status" class="ws-status hidden" role="status" aria-live="polite"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="admin-panel-audit" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-audit">
+          <div id="admin-audit" class="admin-list"></div>
+        </section>
+      </div>
     </div>
 
     <div id="workspace-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="workspace-modal-title">

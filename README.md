@@ -22,6 +22,7 @@ Aether uses that as its backend boundary. It never imports Jcode internals and n
 
 ## Features
 
+- **Multi-user layer (VPS-ready)**: accounts, admin/developer roles, projects, path-level write ACL, per-user workspace copies, change requests with diff review, admin-approved GitHub push via REST API (branch + PR), and an audit trail. Disabled by default; enable with `AETHER_MULTI_USER=1`. See `docs/multiuser-api.md` and `deploy/README.md`.
 - Session sidebar: create, switch, attach by session id, forget from the local index
 - **Workspaces**: open any local folder or clone a GitHub repository into a new session, with a folder browser, recent workspaces, live clone progress and "reveal in file manager"
 - **Jcode-native history**: loaded sessions render from Jcode's own transcript (`~/.jcode/sessions/<id>.json`) with tool calls and tool results grouped exactly like the TUI, plus inline images and last-turn token usage. Reasoning blocks follow Jcode's `display.reasoning_display` setting: `current` (default here) keeps reasoning live-only and hides it on reload, `full` renders every historical block.
@@ -66,6 +67,34 @@ Environment variables:
 | `GITHUB_TOKEN` | unset | Optional GitHub token for private repositories and higher API limits |
 | `AETHER_SHOW_HISTORY_REASONING` | unset | Set to `1` to force historical reasoning blocks into loaded sessions regardless of `display.reasoning_display` |
 | `AETHER_DEBUG` | unset | Forward `jcode acp` stderr to the terminal |
+| `AETHER_MULTI_USER` | unset | Set to `1` to enable accounts, roles, projects, ACL, per-user workspaces and change review |
+| `HOST` | `127.0.0.1` | Bind address for the HTTP server |
+| `AETHER_DATA_DIR` | `./data` | State directory (users, web sessions, projects, permissions, change requests, audit, session index) |
+| `AETHER_REPOS_DIR` | `<AETHER_DATA_DIR>/repos` | Base snapshots per project |
+| `AETHER_USER_WORKSPACES_DIR` | `<AETHER_WORKSPACES_DIR>/users` | Per-user workspace copies |
+| `AETHER_ADMIN_USER` / `AETHER_ADMIN_PASSWORD` | `admin` / unset | Bootstrap admin created on boot when no users exist; if password is unset the UI shows first-run setup |
+| `AETHER_COOKIE_SECURE` | unset | Set to `1` to force `Secure` session cookies (also automatic behind `X-Forwarded-Proto: https`) |
+| `GITHUB_API_BASE` / `GITHUB_CODELOAD_BASE` | GitHub defaults | Override GitHub REST and snapshot zip hosts (tests/proxies) |
+
+## Multi-user / VPS mode
+
+Default mode stays single-user and unauthenticated. To run the multi-user logic layer locally:
+
+```bash
+cd /d C:\Users\user\jcode-alt-ui
+set AETHER_MULTI_USER=1
+set AETHER_ADMIN_USER=admin
+set AETHER_ADMIN_PASSWORD=replace-with-a-long-password
+set GITHUB_TOKEN=ghp_your_token
+node server.mjs
+# open http://127.0.0.1:8787
+```
+
+On a Linux VPS behind Nginx + HTTPS, follow `deploy/README.md` (`deploy/aether.service`, `deploy/nginx-aether.conf`, `deploy/aether.env.example`).
+
+Flow: admin creates users and projects (`owner/repo`), grants folder globs such as `src/auth/**`; a developer opens a project to get a private workspace copy, edits through Jcode, submits a change request, and the admin reviews the immutable diff and approves it. Only then can the admin push, which creates branch `aether/<user>/<cr-id>` and a pull request through the GitHub REST API. No `git` binary is used.
+
+Path ACL and review are enforced by the Aether API. Jcode's `bash` tool still runs as the Aether service user; hard OS isolation (one container/OS user per developer) is a separate infrastructure step. See `docs/platforms.md` for the reference platforms and what Aether borrows.
 
 ## Files
 
@@ -74,6 +103,9 @@ Environment variables:
 - `public/style.css` - visual system and themes
 - `public/app.js` - ACP event reducer, Markdown renderer, UI state and interactions
 - `docs/workspace-api.md` - workspace endpoints, clone stream format and UI element contract
+- `docs/multiuser-api.md` - multi-user storage, auth, ACL, change request, GitHub push and UI contract
+- `docs/platforms.md` - reference platforms and Aether's differentiators
+- `deploy/` - systemd unit, Nginx config, env example and VPS install guide
 
 ## Notes
 
@@ -82,3 +114,4 @@ Environment variables:
 - Provider authentication stays with Jcode (`jcode login`, `jcode auth status`). Aether only renders whatever the runtime reports, including provider errors.
 - GitHub clones download the repository zip from codeload.github.com and extract it in Node, so they do not depend on a local `git` install. Private repositories need `GITHUB_TOKEN`; branch names and `owner/repo` or full GitHub URLs are accepted.
 - Jcode is MIT licensed. Aether keeps the Jcode name only as a factual integration reference.
+- Multi-user state is JSON under `AETHER_DATA_DIR` with atomic writes; back up that directory. See `deploy/README.md`.

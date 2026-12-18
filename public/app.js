@@ -64,6 +64,66 @@ const el = {
   themeToggle: $("#theme-toggle"),
   themeLabel: $("#theme-label"),
   toast: $("#toast"),
+  // Multi-user UI
+  authScreen: $("#auth-screen"),
+  authForm: $("#auth-form"),
+  authTitle: $("#auth-title"),
+  authSubtitle: $("#auth-subtitle"),
+  authUsername: $("#auth-username"),
+  authPassword: $("#auth-password"),
+  authConfirmRow: $("#auth-confirm-row"),
+  authConfirm: $("#auth-confirm"),
+  authError: $("#auth-error"),
+  authSubmit: $("#auth-submit"),
+  userFooter: $("#user-footer"),
+  currentUser: $("#current-user"),
+  logoutBtn: $("#logout-btn"),
+  adminBtn: $("#admin-btn"),
+  projectsSection: $("#projects-section"),
+  projectList: $("#project-list"),
+  projectCount: $("#project-count"),
+  changesBtn: $("#changes-btn"),
+  changesModal: $("#changes-modal"),
+  changesClose: $("#changes-close"),
+  changesProjectName: $("#changes-project-name"),
+  changesSummary: $("#changes-summary"),
+  changesFiles: $("#changes-files"),
+  changesDiff: $("#changes-diff"),
+  submitMessage: $("#submit-message"),
+  submitBtn: $("#submit-btn"),
+  submitStatus: $("#submit-status"),
+  adminModal: $("#admin-modal"),
+  adminClose: $("#admin-close"),
+  adminTabUsers: $("#admin-tab-users"),
+  adminTabProjects: $("#admin-tab-projects"),
+  adminTabChanges: $("#admin-tab-changes"),
+  adminTabAudit: $("#admin-tab-audit"),
+  adminPanelUsers: $("#admin-panel-users"),
+  adminPanelProjects: $("#admin-panel-projects"),
+  adminPanelChanges: $("#admin-panel-changes"),
+  adminPanelAudit: $("#admin-panel-audit"),
+  adminUsers: $("#admin-users"),
+  adminProjects: $("#admin-projects"),
+  adminChanges: $("#admin-changes"),
+  adminAudit: $("#admin-audit"),
+  newUserUsername: $("#new-user-username"),
+  newUserPassword: $("#new-user-password"),
+  newUserRole: $("#new-user-role"),
+  newUserBtn: $("#new-user-btn"),
+  newProjectName: $("#new-project-name"),
+  newProjectRepo: $("#new-project-repo"),
+  newProjectBtn: $("#new-project-btn"),
+  permissionProject: $("#permission-project"),
+  permissionUser: $("#permission-user"),
+  permissionPaths: $("#permission-paths"),
+  permissionSave: $("#permission-save"),
+  permissionList: $("#permission-list"),
+  changeDetail: $("#change-detail"),
+  changeReviewComment: $("#change-review-comment"),
+  changeApproveBtn: $("#change-approve-btn"),
+  changeRejectBtn: $("#change-reject-btn"),
+  changePushBtn: $("#change-push-btn"),
+  changeActionStatus: $("#change-action-status"),
 };
 
 const RING_C = 2 * Math.PI * 52;
@@ -92,6 +152,32 @@ let wsBrowserMode = "open";
 let wsLoadToken = 0;
 let wsOpenBusy = false;
 let wsCloneBusy = false;
+
+// Multi-user state
+let eventSource = null;
+let authState = { multiUser: false, user: null, needsSetup: false };
+let authBusy = false;
+let projects = [];
+let activeProjectId = null;
+let activeWorkspacePath = "";
+let projectOpenBusy = false;
+let changesOpen = false;
+let changesData = null;
+let changesSelectedPath = null;
+let changesLoadToken = 0;
+let submitBusy = false;
+
+// Admin panel state
+let adminOpen = false;
+let adminTab = "users";
+let adminUsersCache = [];
+let adminProjectsCache = [];
+let adminChangesCache = [];
+let adminPermissionsCache = [];
+let adminPermissionsProjectId = null;
+let selectedChangeId = null;
+let currentChangeDetail = null;
+let adminBusy = false;
 
 /** @type {Map<string, any>} */
 const sessions = new Map();
@@ -1153,7 +1239,12 @@ async function api(path, options = {}) {
     ...options,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(data.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
   return data;
 }
 
@@ -1170,11 +1261,943 @@ async function refreshState() {
 }
 
 // ---------------------------------------------------------------------------
+// Multi-user: auth, projects, changes, admin
+// ---------------------------------------------------------------------------
+function isMultiUser() {
+  return Boolean(authState.multiUser);
+}
+
+function isAdmin() {
+  return !authState.multiUser || authState.user?.role === "admin";
+}
+
+function isDeveloper() {
+  return authState.multiUser && authState.user?.role !== "admin";
+}
+
+function formatTimestamp(value) {
+  if (!value) return "";
+  if (typeof value === "number") return formatTime(value);
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function setAuthError(message) {
+  if (!message) {
+    el.authError.textContent = "";
+    el.authError.classList.add("hidden");
+    return;
+  }
+  el.authError.textContent = message;
+  el.authError.classList.remove("hidden");
+}
+
+function showAuthScreen() {
+  const setup = Boolean(authState.needsSetup);
+  el.authTitle.textContent = setup ? "Set up Aether" : "Sign in to Aether";
+  el.authSubtitle.textContent = setup ? "Create the first administrator account to get started." : "Sign in with your account to continue.";
+  el.authSubmit.textContent = setup ? "Create admin account" : "Sign in";
+  el.authConfirmRow.classList.toggle("hidden", !setup);
+  if (!setup) el.authConfirm.value = "";
+  el.authPassword.autocomplete = setup ? "new-password" : "current-password";
+  el.authSubmit.disabled = false;
+  setAuthError("");
+  el.authScreen.classList.remove("hidden");
+  setTimeout(() => el.authUsername.focus(), 0);
+}
+
+function hideAuthScreen() {
+  el.authScreen.classList.add("hidden");
+  setAuthError("");
+}
+
+async function handleAuthSubmit(event) {
+  event?.preventDefault?.();
+  if (authBusy) return;
+  const setup = Boolean(authState.needsSetup);
+  const username = el.authUsername.value.trim();
+  const password = el.authPassword.value;
+  const confirm = el.authConfirm.value;
+  if (!username || !password) {
+    setAuthError("Enter a username and password.");
+    return;
+  }
+  if (setup && confirm && confirm !== password) {
+    setAuthError("Passwords do not match.");
+    return;
+  }
+  authBusy = true;
+  el.authSubmit.disabled = true;
+  setAuthError("");
+  try {
+    const path = setup ? "/api/auth/setup" : "/api/auth/login";
+    const data = await api(path, { method: "POST", body: JSON.stringify({ username, password }) });
+    authState.user = data.user || null;
+    authState.needsSetup = false;
+    el.authPassword.value = "";
+    el.authConfirm.value = "";
+    hideAuthScreen();
+    await startApp();
+  } catch (err) {
+    setAuthError(err.message || "Authentication failed");
+  } finally {
+    authBusy = false;
+    el.authSubmit.disabled = false;
+  }
+}
+
+function applyUserUi() {
+  const multi = isMultiUser();
+  const user = authState.user;
+  el.userFooter.classList.toggle("hidden", !multi);
+  el.currentUser.textContent = multi && user ? `${user.username} · ${user.role}` : "";
+  el.logoutBtn.classList.toggle("hidden", !multi);
+  const admin = multi && user?.role === "admin";
+  el.adminBtn.classList.toggle("hidden", !admin);
+  el.openWorkspace.classList.toggle("hidden", !isAdmin());
+  el.revealWorkspace.classList.toggle("hidden", !isAdmin());
+  el.projectsSection.classList.toggle("hidden", !multi);
+  updateProjectUi();
+}
+
+function resetClientState() {
+  metaSessions = [];
+  activeId = null;
+  sessions.clear();
+  projects = [];
+  activeProjectId = null;
+  activeWorkspacePath = "";
+  renderedId = null;
+  changesOpen = false;
+  changesData = null;
+  changesSelectedPath = null;
+  el.changesModal.classList.add("hidden");
+  adminOpen = false;
+  adminUsersCache = [];
+  adminProjectsCache = [];
+  adminChangesCache = [];
+  adminPermissionsCache = [];
+  adminPermissionsProjectId = null;
+  selectedChangeId = null;
+  currentChangeDetail = null;
+  el.adminModal.classList.add("hidden");
+  closeWorkspaceModal();
+  renderProjectList();
+  renderSessionList();
+  renderAllForActive(null, { rebuildMessages: true });
+  updateWorkspaceLabel();
+}
+
+async function logout() {
+  try {
+    await api("/api/auth/logout", { method: "POST", body: "{}" });
+  } catch {
+    /* ignore logout errors */
+  }
+  if (eventSource) {
+    try {
+      eventSource.close();
+    } catch {
+      /* ignore */
+    }
+    eventSource = null;
+  }
+  authState.user = null;
+  resetClientState();
+  applyUserUi();
+  showAuthScreen();
+  toast("Signed out");
+}
+
+function updateProjectUi() {
+  el.changesBtn.classList.toggle("hidden", !activeProjectId);
+  const proj = projects.find((p) => p.id === activeProjectId);
+  if (el.changesProjectName) {
+    el.changesProjectName.textContent = proj
+      ? `${proj.name || `${proj.owner}/${proj.repo}`} · review and submit your workspace changes.`
+      : "Review your workspace changes and submit them for approval.";
+  }
+  updateWorkspaceLabel();
+}
+
+async function loadProjects() {
+  if (!isMultiUser()) {
+    projects = [];
+    renderProjectList();
+    updateProjectUi();
+    return;
+  }
+  const data = await api("/api/projects");
+  projects = Array.isArray(data) ? data : [];
+  if (activeProjectId && !projects.some((p) => p.id === activeProjectId)) {
+    activeProjectId = null;
+    activeWorkspacePath = "";
+  }
+  renderProjectList();
+  updateProjectUi();
+}
+
+function renderProjectList() {
+  el.projectCount.textContent = String(projects.length);
+  if (!projects.length) {
+    el.projectList.innerHTML = `<div class="muted small" style="padding:8px 9px">No projects available.</div>`;
+    return;
+  }
+  el.projectList.innerHTML = projects
+    .map((p) => {
+      const active = p.id === activeProjectId;
+      const label = p.name || `${p.owner}/${p.repo}`;
+      const wsTag = p.workspace?.exists ? `<span class="p-ws">workspace</span>` : "";
+      return `<button type="button" class="project-item ${active ? "active" : ""}" data-project-id="${escapeHtml(p.id)}" title="${escapeHtml(p.repoUrl || "")}">
+        <span class="p-title"><span class="p-name">${escapeHtml(label)}</span>${wsTag}</span>
+        <span class="p-repo">${escapeHtml(`${p.owner}/${p.repo}`)}</span>
+      </button>`;
+    })
+    .join("");
+}
+
+function syncActiveProjectFromMeta(meta) {
+  if (!isMultiUser()) return;
+  if (meta?.projectId) {
+    activeProjectId = meta.projectId;
+    if (meta.cwd) activeWorkspacePath = meta.cwd;
+    else {
+      const proj = projects.find((p) => p.id === meta.projectId);
+      activeWorkspacePath = proj?.workspace?.path || activeWorkspacePath || "";
+    }
+  } else {
+    activeProjectId = null;
+    activeWorkspacePath = "";
+  }
+  renderProjectList();
+  updateProjectUi();
+}
+
+async function openProject(projectId) {
+  if (!projectId || projectOpenBusy) return;
+  const proj = projects.find((p) => p.id === projectId);
+  if (!proj) return;
+  const existing = [...metaSessions]
+    .filter((m) => m.projectId === projectId)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+  if (existing) {
+    activeProjectId = projectId;
+    activeWorkspacePath = existing.cwd || proj.workspace?.path || activeWorkspacePath || "";
+    renderProjectList();
+    updateProjectUi();
+    updateWorkspaceLabel();
+    if (existing.id !== activeId) await switchSession(existing.id);
+    return;
+  }
+  projectOpenBusy = true;
+  try {
+    const data = await api(`/api/projects/${encodeURIComponent(projectId)}/sessions`, { method: "POST", body: "{}" });
+    const wsPath = data.workspace?.path || data.workspace?.dir || data.meta?.cwd || "";
+    const meta = data.meta || {
+      id: data.sessionId,
+      title: `Session ${String(data.sessionId || "").slice(-6)}`,
+      cwd: wsPath,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    meta.projectId = meta.projectId || projectId;
+    if (!meta.cwd && wsPath) meta.cwd = wsPath;
+    if (data.workspace?.id) meta.workspaceId = meta.workspaceId || data.workspace.id;
+    data.meta = meta;
+    const s = adoptOpenedSession(data);
+    activeProjectId = projectId;
+    activeWorkspacePath = wsPath || s.cwd || proj.workspace?.path || "";
+    proj.workspace = { ...(proj.workspace || {}), exists: true, path: activeWorkspacePath };
+    renderProjectList();
+    updateProjectUi();
+    updateWorkspaceLabel();
+    toast(`Opened ${proj.name || `${proj.owner}/${proj.repo}`}`);
+  } catch (err) {
+    toast(err.message || "Could not open project", true);
+  } finally {
+    projectOpenBusy = false;
+  }
+}
+
+// ---- Changes panel --------------------------------------------------------
+function setSubmitStatus(message, isError = false) {
+  if (!message) {
+    el.submitStatus.textContent = "";
+    el.submitStatus.className = "ws-status hidden";
+    return;
+  }
+  el.submitStatus.textContent = message;
+  el.submitStatus.className = `ws-status${isError ? " error" : ""}`;
+}
+
+function renderPatchHtml(patch) {
+  const text = String(patch || "");
+  if (!text) return `<div class="muted small">No diff text.</div>`;
+  const lines = text.split("\n");
+  const html = lines
+    .map((line) => {
+      let cls = "diff-line";
+      if (line.startsWith("+++") || line.startsWith("---")) cls += " diff-meta";
+      else if (line.startsWith("@@")) cls += " diff-hunk";
+      else if (line.startsWith("+")) cls += " diff-add";
+      else if (line.startsWith("-")) cls += " diff-del";
+      return `<span class="${cls}">${escapeHtml(line) || " "}</span>`;
+    })
+    .join("");
+  return `<pre class="diff-view">${html}</pre>`;
+}
+
+function renderSelectedChangeDiff() {
+  const files = Array.isArray(changesData?.files) ? changesData.files : [];
+  const file = files.find((f) => f.path === changesSelectedPath) || null;
+  if (!file) {
+    el.changesDiff.innerHTML = `<div class="muted small">Select a file to view its diff.</div>`;
+    return;
+  }
+  const head = `<div class="diff-file-head"><span class="badge badge-${escapeHtml(file.status)}">${escapeHtml(file.status)}</span> <span class="cf-path">${escapeHtml(file.path)}</span> <span class="cf-stats">${file.binary ? "binary" : `+${file.additions || 0} −${file.deletions || 0}`}</span></div>`;
+  el.changesDiff.innerHTML = file.binary
+    ? `${head}<div class="muted small" style="padding:10px">Binary file — diff not shown.</div>`
+    : `${head}${renderPatchHtml(file.patch)}`;
+}
+
+function renderChanges() {
+  const files = Array.isArray(changesData?.files) ? changesData.files : [];
+  const summary = changesData?.summary || { files: files.length, additions: 0, deletions: 0 };
+  const unauthorized = Array.isArray(changesData?.unauthorized) ? changesData.unauthorized : [];
+  const count = summary.files ?? files.length;
+  let summaryHtml = `<div>${count} file${count === 1 ? "" : "s"} changed · <span class="diff-add-stat">+${summary.additions || 0}</span> <span class="diff-del-stat">−${summary.deletions || 0}</span></div>`;
+  if (unauthorized.length) {
+    summaryHtml += `<div class="changes-warning">Outside your allowed paths: ${unauthorized.map((p) => escapeHtml(p)).join(", ")}</div>`;
+  }
+  el.changesSummary.innerHTML = summaryHtml;
+  if (!files.length) {
+    el.changesFiles.innerHTML = `<div class="muted small">No changes yet.</div>`;
+    el.changesDiff.innerHTML = `<div class="muted small">Make edits in the workspace to see them here.</div>`;
+    return;
+  }
+  if (!changesSelectedPath || !files.some((f) => f.path === changesSelectedPath)) {
+    changesSelectedPath = files[0].path;
+  }
+  el.changesFiles.innerHTML = files
+    .map(
+      (f) =>
+        `<button type="button" class="change-file ${f.path === changesSelectedPath ? "active" : ""}" data-change-path="${escapeHtml(f.path)}">
+          <span class="badge badge-${escapeHtml(f.status)}">${escapeHtml(f.status)}</span>
+          <span class="cf-path">${escapeHtml(f.path)}</span>
+          <span class="cf-stats">${f.binary ? "bin" : `+${f.additions || 0} −${f.deletions || 0}`}</span>
+        </button>`
+    )
+    .join("");
+  renderSelectedChangeDiff();
+}
+
+async function refreshChanges() {
+  if (!activeProjectId) return;
+  const token = ++changesLoadToken;
+  try {
+    const data = await api(`/api/projects/${encodeURIComponent(activeProjectId)}/workspace/diff`);
+    if (token !== changesLoadToken) return;
+    changesData = data || {};
+    if (changesSelectedPath && !(changesData.files || []).some((f) => f.path === changesSelectedPath)) {
+      changesSelectedPath = null;
+    }
+    renderChanges();
+  } catch (err) {
+    if (token !== changesLoadToken) return;
+    changesData = null;
+    el.changesSummary.textContent = "";
+    el.changesFiles.innerHTML = `<div class="muted small">Could not load changes.</div>`;
+    el.changesDiff.innerHTML = `<div class="ws-status error">${escapeHtml(err.message || "Could not load changes")}</div>`;
+  }
+}
+
+function refreshChangesIfOpen() {
+  if (!changesOpen || !activeProjectId) return;
+  refreshChanges().catch(() => {});
+}
+
+async function openChangesModal() {
+  if (!activeProjectId) {
+    toast("Select a project first", true);
+    return;
+  }
+  changesOpen = true;
+  changesSelectedPath = null;
+  changesData = null;
+  setSubmitStatus("");
+  el.changesModal.classList.remove("hidden");
+  el.changesSummary.textContent = "";
+  el.changesFiles.innerHTML = `<div class="muted small">Loading…</div>`;
+  el.changesDiff.innerHTML = `<div class="muted small">Loading…</div>`;
+  await refreshChanges();
+}
+
+function closeChangesModal() {
+  if (!changesOpen) return;
+  changesOpen = false;
+  el.changesModal.classList.add("hidden");
+}
+
+async function submitChanges() {
+  if (!activeProjectId || submitBusy) return;
+  const projectId = activeProjectId;
+  const message = el.submitMessage.value.trim() || "Workspace changes";
+  submitBusy = true;
+  el.submitBtn.disabled = true;
+  setSubmitStatus("Submitting…");
+  try {
+    const cr = await api(`/api/projects/${encodeURIComponent(projectId)}/submit`, {
+      method: "POST",
+      body: JSON.stringify({ message }),
+    });
+    const id = cr?.id || cr?.changeRequest?.id || "";
+    setSubmitStatus(`Submitted change request ${id} (pending review).`);
+    el.submitMessage.value = "";
+    toast("Change request submitted");
+    await refreshChanges();
+    if (adminOpen && adminTab === "changes") loadAdminChanges().catch(() => {});
+  } catch (err) {
+    const unauthorized = err.data?.unauthorizedPaths;
+    let msg = err.message || "Submit failed";
+    if (Array.isArray(unauthorized) && unauthorized.length) {
+      msg = `${msg}: ${unauthorized.join(", ")}`;
+    }
+    setSubmitStatus(msg, true);
+    toast(msg, true);
+    refreshChanges().catch(() => {});
+  } finally {
+    submitBusy = false;
+    el.submitBtn.disabled = false;
+  }
+}
+
+// ---- Admin panel ----------------------------------------------------------
+function setChangeActionStatus(message, isError = false) {
+  if (!message) {
+    el.changeActionStatus.textContent = "";
+    el.changeActionStatus.className = "ws-status hidden";
+    return;
+  }
+  el.changeActionStatus.textContent = message;
+  el.changeActionStatus.className = `ws-status${isError ? " error" : ""}`;
+}
+
+function openAdminModal() {
+  if (!isAdmin()) return;
+  adminOpen = true;
+  el.adminModal.classList.remove("hidden");
+  setAdminTab(adminTab);
+}
+
+function closeAdminModal() {
+  if (!adminOpen) return;
+  adminOpen = false;
+  el.adminModal.classList.add("hidden");
+}
+
+async function setAdminTab(tab) {
+  const tabs = ["users", "projects", "changes", "audit"];
+  adminTab = tabs.includes(tab) ? tab : "users";
+  const map = {
+    users: [el.adminTabUsers, el.adminPanelUsers],
+    projects: [el.adminTabProjects, el.adminPanelProjects],
+    changes: [el.adminTabChanges, el.adminPanelChanges],
+    audit: [el.adminTabAudit, el.adminPanelAudit],
+  };
+  for (const key of tabs) {
+    const [btn, panel] = map[key];
+    const on = key === adminTab;
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+    panel.classList.toggle("hidden", !on);
+  }
+  try {
+    if (adminTab === "users") await loadAdminUsers();
+    else if (adminTab === "projects") await loadAdminProjects();
+    else if (adminTab === "changes") await loadAdminChanges();
+    else await loadAdminAudit();
+  } catch (err) {
+    toast(err.message || "Could not load admin data", true);
+  }
+}
+
+async function loadAdminUsers() {
+  const users = await api("/api/users");
+  adminUsersCache = Array.isArray(users) ? users : [];
+  renderAdminUsers();
+}
+
+function renderAdminUsers() {
+  if (!adminUsersCache.length) {
+    el.adminUsers.innerHTML = `<div class="muted small">No users yet.</div>`;
+    return;
+  }
+  el.adminUsers.innerHTML = adminUsersCache
+    .map((u) => {
+      const isSelf = authState.user && authState.user.id === u.id;
+      return `<div class="admin-row" data-user-id="${escapeHtml(u.id)}">
+        <div class="admin-row-main">
+          <span class="admin-row-title">${escapeHtml(u.username)}${isSelf ? ` <span class="muted small">(you)</span>` : ""}</span>
+          <span class="badge badge-${escapeHtml(u.role)}">${escapeHtml(u.role)}</span>
+          <span class="badge ${u.active ? "badge-active" : "badge-inactive"}">${u.active ? "active" : "inactive"}</span>
+        </div>
+        <div class="admin-row-actions">
+          <button class="btn-ghost btn-sm" type="button" data-user-action="role">Make ${u.role === "admin" ? "developer" : "admin"}</button>
+          <button class="btn-ghost btn-sm" type="button" data-user-action="active">${u.active ? "Deactivate" : "Activate"}</button>
+          <button class="btn-ghost btn-sm" type="button" data-user-action="password">Reset password</button>
+          <button class="btn-ghost btn-sm danger" type="button" data-user-action="delete" ${isSelf ? "disabled" : ""}>Delete</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+async function handleAdminUsersClick(event) {
+  const btn = event.target.closest("[data-user-action]");
+  if (!btn) return;
+  const row = btn.closest("[data-user-id]");
+  if (!row) return;
+  const id = row.dataset.userId;
+  const user = adminUsersCache.find((u) => u.id === id);
+  if (!user) return;
+  const action = btn.dataset.userAction;
+  try {
+    if (action === "role") {
+      const role = user.role === "admin" ? "developer" : "admin";
+      await api(`/api/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ role }) });
+      toast("Role updated");
+    } else if (action === "active") {
+      await api(`/api/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ active: !user.active }) });
+      toast(user.active ? "User deactivated" : "User activated");
+    } else if (action === "password") {
+      const password = window.prompt(`New password for ${user.username} (min 10 characters):`);
+      if (!password) return;
+      await api(`/api/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ password }) });
+      toast("Password updated");
+    } else if (action === "delete") {
+      await api(`/api/users/${encodeURIComponent(id)}`, { method: "DELETE" });
+      toast("User deleted");
+    }
+    await loadAdminUsers();
+    if (adminProjectsCache.length) populatePermissionUserSelect();
+  } catch (err) {
+    toast(err.message || "Action failed", true);
+  }
+}
+
+async function createAdminUser() {
+  const username = el.newUserUsername.value.trim();
+  const password = el.newUserPassword.value;
+  const role = el.newUserRole.value || "developer";
+  if (!username || !password) {
+    toast("Enter a username and password", true);
+    return;
+  }
+  try {
+    await api("/api/users", { method: "POST", body: JSON.stringify({ username, password, role }) });
+    el.newUserUsername.value = "";
+    el.newUserPassword.value = "";
+    toast("User created");
+    await loadAdminUsers();
+    if (adminProjectsCache.length) populatePermissionUserSelect();
+  } catch (err) {
+    toast(err.message || "Could not create user", true);
+  }
+}
+
+async function loadAdminProjects() {
+  const [users, projs] = await Promise.all([api("/api/users"), api("/api/projects")]);
+  adminUsersCache = Array.isArray(users) ? users : [];
+  adminProjectsCache = Array.isArray(projs) ? projs : [];
+  if (!adminPermissionsProjectId || !adminProjectsCache.some((p) => p.id === adminPermissionsProjectId)) {
+    adminPermissionsProjectId = adminProjectsCache[0]?.id || null;
+  }
+  renderAdminProjects();
+  populatePermissionProjectSelect();
+  populatePermissionUserSelect();
+  if (adminPermissionsProjectId) await loadAdminPermissions();
+  else {
+    adminPermissionsCache = [];
+    renderPermissionList();
+    syncPermissionFields();
+  }
+}
+
+function renderAdminProjects() {
+  if (!adminProjectsCache.length) {
+    el.adminProjects.innerHTML = `<div class="muted small">No projects yet.</div>`;
+    return;
+  }
+  el.adminProjects.innerHTML = adminProjectsCache
+    .map((p) => {
+      const label = p.name || `${p.owner}/${p.repo}`;
+      return `<div class="admin-row ${p.id === adminPermissionsProjectId ? "selected" : ""}" data-admin-project-id="${escapeHtml(p.id)}">
+        <div class="admin-row-main">
+          <span class="admin-row-title">${escapeHtml(label)}</span>
+          <span class="admin-row-sub">${escapeHtml(`${p.owner}/${p.repo}`)} · ${escapeHtml(p.defaultBranch || "main")} · ${escapeHtml(String(p.baseSha || "no base").slice(0, 10))}</span>
+        </div>
+        <div class="admin-row-actions">
+          <button class="btn-ghost btn-sm" type="button" data-project-action="permissions">Permissions</button>
+          <button class="btn-ghost btn-sm" type="button" data-project-action="sync">Sync</button>
+          <button class="btn-ghost btn-sm danger" type="button" data-project-action="delete">Delete</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+async function handleAdminProjectsClick(event) {
+  const btn = event.target.closest("[data-project-action]");
+  if (!btn) return;
+  const row = btn.closest("[data-admin-project-id]");
+  const id = row?.dataset.adminProjectId;
+  if (!id) return;
+  const action = btn.dataset.projectAction;
+  try {
+    if (action === "permissions") {
+      adminPermissionsProjectId = id;
+      renderAdminProjects();
+      populatePermissionProjectSelect();
+      await loadAdminPermissions();
+      return;
+    }
+    if (action === "sync") {
+      btn.disabled = true;
+      toast("Syncing project…");
+      await api(`/api/projects/${encodeURIComponent(id)}/sync`, { method: "POST", body: "{}" });
+      toast("Project synced");
+      await loadAdminProjects();
+      await loadProjects().catch(() => {});
+    } else if (action === "delete") {
+      await api(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" });
+      toast("Project deleted");
+      if (activeProjectId === id) {
+        activeProjectId = null;
+        activeWorkspacePath = "";
+        renderProjectList();
+        updateProjectUi();
+      }
+      await loadAdminProjects();
+      await loadProjects().catch(() => {});
+    }
+  } catch (err) {
+    toast(err.message || "Project action failed", true);
+  }
+}
+
+function populatePermissionProjectSelect() {
+  if (!adminProjectsCache.length) {
+    el.permissionProject.innerHTML = `<option value="">No projects</option>`;
+    el.permissionProject.disabled = true;
+    return;
+  }
+  el.permissionProject.disabled = false;
+  el.permissionProject.innerHTML = adminProjectsCache
+    .map((p) => {
+      const label = p.name || `${p.owner}/${p.repo}`;
+      return `<option value="${escapeHtml(p.id)}" ${p.id === adminPermissionsProjectId ? "selected" : ""}>${escapeHtml(label)}</option>`;
+    })
+    .join("");
+}
+
+function populatePermissionUserSelect() {
+  const current = el.permissionUser.value;
+  if (!adminUsersCache.length) {
+    el.permissionUser.innerHTML = `<option value="">No users</option>`;
+    el.permissionUser.disabled = true;
+    el.permissionPaths.value = "";
+    return;
+  }
+  el.permissionUser.disabled = false;
+  el.permissionUser.innerHTML = adminUsersCache
+    .map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.username)} (${escapeHtml(u.role)})</option>`)
+    .join("");
+  if (adminUsersCache.some((u) => u.id === current)) el.permissionUser.value = current;
+  syncPermissionFields();
+}
+
+function syncPermissionFields() {
+  const userId = el.permissionUser.value;
+  const entry = adminPermissionsCache.find((p) => p.userId === userId);
+  el.permissionPaths.value = entry && Array.isArray(entry.paths) ? entry.paths.join("\n") : "";
+}
+
+async function loadAdminPermissions() {
+  if (!adminPermissionsProjectId) {
+    adminPermissionsCache = [];
+    renderPermissionList();
+    syncPermissionFields();
+    return;
+  }
+  const list = await api(`/api/projects/${encodeURIComponent(adminPermissionsProjectId)}/permissions`);
+  adminPermissionsCache = Array.isArray(list) ? list : [];
+  renderPermissionList();
+  syncPermissionFields();
+}
+
+function renderPermissionList() {
+  if (!adminPermissionsCache.length) {
+    el.permissionList.innerHTML = `<div class="muted small">No path permissions yet.</div>`;
+    return;
+  }
+  el.permissionList.innerHTML = adminPermissionsCache
+    .map((p) => {
+      const paths = Array.isArray(p.paths) ? p.paths : [];
+      return `<div class="permission-row" data-permission-user-id="${escapeHtml(p.userId)}">
+        <div class="permission-main">
+          <span class="permission-user">${escapeHtml(p.username || p.userId)}</span>
+          <span class="permission-paths">${paths.length ? paths.map((x) => escapeHtml(x)).join(", ") : "(no writable paths)"}</span>
+        </div>
+        <button class="btn-ghost btn-sm danger" type="button" data-remove-permission-user="${escapeHtml(p.userId)}">Remove</button>
+      </div>`;
+    })
+    .join("");
+}
+
+async function savePermissions() {
+  const projectId = adminPermissionsProjectId;
+  const userId = el.permissionUser.value;
+  if (!projectId) {
+    toast("Select a project first", true);
+    return;
+  }
+  if (!userId) {
+    toast("Select a user first", true);
+    return;
+  }
+  const paths = el.permissionPaths.value
+    .split(/[\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  try {
+    await api(`/api/projects/${encodeURIComponent(projectId)}/permissions`, {
+      method: "PUT",
+      body: JSON.stringify({ userId, paths }),
+    });
+    toast("Permissions saved");
+    await loadAdminPermissions();
+    await loadProjects().catch(() => {});
+  } catch (err) {
+    toast(err.message || "Could not save permissions", true);
+  }
+}
+
+async function handlePermissionListClick(event) {
+  const btn = event.target.closest("[data-remove-permission-user]");
+  if (!btn || !adminPermissionsProjectId) return;
+  const userId = btn.dataset.removePermissionUser;
+  try {
+    await api(`/api/projects/${encodeURIComponent(adminPermissionsProjectId)}/permissions/${encodeURIComponent(userId)}`, {
+      method: "DELETE",
+    });
+    toast("Permission removed");
+    await loadAdminPermissions();
+    await loadProjects().catch(() => {});
+  } catch (err) {
+    toast(err.message || "Could not remove permission", true);
+  }
+}
+
+async function createAdminProject() {
+  const repoUrl = el.newProjectRepo.value.trim();
+  const name = el.newProjectName.value.trim();
+  if (!repoUrl) {
+    toast("Enter a repository (owner/repo)", true);
+    return;
+  }
+  el.newProjectBtn.disabled = true;
+  try {
+    const body = { repoUrl };
+    if (name) body.name = name;
+    const created = await api("/api/projects", { method: "POST", body: JSON.stringify(body) });
+    el.newProjectName.value = "";
+    el.newProjectRepo.value = "";
+    if (created?.id) adminPermissionsProjectId = created.id;
+    toast("Project added");
+    await loadAdminProjects();
+    await loadProjects().catch(() => {});
+  } catch (err) {
+    toast(err.message || "Could not add project", true);
+  } finally {
+    el.newProjectBtn.disabled = false;
+  }
+}
+
+function projectLabel(projectId) {
+  const p = adminProjectsCache.find((x) => x.id === projectId);
+  return p ? p.name || `${p.owner}/${p.repo}` : projectId || "";
+}
+
+async function loadAdminChanges() {
+  const [list, projs] = await Promise.all([
+    api("/api/change-requests"),
+    adminProjectsCache.length ? Promise.resolve(adminProjectsCache) : api("/api/projects").catch(() => []),
+  ]);
+  adminChangesCache = Array.isArray(list) ? list : [];
+  if (Array.isArray(projs) && projs.length) adminProjectsCache = projs;
+  renderAdminChanges();
+  if (selectedChangeId && adminChangesCache.some((c) => c.id === selectedChangeId)) {
+    await loadChangeDetail(selectedChangeId);
+  } else if (selectedChangeId) {
+    selectedChangeId = null;
+    currentChangeDetail = null;
+    el.changeDetail.innerHTML = `<div class="muted small">Select a change request to review.</div>`;
+    updateChangeActionButtons(null);
+  }
+}
+
+function renderAdminChanges() {
+  if (!adminChangesCache.length) {
+    el.adminChanges.innerHTML = `<div class="muted small">No change requests.</div>`;
+    return;
+  }
+  el.adminChanges.innerHTML = adminChangesCache
+    .map((cr) => {
+      const files = Array.isArray(cr.files) ? cr.files : [];
+      return `<button type="button" class="admin-row admin-row-btn ${cr.id === selectedChangeId ? "selected" : ""}" data-change-id="${escapeHtml(cr.id)}">
+        <div class="admin-row-main">
+          <span class="admin-row-title">${escapeHtml(cr.message || "(no message)")}</span>
+          <span class="badge badge-${escapeHtml(cr.status)}">${escapeHtml(cr.status)}</span>
+        </div>
+        <div class="admin-row-sub">${escapeHtml(cr.username || "")} · ${escapeHtml(projectLabel(cr.projectId))} · ${files.length} file${files.length === 1 ? "" : "s"} · +${cr.additions || 0} −${cr.deletions || 0} · ${escapeHtml(formatTimestamp(cr.updatedAt || cr.createdAt))}</div>
+      </button>`;
+    })
+    .join("");
+}
+
+function updateChangeActionButtons(detail) {
+  const status = detail?.status || null;
+  el.changeApproveBtn.disabled = !detail || status !== "pending";
+  el.changeRejectBtn.disabled = !detail || status === "pushed" || status === "rejected";
+  el.changePushBtn.disabled = !detail || !(status === "approved" || status === "push_failed");
+}
+
+async function loadChangeDetail(id) {
+  try {
+    const detail = await api(`/api/change-requests/${encodeURIComponent(id)}`);
+    currentChangeDetail = detail;
+    el.changeReviewComment.value = detail.reviewComment || "";
+    renderChangeDetail(detail);
+    updateChangeActionButtons(detail);
+  } catch (err) {
+    currentChangeDetail = null;
+    el.changeDetail.innerHTML = `<div class="ws-status error">${escapeHtml(err.message || "Could not load change request")}</div>`;
+    updateChangeActionButtons(null);
+  }
+}
+
+function renderChangeDetail(detail) {
+  const files = Array.isArray(detail.files) ? detail.files : [];
+  const pushed = detail.pushed;
+  const pushedHtml = pushed
+    ? `<div class="change-pushed">Pushed branch <code>${escapeHtml(pushed.branch || "")}</code> · commit <code>${escapeHtml(String(pushed.commitSha || "").slice(0, 12))}</code>${pushed.prUrl ? ` · <a href="${escapeHtml(pushed.prUrl)}" target="_blank" rel="noopener noreferrer">Pull request</a>` : ""}</div>`
+    : "";
+  const errHtml = detail.pushError ? `<div class="ws-status error">Push error: ${escapeHtml(detail.pushError)}</div>` : "";
+  const reviewHtml = detail.reviewComment
+    ? `<div class="change-review-note"><strong>Review comment:</strong> ${escapeHtml(detail.reviewComment)}</div>`
+    : "";
+  const filesHtml = files.length
+    ? files
+        .map(
+          (f) => `<div class="change-detail-file">
+            <div class="change-detail-file-head"><span class="badge badge-${escapeHtml(f.status)}">${escapeHtml(f.status)}</span> <span class="cf-path">${escapeHtml(f.path)}</span> <span class="cf-stats">${f.binary ? "binary" : `+${f.additions || 0} −${f.deletions || 0}`}</span></div>
+            ${f.binary ? `<div class="muted small" style="padding:6px 10px">Binary file</div>` : renderPatchHtml(f.patch)}
+          </div>`
+        )
+        .join("")
+    : `<div class="muted small">No files in this change request.</div>`;
+  el.changeDetail.innerHTML = `
+    <div class="change-detail-head">
+      <div class="admin-row-main">
+        <span class="admin-row-title">${escapeHtml(detail.message || "(no message)")}</span>
+        <span class="badge badge-${escapeHtml(detail.status)}">${escapeHtml(detail.status)}</span>
+      </div>
+      <div class="admin-row-sub">${escapeHtml(detail.id)} · by ${escapeHtml(detail.username || "")} · ${escapeHtml(projectLabel(detail.projectId))} · ${escapeHtml(formatTimestamp(detail.createdAt))}</div>
+    </div>
+    ${pushedHtml}${errHtml}${reviewHtml}
+    <div class="change-detail-stats muted small">${files.length} file${files.length === 1 ? "" : "s"} · +${detail.additions || 0} −${detail.deletions || 0}</div>
+    <div class="change-detail-files">${filesHtml}</div>`;
+}
+
+async function runChangeAction(action) {
+  const id = selectedChangeId;
+  if (!id) return;
+  const comment = el.changeReviewComment.value.trim();
+  if (action !== "push") setChangeActionStatus("");
+  const buttons = [el.changeApproveBtn, el.changeRejectBtn, el.changePushBtn];
+  for (const b of buttons) b.disabled = true;
+  try {
+    if (action === "approve") {
+      await api(`/api/change-requests/${encodeURIComponent(id)}/approve`, {
+        method: "POST",
+        body: JSON.stringify(comment ? { comment } : {}),
+      });
+      toast("Change request approved");
+      setChangeActionStatus("Approved. Ready to push.");
+    } else if (action === "reject") {
+      await api(`/api/change-requests/${encodeURIComponent(id)}/reject`, {
+        method: "POST",
+        body: JSON.stringify(comment ? { comment } : {}),
+      });
+      toast("Change request rejected");
+      setChangeActionStatus("Rejected.");
+    } else if (action === "push") {
+      setChangeActionStatus("Pushing to GitHub…");
+      try {
+        const data = await api(`/api/change-requests/${encodeURIComponent(id)}/push`, { method: "POST", body: "{}" });
+        const cr = data.changeRequest || data;
+        const pushed = cr.pushed || (data.branch ? data : null);
+        const link = pushed?.prUrl ? ` Pull request: ${pushed.prUrl}` : "";
+        toast("Pushed to GitHub");
+        setChangeActionStatus(`Pushed${pushed?.branch ? ` branch ${pushed.branch}` : ""}${pushed?.commitSha ? ` (${String(pushed.commitSha).slice(0, 12)})` : ""}.${link}`);
+      } catch (err) {
+        const cr = err.data?.changeRequest;
+        const conflicts = err.data?.conflicts;
+        let msg = err.message || "Push failed";
+        if (Array.isArray(conflicts) && conflicts.length) msg += `: ${conflicts.join(", ")}`;
+        if (cr?.pushError && !msg.includes(cr.pushError)) msg += ` (${cr.pushError})`;
+        toast(msg, true);
+        setChangeActionStatus(msg, true);
+      }
+    }
+    await loadAdminChanges();
+  } catch (err) {
+    toast(err.message || "Action failed", true);
+    setChangeActionStatus(err.message || "Action failed", true);
+    await loadAdminChanges().catch(() => {});
+  } finally {
+    updateChangeActionButtons(currentChangeDetail);
+  }
+}
+
+async function loadAdminAudit() {
+  const data = await api("/api/audit?limit=200");
+  const list = Array.isArray(data) ? data : Array.isArray(data?.entries) ? data.entries : Array.isArray(data?.audit) ? data.audit : [];
+  if (!list.length) {
+    el.adminAudit.innerHTML = `<div class="muted small">No audit entries yet.</div>`;
+    return;
+  }
+  el.adminAudit.innerHTML = list
+    .map((e) => {
+      const detail = typeof e.detail === "string" ? e.detail : e.detail ? JSON.stringify(e.detail) : "";
+      const bits = [e.projectId, e.targetId, detail].filter(Boolean).join(" · ");
+      return `<div class="audit-row">
+        <span class="audit-time">${escapeHtml(formatTimestamp(e.at))}</span>
+        <span class="badge badge-audit">${escapeHtml(e.action || "")}</span>
+        <span class="audit-actor">${escapeHtml(e.actorUsername || "")}</span>
+        <span class="audit-detail">${escapeHtml(bits)}</span>
+      </div>`;
+    })
+    .join("");
+}
+
+// ---------------------------------------------------------------------------
 // Workspaces
 // ---------------------------------------------------------------------------
 function currentWorkspacePath() {
   const s = activeSession();
-  return (s && s.cwd) || globalWorkspace || workspaceInfo.workspace || "";
+  return (s && s.cwd) || activeWorkspacePath || globalWorkspace || workspaceInfo.workspace || "";
 }
 
 function updateWorkspaceLabel() {
@@ -1323,6 +2346,7 @@ async function refreshWorkspaceInfoInBackground() {
 }
 
 async function openWorkspaceModal() {
+  if (!isAdmin()) return;
   if (wsModalOpen) return;
   wsModalOpen = true;
   wsBrowserMode = "open";
@@ -1380,6 +2404,7 @@ function adoptOpenedSession(data, { toastMessage } = {}) {
   sessions.set(data.sessionId, s);
   activeId = data.sessionId;
   saveActive();
+  syncActiveProjectFromMeta(meta);
   renderedId = null;
   renderAllForActive(s, { rebuildMessages: true });
   scrollToBottom();
@@ -1443,6 +2468,7 @@ async function handleWorkspaceOpenClick() {
 }
 
 async function revealWorkspace() {
+  if (!isAdmin()) return;
   const path = currentWorkspacePath();
   if (!path) {
     toast("No workspace to reveal", true);
@@ -1591,6 +2617,41 @@ function setConnection(kind) {
 
 async function createSession() {
   if (creatingSession) return;
+  if (isDeveloper()) {
+    if (!activeProjectId) {
+      toast("Choose a project first", true);
+      return;
+    }
+    creatingSession = true;
+    el.newSession.disabled = true;
+    try {
+      const projectId = activeProjectId;
+      const data = await api(`/api/projects/${encodeURIComponent(projectId)}/sessions`, { method: "POST", body: "{}" });
+      const wsPath = data.workspace?.path || data.workspace?.dir || data.meta?.cwd || "";
+      const meta = data.meta || {
+        id: data.sessionId,
+        title: `Session ${String(data.sessionId || "").slice(-6)}`,
+        cwd: wsPath,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      meta.projectId = meta.projectId || projectId;
+      if (!meta.cwd && wsPath) meta.cwd = wsPath;
+      data.meta = meta;
+      adoptOpenedSession(data);
+      activeProjectId = projectId;
+      activeWorkspacePath = wsPath || meta.cwd || activeWorkspacePath || "";
+      renderProjectList();
+      updateProjectUi();
+      updateWorkspaceLabel();
+    } catch (err) {
+      toast(err.message || "Could not create session", true);
+    } finally {
+      creatingSession = false;
+      el.newSession.disabled = false;
+    }
+    return;
+  }
   creatingSession = true;
   el.newSession.disabled = true;
   try {
@@ -1606,6 +2667,7 @@ async function createSession() {
     sessions.set(data.sessionId, s);
     activeId = data.sessionId;
     saveActive();
+    if (isMultiUser()) syncActiveProjectFromMeta(meta);
     renderedId = null;
     renderAllForActive(s, { rebuildMessages: true });
     scrollToBottom();
@@ -1644,6 +2706,7 @@ async function loadSession(id, { silent = false } = {}) {
     sessions.set(id, s);
     activeId = id;
     saveActive();
+    syncActiveProjectFromMeta(meta);
     renderedId = null;
     renderAllForActive(s, { rebuildMessages: true });
     scrollToBottom();
@@ -1658,6 +2721,7 @@ async function switchSession(id) {
   if (existing?.loaded) {
     activeId = id;
     saveActive();
+    if (isMultiUser()) syncActiveProjectFromMeta(metaSessions.find((m) => m.id === id));
     renderedId = null;
     renderAllForActive(existing, { rebuildMessages: true });
     scrollToBottom();
@@ -1797,16 +2861,27 @@ function exportTranscript() {
 // SSE
 // ---------------------------------------------------------------------------
 function connectEvents() {
+  if (eventSource) {
+    try {
+      eventSource.close();
+    } catch {
+      /* ignore */
+    }
+  }
   const es = new EventSource("/api/events");
+  eventSource = es;
   es.onopen = () => {
+    if (eventSource !== es) return;
     connected = true;
     setConnection("ok");
   };
   es.onerror = () => {
+    if (eventSource !== es) return;
     connected = false;
     setConnection("pending");
   };
   es.onmessage = (event) => {
+    if (eventSource !== es) return;
     let msg;
     try {
       msg = JSON.parse(event.data);
@@ -1912,6 +2987,7 @@ function handleEvent(msg) {
       } else {
         renderSessionList();
       }
+      refreshChangesIfOpen();
       break;
     }
     case "prompt_error": {
@@ -1933,6 +3009,7 @@ function handleEvent(msg) {
       } else {
         renderSessionList();
       }
+      refreshChangesIfOpen();
       break;
     }
     case "session_meta": {
@@ -2044,7 +3121,13 @@ el.exportBtn.addEventListener("click", () => exportTranscript());
 el.panelToggle.addEventListener("click", () => setPanelHidden(!document.body.classList.contains("panel-hidden")));
 
 el.openWorkspace.addEventListener("click", () => openWorkspaceModal());
-el.workspaceLabel.addEventListener("click", () => openWorkspaceModal());
+        el.workspaceLabel.addEventListener("click", () => {
+          if (isDeveloper()) {
+            if (activeProjectId) openChangesModal();
+            return;
+          }
+          openWorkspaceModal();
+        });
 el.revealWorkspace.addEventListener("click", () => revealWorkspace());
 el.workspaceClose.addEventListener("click", () => closeWorkspaceModal());
 el.workspaceModal.addEventListener("click", (event) => {
@@ -2109,6 +3192,95 @@ el.workspaceRecent.addEventListener("click", (event) => {
   if (!btn) return;
   openWorkspace(btn.dataset.wsOpen);
 });
+
+// ---- Multi-user UI wiring -------------------------------------------------
+el.authForm.addEventListener("submit", (event) => handleAuthSubmit(event));
+el.logoutBtn.addEventListener("click", () => logout());
+el.adminBtn.addEventListener("click", () => openAdminModal());
+
+el.projectList.addEventListener("click", (event) => {
+  const row = event.target.closest("[data-project-id]");
+  if (!row) return;
+  openProject(row.dataset.projectId);
+});
+
+el.changesBtn.addEventListener("click", () => openChangesModal());
+el.changesClose.addEventListener("click", () => closeChangesModal());
+el.changesModal.addEventListener("click", (event) => {
+  if (event.target === el.changesModal) closeChangesModal();
+});
+el.changesFiles.addEventListener("click", (event) => {
+  const row = event.target.closest("[data-change-path]");
+  if (!row) return;
+  changesSelectedPath = row.dataset.changePath;
+  for (const item of el.changesFiles.querySelectorAll("[data-change-path]")) {
+    item.classList.toggle("active", item.dataset.changePath === changesSelectedPath);
+  }
+  renderSelectedChangeDiff();
+});
+el.submitBtn.addEventListener("click", () => submitChanges());
+el.submitMessage.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  submitChanges();
+});
+
+el.adminClose.addEventListener("click", () => closeAdminModal());
+el.adminModal.addEventListener("click", (event) => {
+  if (event.target === el.adminModal) closeAdminModal();
+});
+el.adminTabUsers.addEventListener("click", () => setAdminTab("users"));
+el.adminTabProjects.addEventListener("click", () => setAdminTab("projects"));
+el.adminTabChanges.addEventListener("click", () => setAdminTab("changes"));
+el.adminTabAudit.addEventListener("click", () => setAdminTab("audit"));
+
+el.adminUsers.addEventListener("click", (event) => handleAdminUsersClick(event));
+el.newUserBtn.addEventListener("click", () => createAdminUser());
+for (const input of [el.newUserUsername, el.newUserPassword]) {
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    createAdminUser();
+  });
+}
+
+el.adminProjects.addEventListener("click", (event) => handleAdminProjectsClick(event));
+el.newProjectBtn.addEventListener("click", () => createAdminProject());
+for (const input of [el.newProjectName, el.newProjectRepo]) {
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    createAdminProject();
+  });
+}
+el.permissionProject.addEventListener("change", async () => {
+  adminPermissionsProjectId = el.permissionProject.value || null;
+  renderAdminProjects();
+  try {
+    await loadAdminPermissions();
+  } catch (err) {
+    toast(err.message || "Could not load permissions", true);
+  }
+});
+el.permissionUser.addEventListener("change", () => syncPermissionFields());
+el.permissionSave.addEventListener("click", () => savePermissions());
+el.permissionList.addEventListener("click", (event) => handlePermissionListClick(event));
+
+el.adminChanges.addEventListener("click", async (event) => {
+  const row = event.target.closest("[data-change-id]");
+  if (!row) return;
+  selectedChangeId = row.dataset.changeId;
+  setChangeActionStatus("");
+  renderAdminChanges();
+  try {
+    await loadChangeDetail(selectedChangeId);
+  } catch (err) {
+    toast(err.message || "Could not load change request", true);
+  }
+});
+el.changeApproveBtn.addEventListener("click", () => runChangeAction("approve"));
+el.changeRejectBtn.addEventListener("click", () => runChangeAction("reject"));
+el.changePushBtn.addEventListener("click", () => runChangeAction("push"));
 
 el.attachSession.addEventListener("click", async () => {
   const id = window.prompt("Paste a jcode session id to attach:");
@@ -2273,6 +3445,16 @@ el.accentRow.addEventListener("click", (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented) return;
+  if (event.key === "Escape" && adminOpen) {
+    event.preventDefault();
+    closeAdminModal();
+    return;
+  }
+  if (event.key === "Escape" && changesOpen) {
+    event.preventDefault();
+    closeChangesModal();
+    return;
+  }
   if (event.key === "Escape" && wsModalOpen) {
     event.preventDefault();
     closeWorkspaceModal();
@@ -2293,34 +3475,83 @@ document.addEventListener("keydown", (event) => {
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
-async function boot() {
-  const read = (key, fallback) => {
-    try {
-      return localStorage.getItem(key) ?? fallback;
-    } catch {
-      return fallback;
-    }
-  };
-  setTheme(read("aether-theme", "light"));
-  setAccent(read("aether-accent", "aurora"));
-  setPanelHidden(read("aether-panel-hidden", "0") === "1");
-
-  connectEvents();
+function readLocal(key, fallback) {
   try {
-    await refreshState();
+    return localStorage.getItem(key) ?? fallback;
   } catch {
+    return fallback;
+  }
+}
+
+async function startApp() {
+  applyUserUi();
+  connectEvents();
+  let state = null;
+  try {
+    state = await refreshState();
+  } catch (err) {
+    if (isMultiUser() && err?.status === 401) {
+      authState.user = null;
+      showAuthScreen();
+      return;
+    }
     toast("Could not reach Aether server", true);
   }
+  if (isMultiUser()) {
+    if (state?.user) authState.user = state.user;
+    try {
+      await loadProjects();
+    } catch (err) {
+      if (err?.status === 401) {
+        authState.user = null;
+        showAuthScreen();
+        return;
+      }
+    }
+  }
 
-  const wanted = read("aether-active", "");
+  const wanted = readLocal("aether-active", "");
   const existing = metaSessions.find((m) => m.id === wanted) || metaSessions[0];
   if (existing) {
     activeId = existing.id;
     saveActive();
     await loadSession(existing.id, { silent: true });
-  } else {
+  } else if (!isDeveloper()) {
     await createSession();
+  } else {
+    activeId = null;
+    saveActive();
+    renderAllForActive(null, { rebuildMessages: true });
+    updateWorkspaceLabel();
   }
+}
+
+async function boot() {
+  setTheme(readLocal("aether-theme", "light"));
+  setAccent(readLocal("aether-accent", "aurora"));
+  setPanelHidden(readLocal("aether-panel-hidden", "0") === "1");
+
+  let status = null;
+  try {
+    status = await api("/api/auth/status");
+  } catch {
+    status = null;
+  }
+  if (status && typeof status === "object") {
+    authState.multiUser = Boolean(status.multiUser);
+    authState.needsSetup = Boolean(status.needsSetup);
+    authState.user = status.user || null;
+    if (authState.multiUser && !status.authenticated) {
+      showAuthScreen();
+      return;
+    }
+    if (!authState.multiUser) authState.user = authState.user || { id: "local", username: "local", role: "admin" };
+    authState.needsSetup = false;
+  } else {
+    // Legacy fallback: behave like single-user admin if status is unavailable.
+    authState = { multiUser: false, user: { id: "local", username: "local", role: "admin" }, needsSetup: false };
+  }
+  await startApp();
 }
 
 boot();
