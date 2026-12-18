@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-accent="aurora">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Aether · jcode</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231c1917'/%3E%3Cpath d='M32 14 46 50h-7l-3-8H28l-3 8h-7L32 14Zm0 11-4 11h8l-4-11Z' fill='%23fbfaf8'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">A</div>
+          <div class="brand-text">
+            <h1>Aether</h1>
+            <p>jcode client</p>
+          </div>
+        </div>
+
+        <button id="new-session" class="btn-new" type="button">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+          <span>New session</span>
+          <kbd>Ctrl N</kbd>
+        </button>
+        <button id="open-workspace" class="btn-secondary" type="button">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
+          <span>Open workspace</span>
+        </button>
+
+        <div class="sidebar-label">
+          <span>Sessions</span>
+          <span id="session-count" class="count">0</span>
+        </div>
+        <div id="session-list" class="session-list"></div>
+
+        <div class="sidebar-footer">
+          <button id="attach-session" class="ghost-link" type="button">Attach session by ID</button>
+          <div class="workspace-row">
+            <button id="workspace-label" class="workspace" type="button" title="workspace"></button>
+            <button id="reveal-workspace" class="icon-btn icon-btn-sm" type="button" title="Reveal workspace in file manager" aria-label="Reveal workspace in file manager">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
+            </button>
+          </div>
+          <div class="conn">
+            <span id="conn-dot" class="dot dot-pending"></span>
+            <span id="conn-text">connecting…</span>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div class="title-wrap">
+            <h2 id="session-title">Aether</h2>
+            <span id="status-pill" class="status status-idle"><span class="status-dot"></span><span id="status-text">idle</span></span>
+          </div>
+          <div class="topbar-actions">
+            <button id="fork-btn" class="icon-btn" type="button" title="Fork session" aria-label="Fork session">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="4.5" cy="3.5" r="1.5" />
+                <circle cx="4.5" cy="12.5" r="1.5" />
+                <circle cx="11.5" cy="5" r="1.5" />
+                <path d="M4.5 5v6M11.5 6.5c0 2.5-2 3-4 3.2-1.5.2-2.5.8-3 1.3" />
+              </svg>
+            </button>
+            <button id="export-btn" class="icon-btn" type="button" title="Export transcript" aria-label="Export transcript">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 2.5v7.5m0 0 2.8-2.8M8 10 5.2 7.2M3 13h10" />
+              </svg>
+            </button>
+            <button id="panel-toggle" class="icon-btn" type="button" title="Toggle side panel" aria-label="Toggle side panel">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="2" y="3" width="12" height="10" rx="2" />
+                <path d="M10 3v10" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <section id="chat" class="chat">
+          <div id="empty-state" class="empty-state">
+            <div class="empty-mark">A</div>
+            <h3>What are we building?</h3>
+            <p>Connected to the Jcode runtime. Ask for changes, explanations, or a plan and watch the work unfold here.</p>
+            <div class="suggestions">
+              <button class="suggestion" type="button" data-prompt="Explain this repository's architecture in a concise map.">Map this repo</button>
+              <button class="suggestion" type="button" data-prompt="Find a bug or rough edge in this project and fix it.">Find &amp; fix a bug</button>
+              <button class="suggestion" type="button" data-prompt="Write tests for the most important module here.">Write tests</button>
+              <button class="suggestion" type="button" data-prompt="Summarize what changed recently and what to do next.">Summarize changes</button>
+            </div>
+          </div>
+          <div id="messages" class="messages"></div>
+        </section>
+
+        <footer class="composer-wrap">
+          <div id="command-menu" class="command-menu hidden"></div>
+          <div class="composer">
+            <textarea id="prompt" rows="1" placeholder="Message Aether…"></textarea>
+            <div class="composer-bar">
+              <div class="composer-controls">
+                <select id="model-select" class="control-select" title="Model" aria-label="Model"></select>
+                <select id="effort-select" class="control-select" title="Reasoning effort" aria-label="Reasoning effort"></select>
+                <button class="preset-btn" type="button" data-model="deepseek-v4.1-flash" title="Switch to DeepSeek via OpenCode Go">DeepSeek</button>
+              </div>
+              <div class="composer-actions">
+                <button id="cancel-btn" class="btn-stop hidden" type="button">Stop</button>
+                <button id="send-btn" class="btn-send" type="button" title="Send (Enter)" aria-label="Send">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.5m0 0L4.5 7M8 3.5 11.5 7" /></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="composer-hint">
+            <span>Enter to send · Shift+Enter for a new line</span>
+            <span>Type / for commands</span>
+          </div>
+        </footer>
+      </main>
+
+      <aside class="inspector">
+        <section class="panel">
+          <div class="panel-head"><span>Context</span><span id="ctx-state" class="muted small"></span></div>
+          <div class="context-row">
+            <div class="ring-wrap">
+              <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+                <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
+                <circle id="ring-fill" class="ring-fill" cx="60" cy="60" r="52"></circle>
+              </svg>
+              <div class="ring-center">
+                <span id="ctx-pct">0%</span>
+                <small id="ctx-fraction">0 / 0</small>
+              </div>
+            </div>
+            <div id="turn-usage" class="usage-list"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><span>Plan</span><span id="plan-count" class="muted small"></span></div>
+          <div id="plan-list" class="plan-list">
+            <div class="muted small">No plan yet.</div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><span>Agents</span><span id="subagent-count" class="muted small"></span></div>
+          <div id="subagent-list" class="subagent-list">
+            <div class="muted small">No subagents.</div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><span>Commands</span><span id="command-count" class="muted small"></span></div>
+          <div id="command-list" class="command-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><span>Appearance</span></div>
+          <div class="appearance-row">
+            <button id="theme-toggle" class="theme-toggle" type="button" title="Toggle light / dark theme">
+              <svg class="icon-sun" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="3" />
+                <path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3" />
+              </svg>
+              <svg class="icon-moon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M13 9.6A5.5 5.5 0 0 1 6.4 3 5.5 5.5 0 1 0 13 9.6Z" />
+              </svg>
+              <span id="theme-label">Light</span>
+            </button>
+            <div class="accent-row" id="accent-row">
+              <button data-accent="aurora" class="swatch swatch-aurora" type="button" title="Indigo"></button>
+              <button data-accent="ember" class="swatch swatch-ember" type="button" title="Amber"></button>
+              <button data-accent="mint" class="swatch swatch-mint" type="button" title="Green"></button>
+              <button data-accent="rose" class="swatch swatch-rose" type="button" title="Rose"></button>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <div id="workspace-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="workspace-modal-title">
+      <div class="modal-card" role="document">
+        <div class="modal-head">
+          <div>
+            <h2 id="workspace-modal-title">Workspaces</h2>
+            <p class="muted small">Open a local folder or clone a GitHub repository into a new session.</p>
+          </div>
+          <button id="workspace-close" class="icon-btn" type="button" title="Close" aria-label="Close workspace dialog">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
+
+        <div class="modal-tabs" role="tablist" aria-label="Workspace actions">
+          <button id="workspace-tab-local" class="modal-tab active" type="button" role="tab" aria-selected="true" aria-controls="workspace-panel-local">Local folder</button>
+          <button id="workspace-tab-clone" class="modal-tab" type="button" role="tab" aria-selected="false" aria-controls="workspace-panel-clone">Clone from GitHub</button>
+        </div>
+
+        <section id="workspace-panel-local" class="modal-panel" role="tabpanel" aria-labelledby="workspace-tab-local">
+          <div class="ws-field">
+            <label for="workspace-path">Folder path</label>
+            <div class="ws-path-row">
+              <button id="workspace-up" class="btn-ghost" type="button" title="Parent folder" aria-label="Parent folder">↑</button>
+              <input id="workspace-path" class="ws-input ws-mono" type="text" spellcheck="false" autocomplete="off" placeholder="C:\Users\..." />
+              <button id="workspace-open-btn" class="btn-primary" type="button">Open folder</button>
+            </div>
+          </div>
+
+          <div class="ws-block">
+            <span class="ws-label">Shortcuts</span>
+            <div id="workspace-roots" class="ws-roots"></div>
+          </div>
+
+          <div id="workspace-local-status" class="ws-status hidden" role="status" aria-live="polite"></div>
+
+          <div class="ws-dirs-head">
+            <span class="ws-label">Folders</span>
+            <span id="workspace-dirs-count" class="muted small"></span>
+          </div>
+          <div id="workspace-dirs" class="ws-dirs"></div>
+        </section>
+
+        <section id="workspace-panel-clone" class="modal-panel hidden" role="tabpanel" aria-labelledby="workspace-tab-clone">
+          <div class="ws-field">
+            <label for="workspace-repo">GitHub repository</label>
+            <input id="workspace-repo" class="ws-input ws-mono" type="text" spellcheck="false" autocomplete="off" placeholder="owner/repo or https://github.com/owner/repo" />
+          </div>
+
+          <div class="ws-grid">
+            <div class="ws-field">
+              <label for="workspace-branch">Branch (optional)</label>
+              <input id="workspace-branch" class="ws-input ws-mono" type="text" spellcheck="false" autocomplete="off" placeholder="default branch" />
+            </div>
+            <div class="ws-field">
+              <label for="workspace-parent">Destination parent folder</label>
+              <div class="ws-parent-row">
+                <input id="workspace-parent" class="ws-input ws-mono" type="text" spellcheck="false" autocomplete="off" placeholder="Clone destination" />
+                <button id="workspace-parent-pick" class="btn-ghost" type="button">Browse</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="ws-actions">
+            <button id="workspace-clone-btn" class="btn-primary" type="button">Clone repository</button>
+          </div>
+
+          <div id="workspace-clone-progress" class="ws-progress" role="status" aria-live="polite">
+            <span class="muted small">No clone in progress.</span>
+          </div>
+        </section>
+
+        <section class="ws-recent-section">
+          <span class="ws-label">Recent workspaces</span>
+          <div id="workspace-recent" class="ws-recent"></div>
+        </section>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+  </body>
+</html>
