@@ -52,6 +52,9 @@ const RECENT_WORKSPACES_FILE = path.join(DATA_DIR, "workspaces.json");
 const MAX_RECENT_WORKSPACES = 8;
 const MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024;
 const MAX_EXTRACT_BYTES = 512 * 1024 * 1024;
+const MAX_ZIP_ENTRY_BYTES = 128 * 1024 * 1024;
+const MAX_SSE_CLIENTS_PER_USER = 5;
+const MAX_SSE_BUFFER_BYTES = 2 * 1024 * 1024;
 const ALLOWED_WORKSPACE_ROOTS = (process.env.AETHER_WORKSPACE_ROOTS || "")
   .split(",")
   .map((entry) => entry.trim())
@@ -309,7 +312,7 @@ function extractZipBuffer(zipBuf, destDir, onProgress) {
       parts.push(segment);
     }
     const isDir = normalized.endsWith("/") || parts.length === 0;
-    entries.push({ rawName, parts, isDir, method, compSize, localOffset });
+    entries.push({ rawName, parts, isDir, method, compSize, uncompSize, localOffset });
   }
 
   const firstLevel = new Set(entries.filter((entry) => entry.parts.length > 0).map((entry) => entry.parts[0]));
@@ -347,12 +350,21 @@ function extractZipBuffer(zipBuf, destDir, onProgress) {
     const dataStart = lh + 30 + lNameLen + lExtraLen;
     const dataEnd = dataStart + entry.compSize;
     if (dataEnd > zipBuf.length) throw new Error(`Truncated zip entry: ${entry.rawName}`);
+    if (entry.uncompSize > MAX_ZIP_ENTRY_BYTES || entry.compSize > MAX_ZIP_ENTRY_BYTES) {
+      throw new Error(`Zip entry too large: ${entry.rawName}`);
+    }
     const compressed = zipBuf.subarray(dataStart, dataEnd);
     let data;
     if (entry.compSize === 0) data = Buffer.alloc(0);
     else if (entry.method === 0) data = compressed;
-    else if (entry.method === 8) data = zlib.inflateRawSync(compressed);
-    else throw new Error(`Unsupported zip compression method ${entry.method}`);
+    else if (entry.method === 8) {
+      try {
+        data = zlib.inflateRawSync(compressed, { maxOutputLength: MAX_ZIP_ENTRY_BYTES });
+      } catch (err) {
+        if (err?.code === "ERR_BUFFER_TOO_LARGE") throw new Error(`Zip entry too large: ${entry.rawName}`);
+        throw err;
+      }
+    } else throw new Error(`Unsupported zip compression method ${entry.method}`);
     totalBytes += data.length;
     if (totalBytes > MAX_EXTRACT_BYTES) throw new Error("Extracted content exceeds 512 MB limit");
     fs.writeFileSync(destPath, data);
@@ -784,12 +796,29 @@ function broadcast(payload) {
   const sessionId = payload && typeof payload.sessionId === "string" ? payload.sessionId : null;
   const ownerId = sessionId ? sessionsMeta.find((s) => s.id === sessionId)?.ownerId : null;
   for (const client of [...sseClients]) {
+    let liveUser = client.user;
+    if (MULTI_USER && client.user && client.user.id !== "local") {
+      liveUser = users.find((u) => u.id === client.user.id) || null;
+      if (!liveUser || liveUser.active === false) {
+        try {
+          client.res.end();
+        } catch {
+          /* ignore */
+        }
+        sseClients.delete(client);
+        continue;
+      }
+    }
     if (MULTI_USER && sessionId) {
-      const user = client.user;
-      const isAdmin = !user || user.role === "admin";
-      if (!isAdmin && (!ownerId || ownerId !== user.id)) continue;
+      const isAdmin = !liveUser || liveUser.role === "admin";
+      if (!isAdmin && (!ownerId || ownerId !== liveUser.id)) continue;
     }
     try {
+      if (client.res.writableLength > MAX_SSE_BUFFER_BYTES) {
+        client.res.end();
+        sseClients.delete(client);
+        continue;
+      }
       client.res.write(frame);
     } catch {
       sseClients.delete(client);
@@ -1127,6 +1156,16 @@ function clearWebSession(req, res) {
     const before = webSessions.length;
     webSessions = webSessions.filter((s) => s.tokenHash !== hash);
     if (webSessions.length !== before) saveWebSessions();
+    for (const client of [...sseClients]) {
+      if (client.tokenHash === hash) {
+        try {
+          client.res.end();
+        } catch {
+          /* ignore */
+        }
+        sseClients.delete(client);
+      }
+    }
   }
   res.setHeader("set-cookie", `aether_session=; Max-Age=0; ${cookieAttrs(req)}`);
 }
@@ -1614,6 +1653,17 @@ function computeWorkspaceDiff(user, project, w) {
 // --- Change request snapshots ----------------------------------------------
 function snapshotPathFor(id) {
   return path.join(CHANGE_REQUEST_SNAPSHOTS_DIR, `${id}.json`);
+}
+function computeSnapshotDiffHash(files) {
+  const input = (files || [])
+    .map((f) => ({
+      path: f.path,
+      status: f.status,
+      oldSha256: sha256Hex(Buffer.from(f.oldBase64 || "", "base64")),
+      newSha256: sha256Hex(Buffer.from(f.newBase64 || "", "base64")),
+    }))
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return sha256Hex(JSON.stringify(input));
 }
 function changeRequestSnapshotToFiles(snapshot) {
   const out = [];
@@ -2328,6 +2378,9 @@ async function handleApi(req, res, url) {
           }))
           .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
         const diffHash = sha256Hex(JSON.stringify(diffHashInput));
+        if (computeSnapshotDiffHash(snapshotFiles) !== diffHash) {
+          return json(res, 500, { error: "Could not hash change request snapshot" });
+        }
         const duplicate = changeRequests.find(
           (c) => c.projectId === project.id && c.userId === user.id && c.diffHash === diffHash && c.status !== "rejected",
         );
@@ -2342,7 +2395,7 @@ async function handleApi(req, res, url) {
           username: user.username,
           message,
           status: "pending",
-          baseSha: project.baseSha ?? w.baseSha ?? null,
+          baseSha: w.baseSha ?? project.baseSha ?? null,
           diffHash,
           files: diff.files.map((f) => ({
             path: f.path,
@@ -2427,6 +2480,9 @@ async function handleApi(req, res, url) {
         if (!project) return json(res, 404, { error: "project not found" });
         const snapshot = readJsonFile(snapshotPathFor(cr.id), null);
         if (!snapshot) return json(res, 500, { error: "change request snapshot is missing" });
+        if (snapshot.id !== cr.id || computeSnapshotDiffHash(snapshot.files) !== cr.diffHash) {
+          return json(res, 409, { error: "Change request snapshot integrity check failed" });
+        }
         try {
           const pushed = await pushChangeRequest(cr, project, snapshot);
           cr.status = "pushed";
@@ -2457,6 +2513,18 @@ async function handleApi(req, res, url) {
 
   // ---- SSE events ----------------------------------------------------------
   if (parts[1] === "events" && method === "GET") {
+    const rawToken = parseCookies(req).aether_session || null;
+    const tokenHash = rawToken ? sha256Hex(rawToken) : null;
+    const myClients = [...sseClients].filter((c) => (c.user?.id || "local") === (user.id || "local"));
+    while (myClients.length >= MAX_SSE_CLIENTS_PER_USER) {
+      const old = myClients.shift();
+      try {
+        old.res.end();
+      } catch {
+        /* ignore */
+      }
+      sseClients.delete(old);
+    }
     res.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-cache, no-transform",
@@ -2464,9 +2532,14 @@ async function handleApi(req, res, url) {
       "x-accel-buffering": "no",
     });
     res.write(
-      `data: ${JSON.stringify({ type: "ready", agentInfo: acpInfo?.agentInfo, workspace: WORKSPACE, ready: childReady })}\n\n`,
+      `data: ${JSON.stringify({
+        type: "ready",
+        agentInfo: acpInfo?.agentInfo,
+        workspace: MULTI_USER && user.role !== "admin" ? undefined : WORKSPACE,
+        ready: childReady,
+      })}\n\n`,
     );
-    const client = { res, user };
+    const client = { res, user, tokenHash };
     sseClients.add(client);
     const ping = setInterval(() => {
       try {

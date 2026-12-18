@@ -41,3 +41,15 @@ Legend: **Yes** = implemented and tested, **Partial** = logic exists with limits
 3. **Task management and per-tool AI permissions**: tasks narrow path permissions; tool allow-lists and usage/cost tracking.
 4. **PostgreSQL + Redis**: move JSON state to a real database and queue when the number of concurrent users grows.
 5. **Security center**: MFA, append-only audit export, monitoring, automated backups and emergency lockdown.
+
+## Independent source review follow-up (Dec 18)
+
+A later review of the pushed repository rated the project 66/100 and described it as a multi-user MVP, not yet a hardened multi-tenant platform. The valid points and their current status:
+
+- **Runtime isolation (P0, open)**: all users still share one `jcode acp` process; `bash` runs as the `aether` service user. Per-user container/OS isolation, quotas and network policy are still the top priority.
+- **Path ACL scope (open)**: ACL is enforced on submit and in diffs, not on filesystem writes while Jcode runs. Same root cause as runtime isolation.
+- **Secret isolation (partial)**: `GITHUB_TOKEN` and `AETHER_ADMIN_PASSWORD` are removed from the Jcode child environment, but same-uid processes can still read server data and environment on Linux. Needs OS isolation or a secret broker.
+- **SSE hardening (improved)**: now re-checks the live user on every broadcast, closes streams on deactivation and logout, caps 5 connections per user, disconnects slow clients over 2 MB buffered, and hides the server workspace path from non-admins. Permission-version channels and event queueing remain open.
+- **Change request integrity (fixed two findings)**: a change request now keeps `workspace.baseSha` instead of the newer synced `project.baseSha`, and push recomputes the snapshot `diffHash` and checks the snapshot ID before pushing. Immutable external storage and validation-report binding remain open.
+- **Zip extraction (improved)**: per-entry 128 MB cap and bounded `inflateRawSync` output. Streaming/ratio limits and a worker remain open.
+- **JSON storage, modular monolith, GitHub App, MFA, validation service and quotas (open)**: documented above as later phases.
