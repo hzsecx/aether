@@ -75,6 +75,8 @@ Environment variables:
 | `AETHER_ADMIN_USER` / `AETHER_ADMIN_PASSWORD` | `admin` / unset | Bootstrap admin created on boot when no users exist; if password is unset the UI shows first-run setup |
 | `AETHER_COOKIE_SECURE` | unset | Set to `1` to force `Secure` session cookies (also automatic behind `X-Forwarded-Proto: https`) |
 | `GITHUB_API_BASE` / `GITHUB_CODELOAD_BASE` | GitHub defaults | Override GitHub REST and snapshot zip hosts (tests/proxies) |
+| `AETHER_ALLOW_SELFDEV` | unset | Set to `1` to allow Jcode self-dev mode; by default Aether passes `--no-selfdev` |
+| `AETHER_JCODE_TELEMETRY` | unset | Set to `1` to keep Jcode telemetry enabled; by default Aether sets `JCODE_NO_TELEMETRY=1` |
 
 ## Multi-user / VPS mode
 
@@ -94,7 +96,7 @@ On a Linux VPS behind Nginx + HTTPS, follow `deploy/README.md` (`deploy/aether.s
 
 Flow: admin creates users and projects (`owner/repo`), grants folder globs such as `src/auth/**`; a developer opens a project to get a private workspace copy, edits through Jcode, submits a change request, and the admin reviews the immutable diff and approves it. Only then can the admin push, which creates branch `aether/<user>/<cr-id>` and a pull request through the GitHub REST API. No `git` binary is used.
 
-Path ACL and review are enforced by the Aether API. Jcode's `bash` tool still runs as the Aether service user; hard OS isolation (one container/OS user per developer) is a separate infrastructure step. See `docs/platforms.md` for the reference platforms and what Aether borrows.
+Path ACL and review are enforced by the Aether API. Jcode's `bash` tool still runs as the Aether service user; hard OS isolation (one container/OS user per developer) is a separate infrastructure step. See `docs/platforms.md` and `docs/jcode-notes.md` for the reference platforms, verified Jcode flags and what Aether borrows.
 
 ## Files
 
@@ -105,6 +107,7 @@ Path ACL and review are enforced by the Aether API. Jcode's `bash` tool still ru
 - `docs/workspace-api.md` - workspace endpoints, clone stream format and UI element contract
 - `docs/multiuser-api.md` - multi-user storage, auth, ACL, change request, GitHub push and UI contract
 - `docs/platforms.md` - reference platforms and Aether's differentiators
+- `docs/jcode-notes.md` - verified Jcode 1.10 runtime notes, hardening flags and isolation guidance
 - `deploy/` - systemd unit, Nginx config, env example and VPS install guide
 
 ## Notes

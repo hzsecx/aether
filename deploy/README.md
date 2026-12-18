@@ -132,6 +132,7 @@ Store backups outside the VPS and test a restore before relying on them. Keep `/
 
 ## Security notes
 
+- Aether launches `jcode` with `--no-selfdev` and sets `JCODE_NO_TELEMETRY=1` by default. Opt back in with `AETHER_ALLOW_SELFDEV=1` or `AETHER_JCODE_TELEMETRY=1` only if you really need them. See `docs/jcode-notes.md` for verified Jcode 1.10 flags and isolation guidance.
 - Jcode runs as the `aether` service user. Path ACL and change review are enforced by Aether's API, but the agent's `bash` tool still runs with that user's filesystem permissions. For hard multi-tenant isolation, run one Aether/Jcode instance per container or OS user later; do not give the `aether` user access to unrelated host data.
 - Keep `.env`, tokens and private keys outside `/opt/aether`; the repository `.gitignore` excludes them.
 - `AETHER_COOKIE_SECURE=1` requires HTTPS; make sure Nginx sends `X-Forwarded-Proto: https`.

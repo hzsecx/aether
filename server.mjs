@@ -807,16 +807,21 @@ const loadCaptures = new Map();
 let acpInfo = null;
 
 function startAcp() {
-  child = spawn(JCODE_BIN, ["--no-update", "acp", "-C", WORKSPACE], {
+  const allowSelfDev = /^(1|true|on|yes)$/i.test(String(process.env.AETHER_ALLOW_SELFDEV || "").trim());
+  const telemetryOptIn = /^(1|true|on|yes)$/i.test(String(process.env.AETHER_JCODE_TELEMETRY || "").trim());
+  const acpArgs = ["--no-update", ...(allowSelfDev ? [] : ["--no-selfdev"]), "acp", "-C", WORKSPACE];
+  const acpEnv = {
+    ...process.env,
+    JCODE_NO_AUTO_UPDATE: "1",
+    // Extended profile adds `_jcode/server_event` notifications with the raw
+    // Jcode event stream (reasoning duration, retries, compaction, swarm).
+    JCODE_ACP_PROFILE: process.env.JCODE_ACP_PROFILE || "extended",
+  };
+  if (!telemetryOptIn) acpEnv.JCODE_NO_TELEMETRY = "1";
+  child = spawn(JCODE_BIN, acpArgs, {
     cwd: WORKSPACE,
     stdio: ["pipe", "pipe", "pipe"],
-    env: {
-      ...process.env,
-      JCODE_NO_AUTO_UPDATE: "1",
-      // Extended profile adds `_jcode/server_event` notifications with the raw
-      // Jcode event stream (reasoning duration, retries, compaction, swarm).
-      JCODE_ACP_PROFILE: process.env.JCODE_ACP_PROFILE || "extended",
-    },
+    env: acpEnv,
   });
   let down = false;
   const rejectPending = (err) => {
