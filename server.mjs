@@ -817,6 +817,9 @@ function startAcp() {
     // Jcode event stream (reasoning duration, retries, compaction, swarm).
     JCODE_ACP_PROFILE: process.env.JCODE_ACP_PROFILE || "extended",
   };
+  // Never leak Aether's GitHub/admin secrets into the agent runtime.
+  delete acpEnv.GITHUB_TOKEN;
+  delete acpEnv.AETHER_ADMIN_PASSWORD;
   if (!telemetryOptIn) acpEnv.JCODE_NO_TELEMETRY = "1";
   child = spawn(JCODE_BIN, acpArgs, {
     cwd: WORKSPACE,

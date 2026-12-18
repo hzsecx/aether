@@ -108,6 +108,7 @@ Path ACL and review are enforced by the Aether API. Jcode's `bash` tool still ru
 - `docs/multiuser-api.md` - multi-user storage, auth, ACL, change request, GitHub push and UI contract
 - `docs/platforms.md` - reference platforms and Aether's differentiators
 - `docs/jcode-notes.md` - verified Jcode 1.10 runtime notes, hardening flags and isolation guidance
+- `docs/enterprise-gap.md` - 24-section enterprise plan vs what is implemented now
 - `deploy/` - systemd unit, Nginx config, env example and VPS install guide
 
 ## Notes

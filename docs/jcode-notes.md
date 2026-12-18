@@ -20,6 +20,7 @@ This page records what we verified on the development host and what the shared a
 
 - passes `--no-selfdev` unless `AETHER_ALLOW_SELFDEV=1` is set.
 - sets `JCODE_NO_TELEMETRY=1` unless `AETHER_JCODE_TELEMETRY=1` opts back in.
+- strips `GITHUB_TOKEN` and `AETHER_ADMIN_PASSWORD` from the child environment so the agent cannot read Aether's secrets.
 - keeps `JCODE_NO_AUTO_UPDATE=1` and `JCODE_ACP_PROFILE=extended` for the raw `_jcode/server_event` stream.
 
 These defaults are safe for a company deployment where developers should not be able to use Jcode self-dev mode or send usage telemetry.
