@@ -1,0 +1,40 @@
+[Unit]
+Description=Aether multi-user gateway for Jcode
+Documentation=https://github.com/hzsecx/aether
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aether
+Group=aether
+WorkingDirectory=/opt/aether
+EnvironmentFile=/etc/aether/aether.env
+ExecStart=/usr/bin/node server.mjs
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+
+# Hardening. Aether needs write access only under /var/lib/aether.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+MemoryMax=2G
+TasksMax=256
+ReadWritePaths=/var/lib/aether
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=aether
+
+[Install]
+WantedBy=multi-user.target
