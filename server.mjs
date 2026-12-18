@@ -6,6 +6,7 @@ import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createTerminalRuntime } from "./terminal-runtime.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -16,6 +17,10 @@ const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "127.0.0.1";
 const GITHUB_API_BASE = (process.env.GITHUB_API_BASE || "https://api.github.com").replace(/\/+$/, "");
 const GITHUB_CODELOAD_BASE = (process.env.GITHUB_CODELOAD_BASE || "https://codeload.github.com").replace(/\/+$/, "");
+const GITHUB_APP_ID = String(process.env.GITHUB_APP_ID || "").trim();
+const GITHUB_APP_INSTALLATION_ID = String(process.env.GITHUB_APP_INSTALLATION_ID || "").trim();
+const GITHUB_WEBHOOK_SECRET = process.env.GITHUB_WEBHOOK_SECRET || "";
+const terminalRuntime = createTerminalRuntime({ env: process.env });
 const WORKSPACE = path.resolve(process.env.AETHER_CWD || __dirname);
 const JCODE_BIN = process.env.JCODE_BINARY || "jcode";
 const JCODE_HOME = process.env.JCODE_HOME || path.join(os.homedir(), ".jcode");
@@ -220,9 +225,9 @@ function normalizeBranch(raw) {
   return branch;
 }
 
-async function downloadZipBuffer(url, onProgress) {
+async function downloadZipBuffer(url, onProgress, tokenOverride) {
   const headers = { "user-agent": "Aether" };
-  const token = process.env.GITHUB_TOKEN;
+  const token = tokenOverride !== undefined ? tokenOverride : process.env.GITHUB_TOKEN;
   if (token) headers.authorization = `Bearer ${token}`;
   const response = await fetch(url, { headers, redirect: "follow" });
   if (!response.ok) {
@@ -795,6 +800,8 @@ function broadcast(payload) {
   const frame = `data: ${JSON.stringify(payload)}\n\n`;
   const sessionId = payload && typeof payload.sessionId === "string" ? payload.sessionId : null;
   const ownerId = sessionId ? sessionsMeta.find((s) => s.id === sessionId)?.ownerId : null;
+  const targetUserId =
+    payload && payload.userId !== undefined && payload.userId !== null ? String(payload.userId) : null;
   for (const client of [...sseClients]) {
     let liveUser = client.user;
     if (MULTI_USER && client.user && client.user.id !== "local") {
@@ -809,6 +816,7 @@ function broadcast(payload) {
         continue;
       }
     }
+    if (targetUserId && (liveUser?.id || "local") !== targetUserId) continue;
     if (MULTI_USER && sessionId) {
       const isAdmin = !liveUser || liveUser.role === "admin";
       if (!isAdmin && (!ownerId || ownerId !== liveUser.id)) continue;
@@ -995,6 +1003,11 @@ const USER_WORKSPACES_FILE = path.join(DATA_DIR, "user-workspaces.json");
 const CHANGE_REQUESTS_FILE = path.join(DATA_DIR, "change-requests.json");
 const CHANGE_REQUEST_SNAPSHOTS_DIR = path.join(DATA_DIR, "change-requests");
 const AUDIT_FILE = path.join(DATA_DIR, "audit.json");
+const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
+const TASKS_FILE = path.join(DATA_DIR, "tasks.json");
+const NOTIFICATIONS_FILE = path.join(DATA_DIR, "notifications.json");
+const SECURITY_EVENTS_FILE = path.join(DATA_DIR, "security-events.json");
+const USAGE_FILE = path.join(DATA_DIR, "usage.json");
 const WORKSPACES_META_DIR = path.join(DATA_DIR, "workspaces-meta");
 const REPOS_DIR = path.resolve(process.env.AETHER_REPOS_DIR || path.join(DATA_DIR, "repos"));
 const USER_WORKSPACES_DIR = path.resolve(
@@ -1009,6 +1022,34 @@ const LOGIN_MAX_ATTEMPTS = 10;
 const loginAttempts = new Map();
 const AUDIT_LIMIT = 5000;
 const IGNORED_DIRS = new Set([".git", "node_modules", ".next", "dist", "build", "__pycache__", ".venv", "venv"]);
+const MAX_WORKSPACE_FILE_BYTES = 1024 * 1024;
+const MAX_WORKSPACE_LIST_ENTRIES = 2000;
+const TELEMETRY_LIMITS = {
+  notifications: 500,
+  securityEvents: 2000,
+  audit: 5000,
+  usage: 20000,
+};
+const THEME_VALUES = ["aether-dark", "aether-light", "midnight", "graphite", "emerald", "nord", "high-contrast"];
+const SETTINGS_DEFAULTS = {
+  theme: "aether-dark",
+  accent: "iris",
+  density: "comfortable",
+  fontSize: 13,
+  sidebarWidth: 264,
+  inspectorWidth: 312,
+  bottomPanelHeight: 220,
+  wordWrap: true,
+  reduceMotion: false,
+  notificationsDesktop: false,
+};
+const SYSTEM_SETTINGS_DEFAULTS = { announcement: "", defaultTheme: "aether-dark", updatedAt: 0 };
+const TASK_STATUSES = ["backlog", "todo", "in_progress", "review", "done", "cancelled"];
+const TASK_PRIORITIES = ["low", "medium", "high", "urgent"];
+const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const MFA_CHALLENGE_MAX_ATTEMPTS = 5;
+const securityEventThrottle = new Map();
+const mfaChallenges = new Map();
 
 function readJsonFile(file, fallback) {
   try {
@@ -1021,8 +1062,13 @@ function readJsonFile(file, fallback) {
 function writeJsonAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, file);
+  try {
+    fs.chmodSync(file, 0o600);
+  } catch {
+    /* best-effort on platforms without POSIX modes */
+  }
 }
 function loadArray(file) {
   const parsed = readJsonFile(file, []);
@@ -1043,6 +1089,32 @@ let permissions = loadArray(PERMISSIONS_FILE);
 let userWorkspaces = loadArray(USER_WORKSPACES_FILE);
 let changeRequests = loadArray(CHANGE_REQUESTS_FILE);
 let auditLog = loadArray(AUDIT_FILE);
+let settingsStore = readJsonFile(SETTINGS_FILE, { byUser: {}, system: {} });
+if (!settingsStore || typeof settingsStore !== "object" || Array.isArray(settingsStore)) {
+  settingsStore = { byUser: {}, system: {} };
+}
+if (!settingsStore.byUser || typeof settingsStore.byUser !== "object" || Array.isArray(settingsStore.byUser)) {
+  settingsStore.byUser = {};
+}
+if (!settingsStore.system || typeof settingsStore.system !== "object" || Array.isArray(settingsStore.system)) {
+  settingsStore.system = {};
+}
+let tasks = loadArray(TASKS_FILE);
+let notifications = loadArray(NOTIFICATIONS_FILE);
+let securityEvents = loadArray(SECURITY_EVENTS_FILE);
+let usageStore = readJsonFile(USAGE_FILE, { records: [] });
+if (!usageStore || typeof usageStore !== "object" || !Array.isArray(usageStore.records)) {
+  usageStore = { records: [] };
+}
+for (const u of users) {
+  if (!u || typeof u !== "object") continue;
+  if (u.mfaEnabled === undefined) u.mfaEnabled = false;
+  if (u.mfaSecret === undefined) u.mfaSecret = null;
+  if (u.mfaLastStep === undefined) u.mfaLastStep = 0;
+  if (u.aiMonthlyTokenLimit === undefined) u.aiMonthlyTokenLimit = null;
+  if (u.aiMonthlyCostLimit === undefined) u.aiMonthlyCostLimit = null;
+  if (u.lastLoginAt === undefined) u.lastLoginAt = null;
+}
 
 function saveUsers() {
   writeJsonAtomic(USERS_FILE, users);
@@ -1064,6 +1136,21 @@ function saveChangeRequests() {
 }
 function saveAudit() {
   writeJsonAtomic(AUDIT_FILE, auditLog);
+}
+function saveSettings() {
+  writeJsonAtomic(SETTINGS_FILE, settingsStore);
+}
+function saveTasks() {
+  writeJsonAtomic(TASKS_FILE, tasks);
+}
+function saveNotifications() {
+  writeJsonAtomic(NOTIFICATIONS_FILE, notifications);
+}
+function saveSecurityEvents() {
+  writeJsonAtomic(SECURITY_EVENTS_FILE, securityEvents);
+}
+function saveUsage() {
+  writeJsonAtomic(USAGE_FILE, usageStore);
 }
 
 function localUser() {
@@ -1092,10 +1179,660 @@ function verifyPassword(password, stored) {
 }
 function publicUser(u) {
   if (!u) return null;
-  return { id: u.id, username: u.username, role: u.role, active: u.active !== false, createdAt: u.createdAt, updatedAt: u.updatedAt };
+  return {
+    id: u.id,
+    username: u.username,
+    role: u.role,
+    active: u.active !== false,
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
+    mfaEnabled: u.mfaEnabled === true,
+    lastLoginAt: u.lastLoginAt ?? null,
+    aiMonthlyTokenLimit: u.aiMonthlyTokenLimit ?? null,
+    aiMonthlyCostLimit: u.aiMonthlyCostLimit ?? null,
+  };
 }
 function authUserSummary(u) {
-  return { id: u.id, username: u.username, role: u.role };
+  return {
+    id: u.id,
+    username: u.username,
+    role: u.role,
+    mfaEnabled: u.mfaEnabled === true,
+    lastLoginAt: u.lastLoginAt ?? null,
+    aiMonthlyTokenLimit: u.aiMonthlyTokenLimit ?? null,
+    aiMonthlyCostLimit: u.aiMonthlyCostLimit ?? null,
+  };
+}
+
+// --- Notifications ----------------------------------------------------------
+function createNotification(userId, { type, title, body = "", level = "info", link = null, meta = null } = {}) {
+  if (!userId) return null;
+  const notification = {
+    id: crypto.randomUUID(),
+    userId,
+    type: type || "notice",
+    title: String(title || ""),
+    body: String(body || ""),
+    level: ["info", "success", "warning", "error"].includes(level) ? level : "info",
+    link: link ?? null,
+    read: false,
+    createdAt: Date.now(),
+    meta: meta ?? null,
+  };
+  notifications.unshift(notification);
+  const mine = notifications.filter((n) => n.userId === userId);
+  if (mine.length > TELEMETRY_LIMITS.notifications) {
+    const drop = new Set(mine.slice(TELEMETRY_LIMITS.notifications).map((n) => n.id));
+    notifications = notifications.filter((n) => !drop.has(n.id));
+  }
+  saveNotifications();
+  broadcast({ type: "notification", userId, notification });
+  return notification;
+}
+function notifyActiveAdmins(payload) {
+  if (!MULTI_USER) {
+    createNotification("local", payload);
+    return;
+  }
+  for (const admin of users) {
+    if (admin.role === "admin" && admin.active !== false) createNotification(admin.id, payload);
+  }
+}
+
+// --- Security events --------------------------------------------------------
+const SECURITY_SEVERITY_BY_TYPE = {
+  "auth.login.failed": "warning",
+  "auth.login.rate_limited": "warning",
+  "auth.login.disabled": "warning",
+  "auth.login.mfa_required": "info",
+  "auth.login.mfa_failed": "warning",
+  "auth.login.success": "info",
+  "auth.login.mfa_success": "info",
+  "auth.mfa.enabled": "info",
+  "auth.mfa.disabled": "warning",
+  "auth.mfa.reset": "warning",
+  "security.session.revoked": "warning",
+};
+function recordSecurityEvent(type, { req = null, userId = null, username = null, detail = null, severity = null } = {}) {
+  const ip = req ? clientIp(req) : null;
+  if (type === "auth.login.rate_limited") {
+    const key = `${ip || "unknown"}|${String(username || "").toLowerCase()}`;
+    const now = Date.now();
+    const last = securityEventThrottle.get(key) || 0;
+    if (now - last < 60 * 1000) return null;
+    securityEventThrottle.set(key, now);
+    if (securityEventThrottle.size > 1000) {
+      for (const [k, t] of securityEventThrottle) {
+        if (now - t > 10 * 60 * 1000) securityEventThrottle.delete(k);
+      }
+    }
+  }
+  const event = {
+    id: crypto.randomUUID(),
+    at: Date.now(),
+    type,
+    severity: severity || SECURITY_SEVERITY_BY_TYPE[type] || "info",
+    userId: userId ?? null,
+    username: username ?? null,
+    ip,
+    userAgent: req?.headers?.["user-agent"] ? String(req.headers["user-agent"]).slice(0, 512) : null,
+    detail: detail ?? null,
+  };
+  securityEvents.unshift(event);
+  if (securityEvents.length > TELEMETRY_LIMITS.securityEvents) {
+    securityEvents.length = TELEMETRY_LIMITS.securityEvents;
+  }
+  saveSecurityEvents();
+  return event;
+}
+function closeSseClientsForTokenHash(tokenHash) {
+  for (const client of [...sseClients]) {
+    if (client.tokenHash === tokenHash) {
+      try {
+        client.res.end();
+      } catch {
+        /* ignore */
+      }
+      sseClients.delete(client);
+    }
+  }
+}
+function stableSessionId(session) {
+  if (!session) return null;
+  if (typeof session.id === "string" && session.id) return session.id;
+  return sha256Hex(String(session.tokenHash || "")).slice(0, 16);
+}
+
+// --- Settings helpers -------------------------------------------------------
+function cleanUserSettingsPatch(body) {
+  const patch = {};
+  const errors = [];
+  const has = (key) => Object.prototype.hasOwnProperty.call(body, key) && body[key] !== undefined;
+  if (has("theme")) {
+    if (!THEME_VALUES.includes(body.theme)) errors.push("Invalid theme");
+    else patch.theme = body.theme;
+  }
+  if (has("accent")) {
+    if (typeof body.accent !== "string" || !/^[a-z0-9-]{1,24}$/.test(body.accent)) errors.push("Invalid accent");
+    else patch.accent = body.accent;
+  }
+  if (has("density")) {
+    if (!["comfortable", "compact", "spacious"].includes(body.density)) errors.push("Invalid density");
+    else patch.density = body.density;
+  }
+  const intRange = (key, min, max) => {
+    if (!has(key)) return;
+    const n = Number(body[key]);
+    if (!Number.isFinite(n) || n < min || n > max) errors.push(`Invalid ${key}`);
+    else patch[key] = Math.round(n);
+  };
+  intRange("fontSize", 11, 18);
+  intRange("sidebarWidth", 180, 420);
+  intRange("inspectorWidth", 220, 560);
+  intRange("bottomPanelHeight", 120, 500);
+  for (const key of ["wordWrap", "reduceMotion", "notificationsDesktop"]) {
+    if (!has(key)) continue;
+    if (typeof body[key] !== "boolean") errors.push(`Invalid ${key}`);
+    else patch[key] = body[key];
+  }
+  return { patch, errors };
+}
+function effectiveSystemSettings() {
+  const raw = settingsStore.system || {};
+  return {
+    announcement: typeof raw.announcement === "string" ? raw.announcement : SYSTEM_SETTINGS_DEFAULTS.announcement,
+    defaultTheme: THEME_VALUES.includes(raw.defaultTheme) ? raw.defaultTheme : SYSTEM_SETTINGS_DEFAULTS.defaultTheme,
+    updatedAt: Number(raw.updatedAt) || 0,
+  };
+}
+function effectiveUserSettings(userId) {
+  const overrides = settingsStore.byUser?.[userId] || {};
+  const out = { ...SETTINGS_DEFAULTS };
+  for (const key of Object.keys(SETTINGS_DEFAULTS)) {
+    if (overrides[key] !== undefined) out[key] = overrides[key];
+  }
+  if (overrides.updatedAt) out.updatedAt = overrides.updatedAt;
+  return out;
+}
+
+// --- Task helpers -----------------------------------------------------------
+function enrichTask(task) {
+  const project = projects.find((p) => p.id === task.projectId);
+  const assignee = task.assigneeId ? users.find((u) => u.id === task.assigneeId) : null;
+  const creator = task.createdBy ? users.find((u) => u.id === task.createdBy) : null;
+  return {
+    ...task,
+    projectName: project?.name || null,
+    assigneeUsername: assignee?.username || null,
+    createdByUsername: creator?.username || (task.createdBy === "local" ? "local" : null),
+  };
+}
+function parseTaskLimitField(raw, key) {
+  if (raw === undefined) return { present: false, value: undefined };
+  if (raw === null || raw === 0) return { present: true, value: null };
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return { present: true, error: `${key} must be a positive number or null` };
+  return { present: true, value: n };
+}
+function cleanTaskFields(body, { existing = null } = {}) {
+  const errors = [];
+  const out = {};
+  const has = (key) => Object.prototype.hasOwnProperty.call(body, key) && body[key] !== undefined;
+  const isCreate = !existing;
+  if (isCreate || has("title")) {
+    if (typeof body.title !== "string") errors.push("title is required");
+    else {
+      const title = body.title.trim();
+      if (!title || title.length > 160) errors.push("title must be 1..160 characters");
+      else out.title = title;
+    }
+  }
+  if (has("description")) {
+    if (typeof body.description !== "string") errors.push("description must be a string");
+    else if (body.description.length > 5000) errors.push("description must be <=5000 characters");
+    else out.description = body.description;
+  } else if (isCreate) {
+    out.description = "";
+  }
+  if (isCreate || has("projectId")) {
+    const pid = typeof body.projectId === "string" ? body.projectId : "";
+    if (!pid || !projects.some((p) => p.id === pid)) errors.push("projectId must reference an existing project");
+    else out.projectId = pid;
+  }
+  if (has("assigneeId")) {
+    if (body.assigneeId === null || body.assigneeId === "") out.assigneeId = null;
+    else {
+      const target = users.find((u) => u.id === body.assigneeId);
+      if (!target || target.active === false) errors.push("assigneeId must reference an active user");
+      else out.assigneeId = target.id;
+    }
+  } else if (isCreate) {
+    out.assigneeId = null;
+  }
+  if (has("status")) {
+    if (!TASK_STATUSES.includes(body.status)) errors.push("Invalid status");
+    else out.status = body.status;
+  } else if (isCreate) {
+    out.status = "todo";
+  }
+  if (has("priority")) {
+    if (!TASK_PRIORITIES.includes(body.priority)) errors.push("Invalid priority");
+    else out.priority = body.priority;
+  } else if (isCreate) {
+    out.priority = "medium";
+  }
+  if (has("dueDate")) {
+    if (body.dueDate === null) out.dueDate = null;
+    else {
+      const n = Number(body.dueDate);
+      if (!Number.isFinite(n) || n <= 0) errors.push("dueDate must be a ms timestamp or null");
+      else out.dueDate = Math.floor(n);
+    }
+  } else if (isCreate) {
+    out.dueDate = null;
+  }
+  if (has("labels")) {
+    if (!Array.isArray(body.labels)) errors.push("labels must be an array");
+    else if (body.labels.length > 20) errors.push("labels max 20 items");
+    else {
+      const labels = [];
+      for (const raw of body.labels) {
+        if (typeof raw !== "string" || raw.length > 32) {
+          errors.push("labels must be strings <=32 chars");
+          break;
+        }
+        labels.push(raw);
+      }
+      if (!errors.length) out.labels = labels;
+    }
+  } else if (isCreate) {
+    out.labels = [];
+  }
+  if (has("aiTokenBudget")) {
+    if (body.aiTokenBudget === null) out.aiTokenBudget = null;
+    else {
+      const n = Number(body.aiTokenBudget);
+      if (!Number.isFinite(n) || n <= 0) errors.push("aiTokenBudget must be a positive number or null");
+      else out.aiTokenBudget = n;
+    }
+  } else if (isCreate) {
+    out.aiTokenBudget = null;
+  }
+  return { fields: out, errors };
+}
+
+// --- TOTP / MFA helpers -----------------------------------------------------
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function base32Encode(buf) {
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const byte of buf) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  return out;
+}
+function base32Decode(str) {
+  if (typeof str !== "string") return null;
+  const clean = str.toUpperCase().replace(/[\s=]/g, "");
+  if (!clean || /[^A-Z2-7]/.test(clean)) return null;
+  let bits = 0;
+  let value = 0;
+  const bytes = [];
+  for (const ch of clean) {
+    const idx = BASE32_ALPHABET.indexOf(ch);
+    if (idx < 0) return null;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+function totpAtStep(secretBuf, step) {
+  const counter = Buffer.alloc(8);
+  counter.writeUInt32BE(Math.floor(step / 0x100000000), 0);
+  counter.writeUInt32BE(step >>> 0, 4);
+  const digest = crypto.createHmac("sha1", secretBuf).update(counter).digest();
+  const offset = digest[19] & 0xf;
+  const code =
+    (((digest[offset] & 0x7f) << 24) |
+      ((digest[offset + 1] & 0xff) << 16) |
+      ((digest[offset + 2] & 0xff) << 8) |
+      (digest[offset + 3] & 0xff)) %
+    1000000;
+  return String(code).padStart(6, "0");
+}
+function verifyTotp(secretStr, code, { lastStep = 0, enforceReplay = false } = {}) {
+  const secretBuf = base32Decode(secretStr);
+  if (!secretBuf || secretBuf.length < 10) return null;
+  if (typeof code !== "string" || !/^\d{6}$/.test(code.trim())) return null;
+  const want = code.trim();
+  const stepNow = Math.floor(Date.now() / 30000);
+  let matched = null;
+  for (let delta = -1; delta <= 1; delta++) {
+    const step = stepNow + delta;
+    if (step < 0) continue;
+    if (totpAtStep(secretBuf, step) === want) {
+      if (enforceReplay && step <= (Number(lastStep) || 0)) return null;
+      matched = step;
+      break;
+    }
+  }
+  return matched;
+}
+function otpauthUri(username, secret) {
+  const label = `Aether:${encodeURIComponent(username)}`;
+  const params = new URLSearchParams({ secret, issuer: "Aether", algorithm: "SHA1", digits: "6", period: "30" });
+  return `otpauth://totp/${label}?${params.toString()}`;
+}
+function clearChallengesForUser(userId) {
+  for (const [key, ch] of mfaChallenges) {
+    if (ch.userId === userId) mfaChallenges.delete(key);
+  }
+}
+
+// --- AI usage / pricing helpers --------------------------------------------
+let pricingCache = null;
+function loadModelPrices() {
+  if (pricingCache) return pricingCache;
+  const prices = {};
+  const raw = process.env.AETHER_MODEL_PRICES;
+  if (raw && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [model, entry] of Object.entries(parsed)) {
+          if (!entry || typeof entry !== "object") continue;
+          const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+          prices[model] = {
+            input: num(entry.input),
+            output: num(entry.output),
+            cachedRead: num(entry.cachedRead ?? entry.cache_read_input),
+            cachedWrite: num(entry.cachedWrite ?? entry.cache_write_input),
+          };
+        }
+      }
+    } catch {
+      /* invalid pricing JSON => unconfigured */
+    }
+  }
+  pricingCache = prices;
+  return pricingCache;
+}
+function pricingInfo() {
+  const prices = loadModelPrices();
+  return { configured: Object.keys(prices).length > 0, models: Object.keys(prices) };
+}
+function computeUsageCost(model, inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens) {
+  const prices = loadModelPrices();
+  const price = model && Object.prototype.hasOwnProperty.call(prices, model) ? prices[model] : null;
+  if (!price) return null;
+  return (
+    (inputTokens * price.input +
+      outputTokens * price.output +
+      cachedReadTokens * price.cachedRead +
+      cachedWriteTokens * price.cachedWrite) /
+    1e6
+  );
+}
+function currentUtcMonth() {
+  const d = new Date();
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+function validMonthParam(raw) {
+  if (raw === null || raw === undefined || raw === "") return currentUtcMonth();
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(raw)) ? String(raw) : null;
+}
+function monthBoundsUtc(month) {
+  const [y, m] = month.split("-").map(Number);
+  const start = Date.UTC(y, m - 1, 1);
+  const end = Date.UTC(y, m, 1);
+  return { start, end };
+}
+function emptyTotals() {
+  return {
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedReadTokens: 0,
+    cachedWriteTokens: 0,
+    totalTokens: 0,
+    requests: 0,
+    costUsd: null,
+  };
+}
+function addRecordToTotals(totals, rec) {
+  totals.inputTokens += rec.inputTokens;
+  totals.outputTokens += rec.outputTokens;
+  totals.cachedReadTokens += rec.cachedReadTokens;
+  totals.cachedWriteTokens += rec.cachedWriteTokens;
+  totals.totalTokens += rec.inputTokens + rec.outputTokens + rec.cachedReadTokens + rec.cachedWriteTokens;
+  totals.requests += 1;
+  if (rec.costUsd !== null && rec.costUsd !== undefined && Number.isFinite(Number(rec.costUsd))) {
+    totals.costUsd = (totals.costUsd ?? 0) + Number(rec.costUsd);
+  } else {
+    totals.unpricedTokens = (totals.unpricedTokens || 0) + rec.inputTokens + rec.outputTokens + rec.cachedReadTokens + rec.cachedWriteTokens;
+  }
+}
+function finalizeTotals(totals) {
+  const out = {
+    inputTokens: totals.inputTokens,
+    outputTokens: totals.outputTokens,
+    cachedReadTokens: totals.cachedReadTokens,
+    cachedWriteTokens: totals.cachedWriteTokens,
+    totalTokens: totals.totalTokens,
+    requests: totals.requests,
+    costUsd: totals.costUsd,
+  };
+  if (totals.costUsd !== null && totals.unpricedTokens > 0) out.unpricedTokens = totals.unpricedTokens;
+  return out;
+}
+function computeUserUsage(userId, month, userRecord = null) {
+  const { start, end } = monthBoundsUtc(month);
+  const records = usageStore.records.filter(
+    (r) => r && r.userId === userId && typeof r.at === "number" && r.at >= start && r.at < end,
+  );
+  const totalsRaw = { ...emptyTotals(), unpricedTokens: 0 };
+  const byModelMap = new Map();
+  const byDayMap = new Map();
+  for (const rec of records) {
+    addRecordToTotals(totalsRaw, rec);
+    const modelKey = rec.model || "unknown";
+    if (!byModelMap.has(modelKey)) byModelMap.set(modelKey, { ...emptyTotals(), unpricedTokens: 0 });
+    addRecordToTotals(byModelMap.get(modelKey), rec);
+    const day = new Date(rec.at).toISOString().slice(0, 10);
+    if (!byDayMap.has(day)) byDayMap.set(day, { ...emptyTotals(), unpricedTokens: 0 });
+    addRecordToTotals(byDayMap.get(day), rec);
+  }
+  const totals = finalizeTotals(totalsRaw);
+  const byModel = [...byModelMap.entries()]
+    .map(([model, t]) => ({ model, ...finalizeTotals(t) }))
+    .sort((a, b) => b.totalTokens - a.totalTokens);
+  const byDay = [...byDayMap.entries()]
+    .map(([date, t]) => ({ date, ...finalizeTotals(t) }))
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  const user = userRecord || users.find((u) => u.id === userId) || null;
+  const tokenLimit = user?.aiMonthlyTokenLimit ?? null;
+  const costLimit = user?.aiMonthlyCostLimit ?? null;
+  const tokenLimitActive = typeof tokenLimit === "number" && tokenLimit > 0;
+  const costLimitActive = typeof costLimit === "number" && costLimit > 0;
+  let reason = null;
+  if (tokenLimitActive && totals.totalTokens >= tokenLimit) reason = "tokens";
+  else if (costLimitActive && totals.costUsd !== null && totals.costUsd >= costLimit) reason = "cost";
+  const limit = {
+    aiMonthlyTokenLimit: tokenLimit,
+    aiMonthlyCostLimit: costLimit,
+    tokensRemaining: tokenLimitActive ? Math.max(0, tokenLimit - totals.totalTokens) : null,
+    costRemaining: costLimitActive ? (totals.costUsd === null ? null : Math.max(0, costLimit - totals.costUsd)) : null,
+    exceeded: Boolean(reason),
+    reason,
+  };
+  return {
+    month,
+    totals,
+    byModel,
+    byDay,
+    limit,
+    pricing: { configured: pricingInfo().configured },
+  };
+}
+function recordUsageFromSession(sessionId, { resultUsage = null } = {}) {
+  const meta = sessionsMeta.find((s) => s.id === sessionId);
+  const ownerId = meta?.ownerId || (MULTI_USER ? null : "local");
+  if (!ownerId) return 0;
+  const jcode = readJcodeSession(sessionId);
+  const messages = Array.isArray(jcode?.messages) ? jcode.messages : [];
+  const existingRefs = new Set(usageStore.records.map((r) => r.ref));
+  const modelFallback = jcode?.model || sessionModels.get(sessionId) || null;
+  let added = 0;
+  for (let mi = 0; mi < messages.length; mi++) {
+    const msg = messages[mi];
+    if (!msg || msg.role !== "assistant" || !msg.token_usage) continue;
+    const tu = msg.token_usage;
+    const ref = `${sessionId}:${msg.timestamp || mi}`;
+    if (existingRefs.has(ref)) continue;
+    const inputTokens = Number(tu.input_tokens ?? tu.prompt_tokens ?? 0) || 0;
+    const outputTokens = Number(tu.output_tokens ?? 0) || 0;
+    const cachedReadTokens = Number(tu.cache_read_input_tokens ?? 0) || 0;
+    const cachedWriteTokens = Number(tu.cache_creation_input_tokens ?? 0) || 0;
+    const model = msg.model || msg.model_id || modelFallback;
+    const at = Date.parse(msg.timestamp) || Date.now();
+    const rec = {
+      id: crypto.randomUUID(),
+      at,
+      userId: ownerId,
+      sessionId,
+      model,
+      inputTokens,
+      outputTokens,
+      cachedReadTokens,
+      cachedWriteTokens,
+      elapsedMs: Number(tu.request_elapsed_ms ?? tu.elapsed_ms ?? 0) || 0,
+      costUsd: computeUsageCost(model, inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens),
+      ref,
+    };
+    usageStore.records.push(rec);
+    existingRefs.add(ref);
+    added++;
+  }
+  if (added === 0 && resultUsage && typeof resultUsage === "object") {
+    const inputTokens = Number(resultUsage.input_tokens ?? resultUsage.prompt_tokens ?? 0) || 0;
+    const outputTokens = Number(resultUsage.output_tokens ?? 0) || 0;
+    const cachedReadTokens = Number(resultUsage.cache_read_input_tokens ?? resultUsage.cached_read_tokens ?? 0) || 0;
+    const cachedWriteTokens = Number(resultUsage.cache_creation_input_tokens ?? resultUsage.cached_write_tokens ?? 0) || 0;
+    if (inputTokens || outputTokens || cachedReadTokens || cachedWriteTokens) {
+      const model = resultUsage.model || modelFallback;
+      const ref = `${sessionId}:result:${messages.length}`;
+      if (!existingRefs.has(ref)) {
+        usageStore.records.push({
+          id: crypto.randomUUID(),
+          at: Date.now(),
+          userId: ownerId,
+          sessionId,
+          model,
+          inputTokens,
+          outputTokens,
+          cachedReadTokens,
+          cachedWriteTokens,
+          elapsedMs: Number(resultUsage.request_elapsed_ms ?? resultUsage.elapsed_ms ?? 0) || 0,
+          costUsd: computeUsageCost(model, inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens),
+          ref,
+        });
+        added++;
+      }
+    }
+  }
+  if (added > 0) {
+    if (usageStore.records.length > TELEMETRY_LIMITS.usage) {
+      usageStore.records = usageStore.records.slice(-TELEMETRY_LIMITS.usage);
+    }
+    saveUsage();
+  }
+  return added;
+}
+
+// --- Terminal runtime helpers ----------------------------------------------
+let lastCpuTicksSnapshot = null;
+function computeSystemMetrics() {
+  const cpus = os.cpus() || [];
+  let totalTicks = 0;
+  let idleTicks = 0;
+  for (const cpu of cpus) {
+    const t = cpu.times || {};
+    totalTicks += (t.user || 0) + (t.nice || 0) + (t.sys || 0) + (t.idle || 0) + (t.irq || 0);
+    idleTicks += t.idle || 0;
+  }
+  let usagePct = null;
+  if (lastCpuTicksSnapshot) {
+    const dTotal = totalTicks - lastCpuTicksSnapshot.total;
+    const dIdle = idleTicks - lastCpuTicksSnapshot.idle;
+    if (dTotal > 0) usagePct = Math.max(0, Math.min(100, Math.round(((dTotal - dIdle) / dTotal) * 1000) / 10));
+  }
+  lastCpuTicksSnapshot = { total: totalTicks, idle: idleTicks };
+  const load = os.loadavg();
+  const memTotal = os.totalmem();
+  const memFree = os.freemem();
+  const memUsed = memTotal - memFree;
+  const procMem = process.memoryUsage();
+  let disk = null;
+  try {
+    if (typeof fs.statfsSync === "function") {
+      const st = fs.statfsSync(DATA_DIR);
+      const total = Number(st.blocks) * Number(st.bsize);
+      const free = Number(st.bavail ?? st.bfree) * Number(st.bsize);
+      const used = total - free;
+      disk = {
+        path: DATA_DIR,
+        total,
+        free,
+        used,
+        usedPct: total > 0 ? Math.round((used / total) * 1000) / 10 : null,
+      };
+    }
+  } catch {
+    disk = null;
+  }
+  return {
+    at: Date.now(),
+    hostname: os.hostname(),
+    platform: os.platform(),
+    release: os.release(),
+    uptimeSec: Math.round(os.uptime()),
+    nodeVersion: process.version,
+    cpu: {
+      model: cpus[0]?.model || "unknown",
+      cores: cpus.length,
+      load1: load[0] ?? 0,
+      load5: load[1] ?? 0,
+      load15: load[2] ?? 0,
+      usagePct,
+    },
+    memory: {
+      total: memTotal,
+      free: memFree,
+      used: memUsed,
+      usedPct: memTotal > 0 ? Math.round((memUsed / memTotal) * 1000) / 10 : null,
+    },
+    process: {
+      pid: process.pid,
+      rss: procMem.rss,
+      heapUsed: procMem.heapUsed,
+      heapTotal: procMem.heapTotal,
+    },
+    disk,
+  };
+}
+async function terminalStatus() {
+  const status = await terminalRuntime.status();
+  return { terminal: status };
 }
 function parseCookies(req) {
   const out = {};
@@ -1139,11 +1876,14 @@ function startWebSession(req, res, user) {
   const now = Date.now();
   pruneWebSessions();
   webSessions.push({
+    id: crypto.randomUUID(),
     tokenHash: sha256Hex(token),
     userId: user.id,
     createdAt: now,
     lastSeenAt: now,
     expiresAt: now + SESSION_ABS_MS,
+    ip: clientIp(req),
+    userAgent: req.headers?.["user-agent"] ? String(req.headers["user-agent"]).slice(0, 512) : null,
   });
   saveWebSessions();
   res.setHeader("set-cookie", `aether_session=${token}; Max-Age=${Math.floor(SESSION_ABS_MS / 1000)}; ${cookieAttrs(req)}`);
@@ -1156,16 +1896,7 @@ function clearWebSession(req, res) {
     const before = webSessions.length;
     webSessions = webSessions.filter((s) => s.tokenHash !== hash);
     if (webSessions.length !== before) saveWebSessions();
-    for (const client of [...sseClients]) {
-      if (client.tokenHash === hash) {
-        try {
-          client.res.end();
-        } catch {
-          /* ignore */
-        }
-        sseClients.delete(client);
-      }
-    }
+    closeSseClientsForTokenHash(hash);
   }
   res.setHeader("set-cookie", `aether_session=; Max-Age=0; ${cookieAttrs(req)}`);
 }
@@ -1239,8 +1970,115 @@ function initMultiUserState() {
 initMultiUserState();
 
 // --- GitHub REST helpers ---------------------------------------------------
+let githubAppKeyCache = { source: null, key: null };
+function getGitHubAppPrivateKey() {
+  const inline = process.env.GITHUB_APP_PRIVATE_KEY;
+  const keyPath = process.env.GITHUB_APP_PRIVATE_KEY_PATH;
+  if (inline && inline.trim()) {
+    const normalized = String(inline).replace(/\\n/g, "\n");
+    if (githubAppKeyCache.source !== "inline") githubAppKeyCache = { source: "inline", key: normalized };
+    return githubAppKeyCache.key;
+  }
+  if (keyPath) {
+    if (githubAppKeyCache.source !== keyPath) {
+      let key = null;
+      try {
+        key = fs.readFileSync(keyPath, "utf8");
+      } catch {
+        key = null;
+      }
+      githubAppKeyCache = { source: keyPath, key };
+    }
+    return githubAppKeyCache.key;
+  }
+  return null;
+}
+function isGitHubAppConfigured() {
+  return Boolean(String(process.env.GITHUB_APP_ID || "").trim() && getGitHubAppPrivateKey());
+}
+function isGitHubConfigured() {
+  return isGitHubAppConfigured() || Boolean(process.env.GITHUB_TOKEN);
+}
+let githubAppJwtCache = null;
+function createGitHubAppJwt() {
+  const appId = String(process.env.GITHUB_APP_ID || "").trim();
+  const key = getGitHubAppPrivateKey();
+  if (!appId || !key) throw new Error("GitHub App is not configured");
+  const now = Math.floor(Date.now() / 1000);
+  if (githubAppJwtCache && githubAppJwtCache.exp - 60 > now) return githubAppJwtCache.jwt;
+  const header = { alg: "RS256", typ: "JWT" };
+  const payload = { iat: now - 60, exp: now + 540, iss: /^\d+$/.test(appId) ? Number(appId) : appId };
+  const enc = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+  const signingInput = `${enc(header)}.${enc(payload)}`;
+  let signature;
+  try {
+    signature = crypto.createSign("RSA-SHA256").update(signingInput).sign(key).toString("base64url");
+  } catch {
+    throw new Error("GitHub App private key is invalid");
+  }
+  const jwt = `${signingInput}.${signature}`;
+  githubAppJwtCache = { jwt, exp: payload.exp };
+  return jwt;
+}
+async function githubAppFetch(pathname, { method = "GET", body } = {}) {
+  const jwt = createGitHubAppJwt();
+  const headers = {
+    "user-agent": "Aether",
+    accept: "application/vnd.github+json",
+    "x-github-api-version": "2022-11-28",
+    authorization: `Bearer ${jwt}`,
+  };
+  let payload;
+  if (body !== undefined) {
+    headers["content-type"] = "application/json";
+    payload = JSON.stringify(body);
+  }
+  const response = await fetch(`${GITHUB_API_BASE}${pathname}`, { method, headers, body: payload });
+  const text = await response.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  return { ok: response.ok, status: response.status, data };
+}
+const githubInstallationTokenCache = new Map();
+async function getGitHubToken({ owner, repo } = {}) {
+  if (!isGitHubAppConfigured()) return process.env.GITHUB_TOKEN || null;
+  let installationId = String(process.env.GITHUB_APP_INSTALLATION_ID || "").trim();
+  if (!installationId) {
+    if (!owner || !repo) throw new Error("GitHub App installation id is not configured and repository is unknown");
+    const instRes = await githubAppFetch(
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/installation`,
+    );
+    if (!instRes.ok) {
+      throw new Error(`Could not resolve GitHub App installation (${instRes.status} ${ghMessage(instRes, "error")})`);
+    }
+    installationId = String(instRes.data?.id || "");
+    if (!installationId) throw new Error("GitHub App installation response did not include an id");
+  }
+  const cached = githubInstallationTokenCache.get(installationId);
+  if (cached && cached.expiresAt - 60000 > Date.now()) return cached.token;
+  const tokenRes = await githubAppFetch(`/app/installations/${encodeURIComponent(installationId)}/access_tokens`, {
+    method: "POST",
+  });
+  if (!tokenRes.ok) {
+    throw new Error(`Could not create GitHub App installation token (${tokenRes.status} ${ghMessage(tokenRes, "error")})`);
+  }
+  const token = tokenRes.data?.token;
+  if (!token) throw new Error("GitHub App token response did not include a token");
+  const expiresAt = Date.parse(tokenRes.data?.expires_at) || Date.now() + 55 * 60 * 1000;
+  githubInstallationTokenCache.set(installationId, { token, expiresAt });
+  return token;
+}
 async function ghFetch(pathname, opts = {}) {
-  const token = opts.token !== undefined ? opts.token : process.env.GITHUB_TOKEN;
+  let token;
+  if (opts.token !== undefined) token = opts.token;
+  else if (isGitHubAppConfigured()) token = await getGitHubToken({ owner: opts.owner, repo: opts.repo });
+  else token = process.env.GITHUB_TOKEN || null;
   const headers = {
     "user-agent": "Aether",
     accept: "application/vnd.github+json",
@@ -1279,7 +2117,8 @@ async function downloadProjectSnapshot(project, sha) {
   const parent = path.dirname(dest);
   fs.mkdirSync(parent, { recursive: true });
   const zipUrl = `${GITHUB_CODELOAD_BASE}/${encodeURIComponent(project.owner)}/${encodeURIComponent(project.repo)}/zip/${sha || "HEAD"}`;
-  const zipBuf = await downloadZipBuffer(zipUrl);
+  const token = await getGitHubToken({ owner: project.owner, repo: project.repo });
+  const zipBuf = await downloadZipBuffer(zipUrl, undefined, token);
   const tmp = path.join(parent, `.base.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   fs.mkdirSync(tmp, { recursive: true });
   try {
@@ -1535,6 +2374,90 @@ function summarizeFileDiff(rel, status, oldBuf, newBuf) {
 function workspaceDirFor(projectId, userId) {
   return path.join(USER_WORKSPACES_DIR, projectId, userId);
 }
+function normalizeWorkspaceRelPath(raw, { allowRoot = false } = {}) {
+  if (typeof raw !== "string") throw workspaceError(400, "path is required");
+  if (raw.includes("\0")) throw workspaceError(400, "Invalid path");
+  let s = raw.replace(/\\/g, "/");
+  if (s.startsWith("/") || /^[A-Za-z]:/.test(s) || s.startsWith("//")) {
+    throw workspaceError(400, "Invalid path");
+  }
+  const segs = [];
+  for (const seg of s.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") throw workspaceError(400, "Invalid path");
+    if (seg.toLowerCase() === ".git") throw workspaceError(403, "path not allowed");
+    if (IGNORED_DIRS.has(seg)) throw workspaceError(403, "path not allowed");
+    segs.push(seg);
+  }
+  if (!allowRoot && segs.length === 0) throw workspaceError(400, "path is required");
+  return segs.join("/");
+}
+function resolveWorkspaceFsPath(root, rel, { allowRoot = false } = {}) {
+  const rootAbs = path.resolve(root);
+  let rootReal;
+  try {
+    rootReal = fs.realpathSync(rootAbs);
+  } catch {
+    throw workspaceError(404, "workspace not found");
+  }
+  const abs = rel ? path.resolve(rootAbs, ...rel.split("/")) : rootAbs;
+  if (!isPathInside(abs, rootAbs) || (!allowRoot && normalizeForCompare(abs) === normalizeForCompare(rootAbs))) {
+    throw workspaceError(400, "Invalid path");
+  }
+  const segs = rel ? rel.split("/") : [];
+  let cur = rootAbs;
+  for (const seg of segs) {
+    cur = path.join(cur, seg);
+    let st = null;
+    try {
+      st = fs.lstatSync(cur);
+    } catch {
+      st = null;
+    }
+    if (!st) continue;
+    if (st.isSymbolicLink()) throw workspaceError(400, "symlinks are not allowed");
+    try {
+      const real = fs.realpathSync(cur);
+      if (!isPathInside(real, rootReal)) throw workspaceError(400, "path escapes workspace");
+    } catch (err) {
+      if (err?.statusCode) throw err;
+    }
+  }
+  return abs;
+}
+function workspaceDirWritable(user, projectId, relDir) {
+  if (user.role === "admin") return true;
+  const paths = allowedPathsFor(user, projectId);
+  if (!paths.length) return false;
+  if (!relDir) return true;
+  if (isPathAllowed(user, projectId, relDir) || isPathAllowed(user, projectId, `${relDir}/x`)) return true;
+  return paths.some((raw) => {
+    const pat = validateAclPattern(raw);
+    if (!pat) return false;
+    const staticPart = pat.split(/[*?]/)[0].replace(/\/+$/, "");
+    if (!staticPart) return true;
+    return pat === relDir || staticPart === relDir || staticPart.startsWith(`${relDir}/`) || relDir.startsWith(`${staticPart}/`) || pat.startsWith(`${relDir}/`);
+  });
+}
+function isBinaryContentBuffer(buf) {
+  if (!buf) return false;
+  for (let i = 0; i < buf.length; i++) {
+    if (buf[i] === 0) return true;
+  }
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    return false;
+  } catch {
+    return true;
+  }
+}
+function workspaceFileWriteAtomic(absPath, content) {
+  const dir = path.dirname(absPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = `${absPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  fs.writeFileSync(tmp, content);
+  fs.renameSync(tmp, absPath);
+}
 function workspaceFor(user, projectId) {
   return userWorkspaces.find((w) => w.projectId === projectId && w.userId === user.id) || null;
 }
@@ -1682,8 +2605,8 @@ function sanitizeBranchPart(value) {
   return out;
 }
 async function pushChangeRequest(cr, project, snapshot) {
-  const token = process.env.GITHUB_TOKEN;
   const { owner, repo } = project;
+  const token = await getGitHubToken({ owner, repo });
   const repoPath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
   const api = (pathname, opts = {}) => ghFetch(pathname, { ...opts, token });
   const conflictError = (conflicts) => {
@@ -1775,6 +2698,7 @@ async function pushChangeRequest(cr, project, snapshot) {
 
   // 8. Pull request.
   let prUrl = null;
+  let prNumber = null;
   const prRes = await api(`${repoPath}/pulls`, {
     method: "POST",
     body: {
@@ -1786,21 +2710,125 @@ async function pushChangeRequest(cr, project, snapshot) {
   });
   if (prRes.ok) {
     prUrl = prRes.data?.html_url || prRes.data?.url || null;
+    prNumber = typeof prRes.data?.number === "number" ? prRes.data.number : null;
   } else if (prRes.status === 422 && /already exists/i.test(String(prRes.data?.message || ""))) {
     const lookup = await api(
       `${repoPath}/pulls?head=${encodeURIComponent(`${owner}:${branch}`)}&state=open`,
     );
     const found = Array.isArray(lookup.data) ? lookup.data[0] : null;
     prUrl = found?.html_url || found?.url || null;
+    prNumber = typeof found?.number === "number" ? found.number : null;
   } else {
     throw new Error(ghMessage(prRes, "Could not create pull request"));
   }
-  return { branch, commitSha, prUrl };
+  return { branch, commitSha, prUrl, prNumber };
 }
 
 // ---------------------------------------------------------------------------
 // HTTP helpers
 // ---------------------------------------------------------------------------
+async function handleGithubWebhook(req, res) {
+  if (!GITHUB_WEBHOOK_SECRET) return json(res, 503, { error: "webhook secret is not configured" });
+  let raw;
+  try {
+    raw = await readRawBody(req, 2 * 1024 * 1024);
+  } catch (err) {
+    return json(res, err?.statusCode || 413, { error: err?.message || "request body too large" });
+  }
+  const sigHeader = String(req.headers["x-hub-signature-256"] || "");
+  const expected = `sha256=${crypto.createHmac("sha256", GITHUB_WEBHOOK_SECRET).update(raw).digest("hex")}`;
+  const a = Buffer.from(sigHeader);
+  const b = Buffer.from(expected);
+  if (!sigHeader || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return json(res, 401, { error: "invalid webhook signature" });
+  }
+  let payload;
+  try {
+    payload = raw.length ? JSON.parse(raw.toString("utf8")) : {};
+  } catch {
+    return json(res, 400, { error: "invalid JSON body" });
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return json(res, 400, { error: "invalid payload" });
+  }
+  const event = String(req.headers["x-github-event"] || "").toLowerCase();
+  if (event === "ping") return json(res, 200, { ok: true });
+  if (event === "pull_request") {
+    const pr = payload.pull_request && typeof payload.pull_request === "object" ? payload.pull_request : {};
+    const repoObj = payload.repository && typeof payload.repository === "object" ? payload.repository : {};
+    const fullName = String(
+      repoObj.full_name || `${repoObj.owner?.login || ""}/${repoObj.name || ""}`,
+    ).toLowerCase();
+    const [repoOwner, repoName] = fullName.split("/");
+    const project = projects.find(
+      (p) =>
+        `${String(p.owner || "").toLowerCase()}/${String(p.repo || "").toLowerCase()}` === fullName ||
+        (repoOwner && repoName && p.owner?.toLowerCase() === repoOwner && p.repo?.toLowerCase() === repoName),
+    );
+    const prUrl = pr.html_url || pr.url || null;
+    const headRef = pr.head?.ref || null;
+    let cr = null;
+    for (const candidate of changeRequests) {
+      if (project && candidate.projectId !== project.id) continue;
+      const pushed = candidate.pushed || {};
+      if (prUrl && pushed.prUrl && pushed.prUrl === prUrl) {
+        cr = candidate;
+        break;
+      }
+      if (headRef && pushed.branch && pushed.branch === headRef) {
+        cr = candidate;
+        break;
+      }
+    }
+    if (cr) {
+      const state = pr.state === "closed" ? "closed" : "open";
+      const merged = Boolean(pr.merged || pr.merged_at);
+      cr.prState = state;
+      cr.prMerged = merged;
+      cr.prNumber = typeof pr.number === "number" ? pr.number : cr.prNumber ?? null;
+      cr.prUpdatedAt = Date.now();
+      cr.updatedAt = Date.now();
+      saveChangeRequests();
+      if (merged || state === "closed") {
+        if (cr.userId) {
+          createNotification(cr.userId, {
+            type: merged ? "change.pr_merged" : "change.pr_closed",
+            title: merged ? "Pull request merged" : "Pull request closed",
+            body: merged
+              ? `Pull request #${cr.prNumber ?? ""} for your change request was merged`
+              : `Pull request #${cr.prNumber ?? ""} for your change request was closed`,
+            level: merged ? "success" : "info",
+            link: `review:${cr.id}`,
+            meta: { changeRequestId: cr.id, prNumber: cr.prNumber, prState: state, prMerged: merged },
+          });
+        }
+      }
+      auditAction(
+        null,
+        "github.webhook.pull_request",
+        project?.id || cr.projectId || null,
+        cr.id,
+        {
+          action: payload.action || null,
+          state,
+          merged,
+          number: cr.prNumber,
+          repo: fullName,
+        },
+        req,
+      );
+      broadcast({ type: "change_request_updated", changeRequestId: cr.id });
+    }
+    return json(res, 200, { ok: true });
+  }
+  try {
+    auditAction(null, `github.webhook.${event || "unknown"}`.slice(0, 80), null, null, { event: event || null }, req);
+  } catch {
+    /* webhook processing should not fail on audit */
+  }
+  return json(res, 200, { ok: true });
+}
+
 function json(res, status, body, extraHeaders) {
   const data = JSON.stringify(body);
   res.writeHead(status, {
@@ -1830,6 +2858,21 @@ async function readBody(req) {
     err.statusCode = 400;
     throw err;
   }
+}
+async function readRawBody(req, maxBytes = 2 * 1024 * 1024) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      const err = new Error("request body too large");
+      err.statusCode = 413;
+      throw err;
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
 }
 
 const MIME = {
@@ -1872,6 +2915,12 @@ async function handleApi(req, res, url) {
     return json(res, 200, { ok: true, multiUser: MULTI_USER });
   }
 
+  // GitHub webhook is public and must run before CSRF/Origin checks. It
+  // authenticates itself via the raw-body HMAC signature.
+  if (parts[1] === "github" && parts[2] === "webhook" && parts.length === 3 && method === "POST") {
+    return handleGithubWebhook(req, res);
+  }
+
   // CSRF protection: mutating requests with an Origin header must match this host.
   if (MULTI_USER && !["GET", "HEAD", "OPTIONS"].includes(method)) {
     const origin = req.headers.origin;
@@ -1899,8 +2948,16 @@ async function handleApi(req, res, url) {
   if (parts[1] === "auth") {
     const action = parts[2];
     if (action === "status" && method === "GET") {
+      const system = effectiveSystemSettings();
+      const systemPublic = { announcement: system.announcement, defaultTheme: system.defaultTheme };
       if (!MULTI_USER) {
-        return json(res, 200, { multiUser: false, authenticated: true, needsSetup: false, user: authUserSummary(localUser()) });
+        return json(res, 200, {
+          multiUser: false,
+          authenticated: true,
+          needsSetup: false,
+          user: authUserSummary(localUser()),
+          system: systemPublic,
+        });
       }
       const current = authenticate(req);
       return json(res, 200, {
@@ -1908,6 +2965,7 @@ async function handleApi(req, res, url) {
         authenticated: Boolean(current),
         needsSetup: users.length === 0,
         user: current ? authUserSummary(current) : null,
+        system: systemPublic,
       });
     }
     if (action === "setup" && method === "POST") {
@@ -1926,6 +2984,12 @@ async function handleApi(req, res, url) {
         passwordHash: hashPassword(body.password),
         role: "admin",
         active: true,
+        mfaEnabled: false,
+        mfaSecret: null,
+        mfaLastStep: 0,
+        lastLoginAt: null,
+        aiMonthlyTokenLimit: null,
+        aiMonthlyCostLimit: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -1936,7 +3000,7 @@ async function handleApi(req, res, url) {
       auditAction(created, "auth.setup", null, created.id, { username }, req);
       return json(res, 200, { user: authUserSummary(created) });
     }
-    if (action === "login" && method === "POST") {
+    if (action === "login" && parts.length === 3 && method === "POST") {
       if (!MULTI_USER) return json(res, 200, { user: authUserSummary(localUser()) });
       const body = await readBody(req);
       const username = typeof body.username === "string" ? body.username.trim() : "";
@@ -1948,18 +3012,94 @@ async function handleApi(req, res, url) {
       if (attempts.length >= LOGIN_MAX_ATTEMPTS) {
         const retryAfter = Math.max(1, Math.ceil((attempts[0] + LOGIN_WINDOW_MS - now) / 1000));
         loginAttempts.set(key, attempts);
+        recordSecurityEvent("auth.login.rate_limited", { req, username, detail: { retryAfter } });
         return json(res, 429, { error: "Too many failed login attempts", retryAfter });
       }
       const found = users.find((u) => u.username.toLowerCase() === username.toLowerCase());
       if (!found || !verifyPassword(password, found.passwordHash)) {
         attempts.push(now);
         loginAttempts.set(key, attempts);
+        recordSecurityEvent("auth.login.failed", { req, userId: found?.id || null, username: username || null });
         return json(res, 401, { error: "Invalid username or password" });
       }
-      if (found.active === false) return json(res, 403, { error: "Account is disabled" });
+      if (found.active === false) {
+        recordSecurityEvent("auth.login.disabled", { req, userId: found.id, username: found.username });
+        return json(res, 403, { error: "Account is disabled" });
+      }
+      if (found.mfaEnabled === true) {
+        loginAttempts.delete(key);
+        const challengeToken = crypto.randomBytes(32).toString("base64url");
+        mfaChallenges.set(sha256Hex(challengeToken), {
+          userId: found.id,
+          username: found.username,
+          expiresAt: now + MFA_CHALLENGE_TTL_MS,
+          attempts: 0,
+          ip,
+          userAgent: req.headers?.["user-agent"] ? String(req.headers["user-agent"]).slice(0, 512) : null,
+          rateKey: key,
+        });
+        recordSecurityEvent("auth.login.mfa_required", { req, userId: found.id, username: found.username });
+        return json(res, 200, {
+          mfaRequired: true,
+          challengeToken,
+          expiresInSeconds: Math.floor(MFA_CHALLENGE_TTL_MS / 1000),
+        });
+      }
       loginAttempts.delete(key);
+      found.lastLoginAt = Date.now();
+      found.updatedAt = found.updatedAt || Date.now();
+      saveUsers();
       startWebSession(req, res, found);
       auditAction(found, "auth.login", null, found.id, null, req);
+      recordSecurityEvent("auth.login.success", { req, userId: found.id, username: found.username });
+      return json(res, 200, { user: authUserSummary(found) });
+    }
+    if (action === "login" && parts[3] === "mfa" && method === "POST") {
+      if (!MULTI_USER) return json(res, 400, { error: "MFA is not available in legacy mode" });
+      const body = await readBody(req);
+      const challengeToken = typeof body.challengeToken === "string" ? body.challengeToken : "";
+      const code = typeof body.code === "string" ? body.code.trim() : "";
+      if (!challengeToken) return json(res, 400, { error: "challengeToken is required" });
+      const key = sha256Hex(challengeToken);
+      const challenge = mfaChallenges.get(key);
+      if (!challenge) return json(res, 401, { error: "Invalid or expired challenge" });
+      if (challenge.expiresAt <= Date.now()) {
+        mfaChallenges.delete(key);
+        return json(res, 401, { error: "Challenge expired" });
+      }
+      if (challenge.attempts >= MFA_CHALLENGE_MAX_ATTEMPTS) {
+        mfaChallenges.delete(key);
+        return json(res, 401, { error: "Too many attempts" });
+      }
+      const found = users.find((u) => u.id === challenge.userId);
+      if (!found || found.active === false) {
+        mfaChallenges.delete(key);
+        return json(res, 403, { error: "Account is disabled" });
+      }
+      const matchedStep = found.mfaEnabled
+        ? verifyTotp(found.mfaSecret, code, { lastStep: found.mfaLastStep || 0, enforceReplay: true })
+        : null;
+      if (matchedStep === null) {
+        challenge.attempts += 1;
+        recordSecurityEvent("auth.login.mfa_failed", {
+          req,
+          userId: found.id,
+          username: found.username,
+          detail: { attempts: challenge.attempts },
+        });
+        if (challenge.attempts >= MFA_CHALLENGE_MAX_ATTEMPTS) mfaChallenges.delete(key);
+        return json(res, 401, { error: "Invalid code" });
+      }
+      mfaChallenges.delete(key);
+      found.mfaLastStep = matchedStep;
+      found.lastLoginAt = Date.now();
+      found.updatedAt = Date.now();
+      saveUsers();
+      if (challenge.rateKey) loginAttempts.delete(challenge.rateKey);
+      startWebSession(req, res, found);
+      auditAction(found, "auth.login", null, found.id, { mfa: true }, req);
+      recordSecurityEvent("auth.login.mfa_success", { req, userId: found.id, username: found.username });
+      recordSecurityEvent("auth.login.success", { req, userId: found.id, username: found.username, detail: { mfa: true } });
       return json(res, 200, { user: authUserSummary(found) });
     }
     if (action === "logout" && method === "POST") {
@@ -1968,6 +3108,75 @@ async function handleApi(req, res, url) {
       clearWebSession(req, res);
       if (current) auditAction(current, "auth.logout", null, current.id, null, req);
       return json(res, 200, { ok: true });
+    }
+    if (action === "mfa" && ["setup", "enable", "disable"].includes(parts[3]) && method === "POST") {
+      const current = authenticate(req);
+      if (!current) return json(res, 401, { error: "authentication required" });
+      const mfaAction = parts[3];
+      if (mfaAction === "setup") {
+        const secret = base32Encode(crypto.randomBytes(20));
+        return json(res, 200, {
+          secret,
+          otpauthUri: otpauthUri(current.username, secret),
+          digits: 6,
+          period: 30,
+          algorithm: "SHA1",
+        });
+      }
+      const body = await readBody(req);
+      if (mfaAction === "enable") {
+        const secret = typeof body.secret === "string" ? body.secret.trim() : "";
+        const code = typeof body.code === "string" ? body.code.trim() : "";
+        const decoded = base32Decode(secret);
+        if (!decoded || decoded.length < 10) return json(res, 400, { error: "Invalid secret" });
+        const matched = verifyTotp(secret, code, { lastStep: 0, enforceReplay: false });
+        if (matched === null) return json(res, 400, { error: "Invalid code" });
+        current.mfaSecret = base32Encode(decoded);
+        current.mfaEnabled = true;
+        current.mfaLastStep = matched;
+        current.updatedAt = Date.now();
+        if (MULTI_USER) saveUsers();
+        auditAction(current, "auth.mfa.enable", null, current.id, null, req);
+        recordSecurityEvent("auth.mfa.enabled", { req, userId: current.id, username: current.username });
+        return json(res, 200, { user: authUserSummary(current) });
+      }
+      // disable
+      if (current.mfaEnabled !== true || !current.mfaSecret) {
+        return json(res, 400, { error: "MFA is not enabled" });
+      }
+      const password = typeof body.password === "string" ? body.password : "";
+      const code = typeof body.code === "string" ? body.code.trim() : "";
+      if (!verifyPassword(password, current.passwordHash)) {
+        recordSecurityEvent("auth.login.mfa_failed", {
+          req,
+          userId: current.id,
+          username: current.username,
+          detail: { action: "disable", reason: "password" },
+        });
+        return json(res, 401, { error: "Invalid password or code" });
+      }
+      const matched = verifyTotp(current.mfaSecret, code, {
+        lastStep: current.mfaLastStep || 0,
+        enforceReplay: true,
+      });
+      if (matched === null) {
+        recordSecurityEvent("auth.login.mfa_failed", {
+          req,
+          userId: current.id,
+          username: current.username,
+          detail: { action: "disable", reason: "code" },
+        });
+        return json(res, 401, { error: "Invalid password or code" });
+      }
+      current.mfaSecret = null;
+      current.mfaEnabled = false;
+      current.mfaLastStep = 0;
+      current.updatedAt = Date.now();
+      clearChallengesForUser(current.id);
+      if (MULTI_USER) saveUsers();
+      auditAction(current, "auth.mfa.disable", null, current.id, null, req);
+      recordSecurityEvent("auth.mfa.disabled", { req, userId: current.id, username: current.username });
+      return json(res, 200, { user: authUserSummary(current) });
     }
   }
 
@@ -2009,9 +3218,22 @@ async function handleApi(req, res, url) {
         passwordHash: hashPassword(body.password),
         role,
         active: true,
+        mfaEnabled: false,
+        mfaSecret: null,
+        mfaLastStep: 0,
+        lastLoginAt: null,
+        aiMonthlyTokenLimit: null,
+        aiMonthlyCostLimit: null,
         createdAt: now,
         updatedAt: now,
       };
+      const tokenLimit = parseTaskLimitField(body.aiMonthlyTokenLimit, "aiMonthlyTokenLimit");
+      const costLimit = parseTaskLimitField(body.aiMonthlyCostLimit, "aiMonthlyCostLimit");
+      if (tokenLimit.error || costLimit.error) {
+        return json(res, 400, { error: tokenLimit.error || costLimit.error });
+      }
+      if (tokenLimit.present) created.aiMonthlyTokenLimit = tokenLimit.value;
+      if (costLimit.present) created.aiMonthlyCostLimit = costLimit.value;
       users.push(created);
       saveUsers();
       auditAction(user, "user.create", null, created.id, { username, role }, req);
@@ -2038,6 +3260,21 @@ async function handleApi(req, res, url) {
           }
           target.passwordHash = hashPassword(body.password);
         }
+        const tokenLimit = parseTaskLimitField(body.aiMonthlyTokenLimit, "aiMonthlyTokenLimit");
+        const costLimit = parseTaskLimitField(body.aiMonthlyCostLimit, "aiMonthlyCostLimit");
+        if (tokenLimit.error || costLimit.error) {
+          return json(res, 400, { error: tokenLimit.error || costLimit.error });
+        }
+        if (tokenLimit.present) target.aiMonthlyTokenLimit = tokenLimit.value;
+        if (costLimit.present) target.aiMonthlyCostLimit = costLimit.value;
+        let resetMfa = false;
+        if (body.resetMfa === true) {
+          target.mfaSecret = null;
+          target.mfaEnabled = false;
+          target.mfaLastStep = 0;
+          clearChallengesForUser(target.id);
+          resetMfa = true;
+        }
         target.role = nextRole;
         target.active = nextActive;
         target.updatedAt = Date.now();
@@ -2045,8 +3282,19 @@ async function handleApi(req, res, url) {
         if (!nextActive) {
           webSessions = webSessions.filter((s) => s.userId !== target.id);
           saveWebSessions();
+          clearChallengesForUser(target.id);
         }
         auditAction(user, "user.update", null, target.id, { role: target.role, active: target.active }, req);
+        if (resetMfa) {
+          auditAction(user, "user.reset_mfa", null, target.id, { username: target.username }, req);
+          recordSecurityEvent("auth.mfa.reset", {
+            req,
+            userId: target.id,
+            username: target.username,
+            detail: { by: user.username },
+            severity: "warning",
+          });
+        }
         return json(res, 200, publicUser(target));
       }
       if (method === "DELETE") {
@@ -2071,11 +3319,340 @@ async function handleApi(req, res, url) {
   if (parts[1] === "audit" && parts.length === 2 && method === "GET") {
     if (!isAdmin) return adminDenied();
     const limitRaw = Number(url.searchParams.get("limit") || 200);
-    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(AUDIT_LIMIT, Math.floor(limitRaw)) : 200;
-    return json(res, 200, auditLog.slice(0, limit));
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(AUDIT_LIMIT, 1000, Math.floor(limitRaw)) : 200;
+    const actionFilter = (url.searchParams.get("action") || "").trim().toLowerCase();
+    const projectFilter = url.searchParams.get("projectId");
+    const actorFilter = url.searchParams.get("actorId");
+    const sinceRaw = url.searchParams.get("since");
+    const untilRaw = url.searchParams.get("until");
+    const since = sinceRaw !== null && sinceRaw !== "" && Number.isFinite(Number(sinceRaw)) ? Number(sinceRaw) : null;
+    const until = untilRaw !== null && untilRaw !== "" && Number.isFinite(Number(untilRaw)) ? Number(untilRaw) : null;
+    const q = (url.searchParams.get("q") || "").trim().toLowerCase();
+    let list = auditLog;
+    if (actionFilter) list = list.filter((e) => String(e.action || "").toLowerCase().includes(actionFilter));
+    if (projectFilter !== null && projectFilter !== "") list = list.filter((e) => e.projectId === projectFilter);
+    if (actorFilter !== null && actorFilter !== "") list = list.filter((e) => e.actorId === actorFilter);
+    if (since !== null) list = list.filter((e) => Number(e.at) >= since);
+    if (until !== null) list = list.filter((e) => Number(e.at) <= until);
+    if (q) {
+      list = list.filter((e) => {
+        const hay = `${e.actorUsername || ""}\n${e.action || ""}\n${e.targetId || ""}\n${JSON.stringify(e.detail ?? null)}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    return json(res, 200, list.slice(0, limit));
   }
 
   // ---- Projects ------------------------------------------------------------
+  // ---- Settings ------------------------------------------------------------
+  if (parts[1] === "settings" && parts.length === 2 && (method === "GET" || method === "PUT")) {
+    if (method === "GET") return json(res, 200, { settings: effectiveUserSettings(user.id) });
+    const body = await readBody(req);
+    const { patch, errors } = cleanUserSettingsPatch(body);
+    if (errors.length) return json(res, 400, { error: errors[0] });
+    const existing = settingsStore.byUser[user.id] && typeof settingsStore.byUser[user.id] === "object" ? settingsStore.byUser[user.id] : {};
+    settingsStore.byUser[user.id] = { ...existing, ...patch, updatedAt: Date.now() };
+    saveSettings();
+    return json(res, 200, { settings: effectiveUserSettings(user.id) });
+  }
+  if (parts[1] === "admin" && parts[2] === "settings" && parts.length === 3 && (method === "GET" || method === "PUT")) {
+    if (!isAdmin) return adminDenied();
+    if (method === "GET") return json(res, 200, { settings: effectiveSystemSettings() });
+    const body = await readBody(req);
+    const patch = {};
+    if (Object.prototype.hasOwnProperty.call(body, "announcement") && body.announcement !== undefined) {
+      if (typeof body.announcement !== "string" || body.announcement.length > 280) {
+        return json(res, 400, { error: "announcement must be a string <=280 characters" });
+      }
+      patch.announcement = body.announcement;
+    }
+    if (Object.prototype.hasOwnProperty.call(body, "defaultTheme") && body.defaultTheme !== undefined) {
+      if (!THEME_VALUES.includes(body.defaultTheme)) return json(res, 400, { error: "Invalid defaultTheme" });
+      patch.defaultTheme = body.defaultTheme;
+    }
+    const now = Date.now();
+    settingsStore.system = { ...effectiveSystemSettings(), ...patch, updatedAt: now };
+    saveSettings();
+    auditAction(user, "settings.system.update", null, null, patch, req);
+    return json(res, 200, { settings: effectiveSystemSettings() });
+  }
+
+  // ---- Tasks ---------------------------------------------------------------
+  if (parts[1] === "tasks") {
+    if (parts.length === 2 && method === "GET") {
+      let list = isAdmin
+        ? [...tasks]
+        : tasks.filter((t) => t.assigneeId === user.id || t.createdBy === user.id);
+      const projectFilter = url.searchParams.get("projectId");
+      const statusFilter = url.searchParams.get("status");
+      const assigneeFilter = url.searchParams.get("assigneeId");
+      if (projectFilter) list = list.filter((t) => t.projectId === projectFilter);
+      if (statusFilter) list = list.filter((t) => t.status === statusFilter);
+      if (assigneeFilter) list = list.filter((t) => t.assigneeId === assigneeFilter);
+      list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      return json(res, 200, list.map(enrichTask));
+    }
+    if (parts.length === 2 && method === "POST") {
+      if (!isAdmin) return adminDenied();
+      const body = await readBody(req);
+      const { fields, errors } = cleanTaskFields(body);
+      if (errors.length) return json(res, 400, { error: errors[0] });
+      const now = Date.now();
+      const task = {
+        id: crypto.randomUUID(),
+        title: fields.title,
+        description: fields.description,
+        projectId: fields.projectId,
+        assigneeId: fields.assigneeId,
+        createdBy: user.id,
+        status: fields.status,
+        priority: fields.priority,
+        dueDate: fields.dueDate,
+        labels: fields.labels,
+        aiTokenBudget: fields.aiTokenBudget,
+        createdAt: now,
+        updatedAt: now,
+        completedAt: fields.status === "done" ? now : null,
+      };
+      tasks.push(task);
+      saveTasks();
+      if (task.assigneeId && task.assigneeId !== user.id) {
+        createNotification(task.assigneeId, {
+          type: "task.assigned",
+          title: "Task assigned",
+          body: `${user.username} assigned you: ${task.title}`,
+          level: "info",
+          link: "tasks",
+          meta: { taskId: task.id },
+        });
+      }
+      auditAction(user, "task.create", task.projectId, task.id, { title: task.title, assigneeId: task.assigneeId }, req);
+      return json(res, 201, enrichTask(task));
+    }
+    if (parts.length === 3) {
+      const taskId = safeDecode(parts[2]);
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task) return json(res, 404, { error: "task not found" });
+      if (method === "PATCH") {
+        const body = await readBody(req);
+        if (!isAdmin) {
+          const keys = Object.keys(body);
+          if (keys.some((k) => k !== "status")) return json(res, 403, { error: "only status can be changed" });
+          if (task.assigneeId !== user.id) return json(res, 403, { error: "only the assignee can change status" });
+          if (!TASK_STATUSES.includes(body.status)) return json(res, 400, { error: "Invalid status" });
+          const prevStatus = task.status;
+          task.status = body.status;
+          task.completedAt = body.status === "done" ? (prevStatus === "done" ? task.completedAt || Date.now() : Date.now()) : null;
+          task.updatedAt = Date.now();
+          saveTasks();
+          auditAction(user, "task.update", task.projectId, task.id, { status: task.status }, req);
+          return json(res, 200, enrichTask(task));
+        }
+        const oldAssignee = task.assigneeId;
+        const { fields, errors } = cleanTaskFields(body, { existing: task });
+        if (errors.length) return json(res, 400, { error: errors[0] });
+        Object.assign(task, fields);
+        const now = Date.now();
+        task.updatedAt = now;
+        if (task.status === "done") {
+          if (!task.completedAt) task.completedAt = now;
+        } else {
+          task.completedAt = null;
+        }
+        saveTasks();
+        if (fields.assigneeId !== undefined && fields.assigneeId && fields.assigneeId !== oldAssignee && fields.assigneeId !== user.id) {
+          createNotification(fields.assigneeId, {
+            type: "task.assigned",
+            title: "Task assigned",
+            body: `${user.username} assigned you: ${task.title}`,
+            level: "info",
+            link: "tasks",
+            meta: { taskId: task.id },
+          });
+        }
+        auditAction(user, "task.update", task.projectId, task.id, { fields: Object.keys(fields) }, req);
+        return json(res, 200, enrichTask(task));
+      }
+      if (method === "DELETE") {
+        if (!isAdmin) return adminDenied();
+        tasks = tasks.filter((t) => t.id !== task.id);
+        saveTasks();
+        auditAction(user, "task.delete", task.projectId, task.id, { title: task.title }, req);
+        return json(res, 200, { ok: true });
+      }
+    }
+  }
+
+  // ---- Notifications -------------------------------------------------------
+  if (parts[1] === "notifications") {
+    if (parts.length === 2 && method === "GET") {
+      const unreadOnly = ["1", "true", "on", "yes"].includes(String(url.searchParams.get("unread") || "").toLowerCase());
+      const limitRaw = Number(url.searchParams.get("limit") || 100);
+      const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(200, Math.floor(limitRaw)) : 100;
+      const mine = notifications
+        .filter((n) => n.userId === user.id)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const unreadCount = mine.filter((n) => !n.read).length;
+      const list = (unreadOnly ? mine.filter((n) => !n.read) : mine).slice(0, limit);
+      return json(res, 200, { notifications: list, unreadCount });
+    }
+    if (parts.length === 3 && parts[2] === "read-all" && method === "POST") {
+      let changed = false;
+      for (const n of notifications) {
+        if (n.userId === user.id && !n.read) {
+          n.read = true;
+          changed = true;
+        }
+      }
+      if (changed) saveNotifications();
+      return json(res, 200, { ok: true, unreadCount: 0 });
+    }
+    if (parts.length === 4 && parts[3] === "read" && method === "POST") {
+      const id = safeDecode(parts[2]);
+      const notification = notifications.find((n) => n.id === id && n.userId === user.id);
+      if (!notification) return json(res, 404, { error: "notification not found" });
+      if (!notification.read) {
+        notification.read = true;
+        saveNotifications();
+      }
+      return json(res, 200, { notification });
+    }
+  }
+
+  // ---- Security ------------------------------------------------------------
+  if (parts[1] === "security") {
+    if (parts[2] === "events" && parts.length === 3 && method === "GET") {
+      if (!isAdmin) return adminDenied();
+      const limitRaw = Number(url.searchParams.get("limit") || 200);
+      const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(1000, Math.floor(limitRaw)) : 200;
+      const typeFilter = url.searchParams.get("type");
+      const sinceRaw = url.searchParams.get("since");
+      const since = sinceRaw !== null && sinceRaw !== "" && Number.isFinite(Number(sinceRaw)) ? Number(sinceRaw) : null;
+      let list = securityEvents;
+      if (typeFilter) list = list.filter((e) => String(e.type || "").startsWith(typeFilter));
+      if (since !== null) list = list.filter((e) => Number(e.at) >= since);
+      return json(res, 200, list.slice(0, limit));
+    }
+    if (parts[2] === "sessions" && parts.length === 3 && method === "GET") {
+      if (!isAdmin) return adminDenied();
+      pruneWebSessions();
+      saveWebSessions();
+      const rawToken = parseCookies(req).aether_session;
+      const currentHash = rawToken ? sha256Hex(rawToken) : null;
+      const list = webSessions
+        .map((s) => {
+          const owner = users.find((u) => u.id === s.userId);
+          return {
+            id: stableSessionId(s),
+            userId: s.userId,
+            username: owner?.username || null,
+            role: owner?.role || null,
+            createdAt: s.createdAt,
+            lastSeenAt: s.lastSeenAt,
+            expiresAt: s.expiresAt,
+            ip: s.ip || null,
+            userAgent: s.userAgent || null,
+            current: Boolean(currentHash && s.tokenHash === currentHash),
+          };
+        })
+        .sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
+      return json(res, 200, { sessions: list });
+    }
+    if (parts[2] === "sessions" && parts.length === 4 && method === "DELETE") {
+      if (!isAdmin) return adminDenied();
+      const sessionId = safeDecode(parts[3]);
+      const entry = webSessions.find((s) => stableSessionId(s) === sessionId);
+      if (!entry) return json(res, 404, { error: "session not found" });
+      const owner = users.find((u) => u.id === entry.userId);
+      webSessions = webSessions.filter((s) => s !== entry);
+      saveWebSessions();
+      closeSseClientsForTokenHash(entry.tokenHash);
+      auditAction(user, "security.session.revoke", null, entry.userId, { sessionId, userId: entry.userId }, req);
+      recordSecurityEvent("security.session.revoked", {
+        req,
+        userId: entry.userId,
+        username: owner?.username || null,
+        detail: { sessionId, by: user.username },
+      });
+      return json(res, 200, { ok: true });
+    }
+  }
+
+  // ---- AI usage ------------------------------------------------------------
+  if (parts[1] === "usage") {
+    if (parts[2] === "me" && parts.length === 3 && method === "GET") {
+      const month = validMonthParam(url.searchParams.get("month"));
+      if (!month) return json(res, 400, { error: "month must be YYYY-MM" });
+      return json(res, 200, computeUserUsage(user.id, month, MULTI_USER ? user : null));
+    }
+    if (parts.length === 2 && method === "GET") {
+      if (!isAdmin) return adminDenied();
+      const month = validMonthParam(url.searchParams.get("month"));
+      if (!month) return json(res, 400, { error: "month must be YYYY-MM" });
+      const userIdFilter = url.searchParams.get("userId");
+      let targetUsers;
+      if (userIdFilter) {
+        targetUsers = users.filter((u) => u.id === userIdFilter);
+        if (!targetUsers.length && !MULTI_USER && userIdFilter === "local") {
+          targetUsers = [{ id: "local", username: "local", role: "admin" }];
+        }
+        if (!targetUsers.length) return json(res, 404, { error: "user not found" });
+      } else {
+        targetUsers = MULTI_USER ? users : [{ id: "local", username: "local", role: "admin" }];
+      }
+      const rows = targetUsers.map((u) => {
+        const uu = computeUserUsage(u.id, month, MULTI_USER ? u : null);
+        return { userId: u.id, username: u.username, role: u.role, ...uu.totals, limit: uu.limit };
+      });
+      const { start, end } = monthBoundsUtc(month);
+      const ids = new Set(targetUsers.map((u) => u.id));
+      const aggRaw = { ...emptyTotals(), unpricedTokens: 0 };
+      for (const rec of usageStore.records) {
+        if (!rec || !ids.has(rec.userId) || typeof rec.at !== "number" || rec.at < start || rec.at >= end) continue;
+        addRecordToTotals(aggRaw, rec);
+      }
+      return json(res, 200, {
+        month,
+        users: rows,
+        totals: finalizeTotals(aggRaw),
+        pricing: { configured: pricingInfo().configured, models: pricingInfo().models },
+      });
+    }
+  }
+
+  // ---- System metrics ------------------------------------------------------
+  if (parts[1] === "system" && parts[2] === "metrics" && parts.length === 3 && method === "GET") {
+    if (!isAdmin) return adminDenied();
+    return json(res, 200, computeSystemMetrics());
+  }
+
+  // ---- Runtime status ------------------------------------------------------
+  if (parts[1] === "runtime" && parts[2] === "status" && parts.length === 3 && method === "GET") {
+    return json(res, 200, await terminalStatus());
+  }
+
+  // ---- GitHub status -------------------------------------------------------
+  if (parts[1] === "github" && parts[2] === "status" && parts.length === 3 && method === "GET") {
+    if (!isAdmin) return adminDenied();
+    const appConfigured = isGitHubAppConfigured();
+    const tokenConfigured = Boolean(process.env.GITHUB_TOKEN);
+    const webhookConfigured = Boolean(GITHUB_WEBHOOK_SECRET);
+    const authMode = appConfigured ? "app" : tokenConfigured ? "token" : "none";
+    const configured = authMode !== "none";
+    return json(res, 200, {
+      configured,
+      authMode,
+      apiBase: GITHUB_API_BASE,
+      appId: appConfigured ? String(process.env.GITHUB_APP_ID || "").trim() : false,
+      installationId: Boolean(String(process.env.GITHUB_APP_INSTALLATION_ID || "").trim()),
+      webhookConfigured,
+      capabilities: { app: appConfigured, webhook: webhookConfigured, branchProtection: false },
+      message: configured
+        ? `GitHub authentication configured (${authMode})`
+        : "GitHub authentication is not configured (set GitHub App credentials or GITHUB_TOKEN)",
+    });
+  }
+
   if (parts[1] === "projects") {
     if (parts.length === 2 && method === "GET") {
       const visible = isAdmin ? projects : projects.filter((p) => canAccessProject(user, p.id));
@@ -2103,7 +3680,10 @@ async function handleApi(req, res, url) {
       let defaultBranch = branchOverride || "main";
       let baseSha = null;
       try {
-        const repoRes = await ghFetch(`/repos/${encodeURIComponent(repoInfo.owner)}/${encodeURIComponent(repoInfo.repo)}`);
+        const repoRes = await ghFetch(`/repos/${encodeURIComponent(repoInfo.owner)}/${encodeURIComponent(repoInfo.repo)}`, {
+          owner: repoInfo.owner,
+          repo: repoInfo.repo,
+        });
         if (repoRes.ok && repoRes.data?.default_branch && !branchOverride) defaultBranch = repoRes.data.default_branch;
       } catch {
         /* GitHub API unavailable: continue with default branch / HEAD */
@@ -2112,6 +3692,7 @@ async function handleApi(req, res, url) {
         const ref = branchOverride || defaultBranch;
         const commitRes = await ghFetch(
           `/repos/${encodeURIComponent(repoInfo.owner)}/${encodeURIComponent(repoInfo.repo)}/commits/${encodeRefPath(ref)}`,
+          { owner: repoInfo.owner, repo: repoInfo.repo },
         );
         if (commitRes.ok && commitRes.data?.sha) baseSha = commitRes.data.sha;
       } catch {
@@ -2196,6 +3777,7 @@ async function handleApi(req, res, url) {
         try {
           const commitRes = await ghFetch(
             `/repos/${encodeURIComponent(project.owner)}/${encodeURIComponent(project.repo)}/commits/${encodeRefPath(project.defaultBranch)}`,
+            { owner: project.owner, repo: project.repo },
           );
           if (!commitRes.ok) return json(res, 502, { error: ghMessage(commitRes, "Could not resolve branch") });
           sha = commitRes.data?.sha || null;
@@ -2250,6 +3832,16 @@ async function handleApi(req, res, url) {
           permissions.push(entry);
         }
         savePermissions();
+        if (target.id !== user.id) {
+          createNotification(target.id, {
+            type: "permission.updated",
+            title: "Project permissions updated",
+            body: `Your permissions for ${project.name} were updated`,
+            level: "info",
+            link: "projects",
+            meta: { projectId, paths: cleanPaths },
+          });
+        }
         auditAction(user, "permission.update", projectId, userId, { paths: cleanPaths }, req);
         return json(res, 200, {
           projectId,
@@ -2307,6 +3899,275 @@ async function handleApi(req, res, url) {
           return json(res, 200, { files: [], summary: { files: 0, additions: 0, deletions: 0 }, unauthorized: [] });
         }
         return json(res, 200, computeWorkspaceDiff(user, project, w));
+      }
+      if (parts.length === 5 && parts[3] === "workspace" && parts[4] === "files" && method === "GET") {
+        const project = findProject(projectId);
+        if (!project) return json(res, 404, { error: "project not found" });
+        requireProjectAccess(user, project);
+        const w = ensureUserWorkspace(user, project);
+        const relDir = normalizeWorkspaceRelPath(url.searchParams.get("path") || "", { allowRoot: true });
+        const dirAbs = resolveWorkspaceFsPath(w.dir, relDir, { allowRoot: true });
+        let stat;
+        try {
+          stat = fs.statSync(dirAbs);
+        } catch {
+          return json(res, 404, { error: "path not found" });
+        }
+        if (!stat.isDirectory()) return json(res, 400, { error: "not a directory" });
+        let dirents = [];
+        try {
+          dirents = fs.readdirSync(dirAbs, { withFileTypes: true });
+        } catch {
+          dirents = [];
+        }
+        const entries = [];
+        let truncated = false;
+        for (const entry of dirents) {
+          if (IGNORED_DIRS.has(entry.name) || entry.name.toLowerCase() === ".git") continue;
+          const childAbs = path.join(dirAbs, entry.name);
+          let lstat;
+          try {
+            lstat = fs.lstatSync(childAbs);
+          } catch {
+            continue;
+          }
+          if (lstat.isSymbolicLink()) continue;
+          const isDir = lstat.isDirectory();
+          if (!isDir && !lstat.isFile()) continue;
+          if (entries.length >= MAX_WORKSPACE_LIST_ENTRIES) {
+            truncated = true;
+            break;
+          }
+          const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+          entries.push({
+            name: entry.name,
+            path: rel,
+            type: isDir ? "dir" : "file",
+            size: isDir ? 0 : lstat.size,
+            modifiedAt: lstat.mtimeMs,
+            writable: isDir ? workspaceDirWritable(user, project.id, rel) : isAdmin || isPathAllowed(user, project.id, rel),
+          });
+        }
+        entries.sort((a, b) => {
+          if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
+          return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.name.localeCompare(b.name);
+        });
+        return json(res, 200, {
+          path: relDir,
+          allowedPaths: allowedPathsFor(user, project.id),
+          entries,
+          truncated,
+        });
+      }
+      if (parts.length === 5 && parts[3] === "workspace" && parts[4] === "file" && (method === "GET" || method === "PUT" || method === "DELETE")) {
+        const project = findProject(projectId);
+        if (!project) return json(res, 404, { error: "project not found" });
+        requireProjectAccess(user, project);
+        if (method === "GET") {
+          const w = ensureUserWorkspace(user, project);
+          const rel = normalizeWorkspaceRelPath(url.searchParams.get("path") || "");
+          const abs = resolveWorkspaceFsPath(w.dir, rel);
+          let stat;
+          try {
+            stat = fs.lstatSync(abs);
+          } catch {
+            return json(res, 404, { error: "file not found" });
+          }
+          if (stat.isSymbolicLink()) return json(res, 400, { error: "symlinks are not allowed" });
+          if (stat.isDirectory()) return json(res, 400, { error: "path is a directory" });
+          if (!stat.isFile()) return json(res, 400, { error: "not a file" });
+          if (stat.size > MAX_WORKSPACE_FILE_BYTES) return json(res, 413, { error: "file too large" });
+          let buf;
+          try {
+            buf = fs.readFileSync(abs);
+          } catch {
+            return json(res, 404, { error: "file not found" });
+          }
+          const binary = isBinaryContentBuffer(buf);
+          return json(res, 200, {
+            path: rel,
+            size: stat.size,
+            modifiedAt: stat.mtimeMs,
+            binary,
+            encoding: binary ? null : "utf8",
+            content: binary ? null : buf.toString("utf8"),
+            writable: isAdmin || isPathAllowed(user, project.id, rel),
+          });
+        }
+        if (method === "PUT") {
+          const body = await readBody(req);
+          const rel = normalizeWorkspaceRelPath(body.path);
+          if (!isAdmin && !isPathAllowed(user, project.id, rel)) {
+            return json(res, 403, { error: "path not allowed", path: rel });
+          }
+          if (typeof body.content !== "string") return json(res, 400, { error: "content must be a string" });
+          if (body.content.includes("\0")) return json(res, 400, { error: "content contains invalid bytes" });
+          const byteLength = Buffer.byteLength(body.content, "utf8");
+          if (byteLength > MAX_WORKSPACE_FILE_BYTES) return json(res, 413, { error: "file too large" });
+          const w = ensureUserWorkspace(user, project);
+          const abs = resolveWorkspaceFsPath(w.dir, rel);
+          let existing = null;
+          try {
+            existing = fs.lstatSync(abs);
+          } catch {
+            existing = null;
+          }
+          if (existing && existing.isSymbolicLink()) return json(res, 400, { error: "symlinks are not allowed" });
+          if (existing && existing.isDirectory()) return json(res, 400, { error: "path is a directory" });
+          workspaceFileWriteAtomic(abs, body.content);
+          const stat = fs.statSync(abs);
+          auditAction(user, "workspace.file.write", project.id, rel, { path: rel, size: stat.size }, req);
+          return json(res, 200, {
+            ok: true,
+            file: { path: rel, size: stat.size, modifiedAt: stat.mtimeMs, writable: true },
+          });
+        }
+        // DELETE
+        const rel = normalizeWorkspaceRelPath(url.searchParams.get("path") || "");
+        if (!isAdmin && !isPathAllowed(user, project.id, rel)) {
+          return json(res, 403, { error: "path not allowed", path: rel });
+        }
+        const w = ensureUserWorkspace(user, project);
+        const abs = resolveWorkspaceFsPath(w.dir, rel);
+        let stat;
+        try {
+          stat = fs.lstatSync(abs);
+        } catch {
+          return json(res, 404, { error: "file not found" });
+        }
+        if (stat.isSymbolicLink()) return json(res, 400, { error: "symlinks are not allowed" });
+        if (stat.isDirectory()) return json(res, 400, { error: "path is a directory" });
+        fs.unlinkSync(abs);
+        auditAction(user, "workspace.file.delete", project.id, rel, { path: rel }, req);
+        return json(res, 200, { ok: true, path: rel });
+      }
+      if (parts.length === 6 && parts[3] === "workspace" && parts[4] === "file" && parts[5] === "revert" && method === "POST") {
+        const project = findProject(projectId);
+        if (!project) return json(res, 404, { error: "project not found" });
+        requireProjectAccess(user, project);
+        const body = await readBody(req);
+        const rel = normalizeWorkspaceRelPath(body.path);
+        if (!isAdmin && !isPathAllowed(user, project.id, rel)) {
+          return json(res, 403, { error: "path not allowed", path: rel });
+        }
+        const w = ensureUserWorkspace(user, project);
+        const wsAbs = resolveWorkspaceFsPath(w.dir, rel);
+        let wsStat = null;
+        try {
+          wsStat = fs.lstatSync(wsAbs);
+        } catch {
+          wsStat = null;
+        }
+        if (wsStat && wsStat.isSymbolicLink()) return json(res, 400, { error: "symlinks are not allowed" });
+        if (wsStat && wsStat.isDirectory()) return json(res, 400, { error: "path is a directory" });
+        const baseRoot = path.resolve(projectBaseDir(project.id));
+        const baseAbs = path.resolve(baseRoot, ...rel.split("/"));
+        let baseStat = null;
+        if (isPathInside(baseAbs, baseRoot)) {
+          try {
+            baseStat = fs.statSync(baseAbs);
+          } catch {
+            baseStat = null;
+          }
+        }
+        if (baseStat && baseStat.isDirectory()) return json(res, 400, { error: "path is a directory" });
+        let restored = false;
+        let deleted = false;
+        if (baseStat && baseStat.isFile()) {
+          const buf = fs.readFileSync(baseAbs);
+          workspaceFileWriteAtomic(wsAbs, buf);
+          restored = true;
+        } else if (wsStat && wsStat.isFile()) {
+          fs.unlinkSync(wsAbs);
+          deleted = true;
+        }
+        auditAction(user, "workspace.file.revert", project.id, rel, { path: rel, restored, deleted }, req);
+        return json(res, 200, { ok: true, path: rel, restored, deleted });
+      }
+      if (parts.length === 4 && parts[3] === "branches" && method === "GET") {
+        const project = findProject(projectId);
+        if (!project) return json(res, 404, { error: "project not found" });
+        requireProjectAccess(user, project);
+        let resBranches;
+        try {
+          resBranches = await ghFetch(
+            `/repos/${encodeURIComponent(project.owner)}/${encodeURIComponent(project.repo)}/branches?per_page=100`,
+            { owner: project.owner, repo: project.repo },
+          );
+        } catch (err) {
+          return json(res, 502, { error: err?.message || String(err) });
+        }
+        if (!resBranches.ok) return json(res, 502, { error: ghMessage(resBranches, "Could not list branches") });
+        if (!Array.isArray(resBranches.data)) return json(res, 502, { error: "Unexpected GitHub branches response" });
+        return json(res, 200, {
+          defaultBranch: project.defaultBranch,
+          branches: resBranches.data.map((b) => ({
+            name: b.name,
+            sha: b.commit?.sha || b.sha || "",
+            protected: Boolean(b.protected),
+          })),
+        });
+      }
+      if (parts.length === 4 && parts[3] === "pulls" && method === "GET") {
+        const project = findProject(projectId);
+        if (!project) return json(res, 404, { error: "project not found" });
+        requireProjectAccess(user, project);
+        const state = url.searchParams.get("state") || "open";
+        if (!["open", "closed", "all"].includes(state)) return json(res, 400, { error: "Invalid state" });
+        let resPulls;
+        try {
+          resPulls = await ghFetch(
+            `/repos/${encodeURIComponent(project.owner)}/${encodeURIComponent(project.repo)}/pulls?state=${state}&per_page=30&sort=updated&direction=desc`,
+            { owner: project.owner, repo: project.repo },
+          );
+        } catch (err) {
+          return json(res, 502, { error: err?.message || String(err) });
+        }
+        if (!resPulls.ok) return json(res, 502, { error: ghMessage(resPulls, "Could not list pull requests") });
+        if (!Array.isArray(resPulls.data)) return json(res, 502, { error: "Unexpected GitHub pulls response" });
+        return json(res, 200, {
+          pulls: resPulls.data.map((pr) => ({
+            number: pr.number,
+            title: pr.title || "",
+            state: pr.state || null,
+            draft: Boolean(pr.draft),
+            merged: Boolean(pr.merged ?? pr.merged_at),
+            htmlUrl: pr.html_url || pr.url || null,
+            headRef: pr.head?.ref || (typeof pr.head === "string" ? pr.head : null),
+            baseRef: pr.base?.ref || (typeof pr.base === "string" ? pr.base : null),
+            author: pr.user?.login || pr.author || null,
+            createdAt: pr.created_at || null,
+            updatedAt: pr.updated_at || null,
+          })),
+        });
+      }
+      if (parts.length === 5 && parts[3] === "terminal" && parts[4] === "exec" && method === "POST") {
+        const project = findProject(projectId);
+        if (!project) return json(res, 404, { error: "project not found" });
+        requireProjectAccess(user, project);
+        const body = await readBody(req);
+        const w = ensureUserWorkspace(user, project);
+        const result = await terminalRuntime.runCommand({
+          workspaceDir: w.dir,
+          command: body.command,
+          timeoutMs: body.timeoutMs,
+        });
+        if (!result.ok) return json(res, result.statusCode || 503, { error: result.error });
+        auditAction(
+          user,
+          "terminal.exec",
+          project.id,
+          w.id,
+          {
+            commandChars: typeof body.command === "string" ? body.command.length : 0,
+            exitCode: result.exitCode,
+            timedOut: result.timedOut,
+            durationMs: result.durationMs,
+            provider: result.provider,
+          },
+          req,
+        );
+        return json(res, 200, result);
       }
       if (parts.length === 4 && parts[3] === "sessions" && method === "POST") {
         const project = findProject(projectId);
@@ -2417,6 +4278,14 @@ async function handleApi(req, res, url) {
         };
         changeRequests.push(meta);
         saveChangeRequests();
+        notifyActiveAdmins({
+          type: "change.submitted",
+          title: "New change request",
+          body: `${user.username} submitted a change request for ${project.name}`,
+          level: "info",
+          link: `review:${crId}`,
+          meta: { changeRequestId: crId, projectId: project.id },
+        });
         auditAction(user, "change.submit", project.id, crId, { files: diff.files.length }, req);
         return json(res, 201, meta);
       }
@@ -2454,6 +4323,16 @@ async function handleApi(req, res, url) {
         cr.reviewedAt = Date.now();
         cr.updatedAt = Date.now();
         saveChangeRequests();
+        if (cr.userId) {
+          createNotification(cr.userId, {
+            type: "change.rejected",
+            title: "Change request rejected",
+            body: cr.reviewComment ? `Rejected: ${cr.reviewComment}` : "Your change request was rejected",
+            level: "warning",
+            link: `review:${cr.id}`,
+            meta: { changeRequestId: cr.id },
+          });
+        }
         auditAction(user, "change.reject", cr.projectId, cr.id, { comment: cr.reviewComment }, req);
         return json(res, 200, cr);
       }
@@ -2467,6 +4346,16 @@ async function handleApi(req, res, url) {
         cr.reviewedAt = Date.now();
         cr.updatedAt = Date.now();
         saveChangeRequests();
+        if (cr.userId) {
+          createNotification(cr.userId, {
+            type: "change.approved",
+            title: "Change request approved",
+            body: cr.reviewComment ? `Approved: ${cr.reviewComment}` : "Your change request was approved",
+            level: "success",
+            link: `review:${cr.id}`,
+            meta: { changeRequestId: cr.id },
+          });
+        }
         auditAction(user, "change.approve", cr.projectId, cr.id, { comment: cr.reviewComment }, req);
         return json(res, 200, cr);
       }
@@ -2475,7 +4364,7 @@ async function handleApi(req, res, url) {
         if (cr.status !== "approved" && cr.status !== "push_failed") {
           return json(res, 409, { error: `Cannot push a ${cr.status} change request` });
         }
-        if (!process.env.GITHUB_TOKEN) return json(res, 400, { error: "GITHUB_TOKEN is not configured" });
+        if (!isGitHubConfigured()) return json(res, 400, { error: "GitHub authentication is not configured" });
         const project = findProject(cr.projectId);
         if (!project) return json(res, 404, { error: "project not found" });
         const snapshot = readJsonFile(snapshotPathFor(cr.id), null);
@@ -2490,6 +4379,16 @@ async function handleApi(req, res, url) {
           cr.pushError = null;
           cr.updatedAt = Date.now();
           saveChangeRequests();
+          if (cr.userId) {
+            createNotification(cr.userId, {
+              type: "change.pushed",
+              title: "Change request pushed",
+              body: pushed.prUrl ? `Pushed ${pushed.branch} and opened ${pushed.prUrl}` : `Pushed branch ${pushed.branch}`,
+              level: "success",
+              link: `review:${cr.id}`,
+              meta: { changeRequestId: cr.id, branch: pushed.branch, prUrl: pushed.prUrl, prNumber: pushed.prNumber ?? null },
+            });
+          }
           auditAction(user, "change.push", cr.projectId, cr.id, pushed, req);
           return json(res, 200, cr);
         } catch (err) {
@@ -2505,6 +4404,16 @@ async function handleApi(req, res, url) {
           cr.updatedAt = Date.now();
           saveChangeRequests();
           auditAction(user, "change.push_failed", cr.projectId, cr.id, { error: cr.pushError }, req);
+          if (cr.userId) {
+            createNotification(cr.userId, {
+              type: "change.push_failed",
+              title: "Change request push failed",
+              body: cr.pushError,
+              level: "error",
+              link: `review:${cr.id}`,
+              meta: { changeRequestId: cr.id },
+            });
+          }
           return json(res, 502, { error: cr.pushError, changeRequest: cr });
         }
       }
@@ -2766,13 +4675,14 @@ async function handleApi(req, res, url) {
       send({ type: "start", repo: repoInfo.slug, branch: branch || "HEAD", target });
       let lastDownloadAt = 0;
       let lastDownloadBytes = 0;
+      const cloneToken = await getGitHubToken({ owner: repoInfo.owner, repo: repoInfo.repo });
       const zipBuf = await downloadZipBuffer(zipUrl, (received, total) => {
         const now = Date.now();
         if (now - lastDownloadAt < 200 && received - lastDownloadBytes < 1024 * 1024) return;
         lastDownloadAt = now;
         lastDownloadBytes = received;
         send({ type: "progress", phase: "download", received, total });
-      });
+      }, cloneToken);
       tempDir = path.join(
         parentDir,
         `.${folderName}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -2967,6 +4877,21 @@ async function handleApi(req, res, url) {
       const body = await readBody(req);
       const text = String(body.text || "").trim();
       if (!text) return json(res, 400, { error: "empty prompt" });
+      if (MULTI_USER) {
+        const promptMeta = sessionsMeta.find((s) => s.id === id);
+        const ownerId = promptMeta?.ownerId || user.id;
+        const owner = users.find((u) => u.id === ownerId);
+        if (owner) {
+          const usageNow = computeUserUsage(owner.id, currentUtcMonth(), owner);
+          if (usageNow.limit.exceeded) {
+            return json(res, 402, {
+              error: "AI usage budget exceeded",
+              reason: usageNow.limit.reason,
+              usage: usageNow,
+            });
+          }
+        }
+      }
       // Guard against stale or unknown session models: if the session is on an
       // OpenAI model (or we have no model state yet), switch to the preferred
       // route before sending the prompt.
@@ -3000,8 +4925,22 @@ async function handleApi(req, res, url) {
         sessionId: id,
         prompt: [{ type: "text", text }],
       })
-        .then((result) => broadcast({ type: "prompt_done", sessionId: id, result }))
-        .catch((err) => broadcast({ type: "prompt_error", sessionId: id, message: err.message || String(err), code: err.code }));
+        .then((result) => {
+          try {
+            recordUsageFromSession(id, { resultUsage: result?.usage || result?.result?.usage || null });
+          } catch (err) {
+            console.error(`Could not record usage: ${err.message}`);
+          }
+          broadcast({ type: "prompt_done", sessionId: id, result });
+        })
+        .catch((err) => {
+          try {
+            recordUsageFromSession(id);
+          } catch (usageErr) {
+            console.error(`Could not record usage: ${usageErr.message}`);
+          }
+          broadcast({ type: "prompt_error", sessionId: id, message: err.message || String(err), code: err.code });
+        });
       return json(res, 202, { accepted: true });
     }
 
@@ -3087,6 +5026,14 @@ async function handleApi(req, res, url) {
 }
 
 const server = http.createServer(async (req, res) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "same-origin");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  );
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   try {
     if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);

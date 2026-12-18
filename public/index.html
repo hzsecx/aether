@@ -1,54 +1,152 @@
 <!doctype html>
-<html lang="en" data-theme="light" data-accent="aurora">
+<html lang="en" data-theme="aether-dark" data-accent="iris">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Aether · jcode</title>
+    <meta name="color-scheme" content="dark light" />
+    <title>Aether · Developer Platform</title>
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231c1917'/%3E%3Cpath d='M32 14 46 50h-7l-3-8H28l-3 8h-7L32 14Zm0 11-4 11h8l-4-11Z' fill='%23fbfaf8'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230A0A0C'/%3E%3Cpath d='M32 13 47 51h-8l-3-8H28l-3 8h-8L32 13Zm0 12-4 11h8l-4-11Z' fill='%23818CF8'/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/styles/tokens.css" />
+    <link rel="stylesheet" href="/styles/base.css" />
+    <link rel="stylesheet" href="/styles/layout.css" />
+    <link rel="stylesheet" href="/styles/components.css" />
+    <link rel="stylesheet" href="/styles/views.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
-    <div class="app">
-      <aside class="sidebar">
-        <div class="brand">
-          <div class="brand-mark">A</div>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <div class="app" id="app-shell">
+      <!-- ============================ SIDEBAR ============================ -->
+      <aside class="sidebar" id="sidebar" aria-label="Navigation and sessions">
+        <span class="resize-handle resize-sidebar" id="resize-sidebar" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="-1"></span>
+        <div class="sidebar-head">
+          <div class="brand-mark" aria-hidden="true">A</div>
           <div class="brand-text">
             <h1>Aether</h1>
-            <p>jcode client</p>
+            <p>Developer Platform</p>
+          </div>
+          <button class="icon-btn icon-btn-sm mobile-only" id="mobile-close-sidebar" type="button" title="Close navigation" aria-label="Close navigation">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
+
+        <div class="sidebar-scroll">
+          <nav class="nav-group" aria-label="Primary">
+            <button class="nav-item active" type="button" data-view="chat" title="Chat (current session)">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5A1.5 1.5 0 0 1 4 3h8a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 12 11H7l-3 2.5V11H4a1.5 1.5 0 0 1-1.5-1.5z" /></svg>
+              <span>Chat</span>
+            </button>
+            <button class="nav-item" type="button" data-view="overview" title="Overview dashboard">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h5v5h-5zM8.5 2.5h5v3h-5zM8.5 6.5h5v7h-5zM2.5 8.5h5v5h-5z" /></svg>
+              <span>Overview</span>
+            </button>
+            <button class="nav-item" type="button" data-view="files" title="Files and editor">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3L8 4.5h4.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
+              <span>Files</span>
+            </button>
+            <button class="nav-item" type="button" data-view="changes" title="Changes and reviews">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z" /><path d="M9 2.5v3h3M6 8h4M6 10.5h4" /></svg>
+              <span>Changes</span>
+              <span class="nav-count" id="nav-changes-count"></span>
+            </button>
+            <button class="nav-item" type="button" data-view="tasks" title="Tasks board">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5l2 2 3.5-3.5M9 5h4M3 10l2 2 3.5-3.5M9 10.5h4" /></svg>
+              <span>Tasks</span>
+            </button>
+            <button class="nav-item" type="button" data-view="usage" title="AI usage">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13V7M6.5 13V3M10 13V9M13.5 13V5" /></svg>
+              <span>Usage</span>
+            </button>
+            <button class="nav-item" type="button" data-view="terminal" title="Sandboxed terminal">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5 6 8l-3.5 3.5M8 11.5h5.5" /></svg>
+              <span>Terminal</span>
+            </button>
+            <button class="nav-item" type="button" data-view="notifications" title="Notifications">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3zM6.5 14a1.5 1.5 0 0 0 3 0" /></svg>
+              <span>Notifications</span>
+              <span class="nav-count" id="nav-notif-count"></span>
+            </button>
+            <button class="nav-item" type="button" data-open-settings title="Settings">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" /><path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.8 3.8l1 1M11.2 11.2l1 1M12.2 3.8l-1 1M4.8 11.2l-1 1" /></svg>
+              <span>Settings</span>
+            </button>
+          </nav>
+
+          <div id="admin-nav" class="nav-group hidden" aria-label="Administration">
+            <div class="nav-label"><span>Administration</span></div>
+            <button class="nav-item" type="button" data-admin-tab="overview" title="Admin overview">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 13 4.5v4c0 3-2 5-5 6-3-1-5-3-5-6v-4z" /></svg>
+              <span>Administration</span>
+            </button>
+            <button class="nav-item" type="button" data-admin-tab="users" title="Users">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="5.5" r="2" /><path d="M2.5 13c0-2 1.5-3 3.5-3s3.5 1 3.5 3M11 5.5a1.6 1.6 0 0 1 0 3.2M11.5 10.2c1.2.2 2 .9 2 2.3" /></svg>
+              <span>Users</span>
+            </button>
+            <button class="nav-item" type="button" data-admin-tab="projects" title="Projects and permissions">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3L8 4.5h4.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
+              <span>Projects &amp; Permissions</span>
+            </button>
+            <button class="nav-item" type="button" data-admin-tab="changes" title="Code reviews">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z" /><path d="M6 8h4M6 10.5h4" /></svg>
+              <span>Code Reviews</span>
+              <span class="nav-count" id="nav-review-count"></span>
+            </button>
+            <button class="nav-item" type="button" data-admin-tab="security" title="Security center">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 13 4.5v4c0 3-2 5-5 6-3-1-5-3-5-6v-4z" /><path d="M8 5v3.5M8 10.5v.5" /></svg>
+              <span>Security Center</span>
+            </button>
+            <button class="nav-item" type="button" data-admin-tab="system" title="System monitoring">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 12.5h11M4 12.5V8M8 12.5V4M12 12.5V6" /></svg>
+              <span>System Monitoring</span>
+            </button>
+            <button class="nav-item" type="button" data-admin-tab="audit" title="Audit logs">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h10v10H3zM5.5 6h5M5.5 8.5h5M5.5 11h3" /></svg>
+              <span>Audit Logs</span>
+            </button>
+            <button class="nav-item" type="button" data-admin-tab="github" title="GitHub integration">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 0 0-1.7 10.7c.3 0 .4-.1.4-.3v-1c-1.5.3-1.9-.6-2-1.2-.1-.3-.5-.9-.8-1.1-.3-.1-.7-.5 0-.5.6 0 1 .6 1.2.9.7 1.1 1.7.8 2.2.7 0-.5.3-1 .5-1.2-1.8-.2-3.7-.9-3.7-4 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.3.8a5 5 0 0 1 2.6 0c1.6-1 2.3-.8 2.3-.8.5 1.1.2 1.9.1 2.1.5.5.8 1.2.8 2.1 0 3.1-1.9 3.8-3.7 4 .3.3.6.8.6 1.6v1.8c0 .2.1.3.4.3A5.5 5.5 0 0 0 8 2.5z" /></svg>
+              <span>GitHub Integration</span>
+            </button>
+          </div>
+
+          <div class="nav-section-sep"></div>
+
+          <button id="new-session" class="btn-new" type="button">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+            <span>New session</span>
+            <kbd>Ctrl N</kbd>
+          </button>
+          <button id="open-workspace" class="btn-secondary" type="button">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
+            <span>Open workspace</span>
+          </button>
+          <button id="changes-btn" class="btn-secondary hidden" type="button">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z" /><path d="M9 2.5v3h3M6 8h4M6 10.5h4" /></svg>
+            <span>Workspace changes</span>
+          </button>
+
+          <div id="projects-section" class="hidden">
+            <div class="sidebar-label">
+              <span>Projects</span>
+              <span id="project-count" class="count">0</span>
+            </div>
+            <div id="project-list" class="project-list"></div>
+          </div>
+
+          <div>
+            <div class="sidebar-label">
+              <span>Sessions</span>
+              <span id="session-count" class="count">0</span>
+            </div>
+            <input id="session-search" class="sidebar-search" type="search" placeholder="Search sessions…" aria-label="Search sessions" autocomplete="off" />
+            <div id="session-list" class="session-list"></div>
           </div>
         </div>
-
-        <button id="new-session" class="btn-new" type="button">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
-          <span>New session</span>
-          <kbd>Ctrl N</kbd>
-        </button>
-        <button id="open-workspace" class="btn-secondary" type="button">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
-          <span>Open workspace</span>
-        </button>
-        <button id="changes-btn" class="btn-secondary hidden" type="button">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z" /><path d="M9 2.5v3h3M6 8h4M6 10.5h4" /></svg>
-          <span>Changes</span>
-        </button>
-
-        <div id="projects-section" class="hidden">
-          <div class="sidebar-label">
-            <span>Projects</span>
-            <span id="project-count" class="count">0</span>
-          </div>
-          <div id="project-list" class="project-list"></div>
-        </div>
-
-        <div class="sidebar-label">
-          <span>Sessions</span>
-          <span id="session-count" class="count">0</span>
-        </div>
-        <div id="session-list" class="session-list"></div>
 
         <div class="sidebar-footer">
           <button id="attach-session" class="ghost-link" type="button">Attach session by ID</button>
@@ -58,7 +156,7 @@
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
             </button>
           </div>
-          <div class="conn">
+          <div class="conn" title="Runtime connection status">
             <span id="conn-dot" class="dot dot-pending"></span>
             <span id="conn-text">connecting…</span>
           </div>
@@ -72,76 +170,228 @@
         </div>
       </aside>
 
-      <main class="main">
-        <header class="topbar">
-          <div class="title-wrap">
-            <h2 id="session-title">Aether</h2>
-            <span id="status-pill" class="status status-idle"><span class="status-dot"></span><span id="status-text">idle</span></span>
+      <!-- ============================ MAIN COLUMN ============================ -->
+      <div class="main-col">
+        <header class="app-topbar" role="banner">
+          <button class="icon-btn mobile-only" id="mobile-menu-btn" type="button" title="Open navigation" aria-label="Open navigation">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>
+          </button>
+          <button class="icon-btn" id="sidebar-toggle" type="button" title="Toggle sidebar" aria-label="Toggle sidebar">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M6 3v10" /></svg>
+          </button>
+          <div class="brand-mini" aria-label="Aether">
+            <span class="brand-logo" aria-hidden="true">A</span>
+            <span class="brand-name">Aether</span>
           </div>
+          <div class="topbar-project" id="topbar-project" aria-label="Current project">
+            <span class="topbar-crumb" id="topbar-crumb">
+              <span class="crumb-sep">/</span>
+              <span class="crumb-main" id="topbar-project-name">No project</span>
+              <button type="button" id="topbar-session-btn" class="truncate" title="Current session"></button>
+            </span>
+            <span class="branch-chip hidden" id="topbar-branch" title="Current branch"></span>
+          </div>
+
+          <div class="topbar-search" role="search">
+            <span class="search-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3 3" /></svg>
+            </span>
+            <input id="global-search-input" type="search" placeholder="Search projects, sessions, changes…" aria-label="Global search" autocomplete="off" spellcheck="false" />
+            <kbd>Ctrl K</kbd>
+            <div id="global-search-results" class="topbar-search-results hidden" role="listbox" aria-label="Search results"></div>
+          </div>
+
           <div class="topbar-actions">
-            <button id="fork-btn" class="icon-btn" type="button" title="Fork session" aria-label="Fork session">
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <circle cx="4.5" cy="3.5" r="1.5" />
-                <circle cx="4.5" cy="12.5" r="1.5" />
-                <circle cx="11.5" cy="5" r="1.5" />
-                <path d="M4.5 5v6M11.5 6.5c0 2.5-2 3-4 3.2-1.5.2-2.5.8-3 1.3" />
-              </svg>
+            <span class="conn-pill pending" id="topbar-conn" title="Runtime connection">
+              <span class="dot"></span>
+              <span class="conn-label" id="topbar-conn-label">connecting</span>
+            </span>
+            <span class="agent-chip" id="agent-chip" title="Running agents">
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="2" /><path d="M8 2v2M8 12v2M2 8h2M12 8h2" /></svg>
+              <span id="agent-count">0 running</span>
+            </span>
+            <select id="theme-select-top" class="theme-select-top" aria-label="Theme" title="Theme">
+              <option value="aether-dark">Aether Dark</option>
+              <option value="aether-light">Aether Light</option>
+              <option value="midnight">Midnight</option>
+              <option value="graphite">Graphite</option>
+              <option value="emerald">Emerald</option>
+              <option value="nord">Nord</option>
+              <option value="high-contrast">High Contrast</option>
+            </select>
+            <button id="notif-btn" class="icon-btn notif-btn" type="button" title="Notifications" aria-label="Notifications">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3zM6.5 14a1.5 1.5 0 0 0 3 0" /></svg>
+              <span id="notif-badge" class="notif-badge hidden">0</span>
             </button>
-            <button id="export-btn" class="icon-btn" type="button" title="Export transcript" aria-label="Export transcript">
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M8 2.5v7.5m0 0 2.8-2.8M8 10 5.2 7.2M3 13h10" />
-              </svg>
+            <button id="palette-btn" class="icon-btn" type="button" title="Command palette (Ctrl K)" aria-label="Open command palette">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3" /></svg>
             </button>
-            <button id="panel-toggle" class="icon-btn" type="button" title="Toggle side panel" aria-label="Toggle side panel">
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <rect x="2" y="3" width="12" height="10" rx="2" />
-                <path d="M10 3v10" />
-              </svg>
+            <button id="mobile-inspector-btn" class="icon-btn mobile-only" type="button" title="Toggle inspector" aria-label="Toggle inspector">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M10 3v10" /></svg>
+            </button>
+            <button class="user-chip" id="topbar-user" type="button" title="Account menu" aria-label="Account menu">
+              <span class="avatar-mini" id="topbar-avatar">A</span>
+              <span class="user-chip-name" id="topbar-username">local</span>
             </button>
           </div>
         </header>
 
-        <section id="chat" class="chat">
-          <div id="empty-state" class="empty-state">
-            <div class="empty-mark">A</div>
-            <h3>What are we building?</h3>
-            <p>Connected to the Jcode runtime. Ask for changes, explanations, or a plan and watch the work unfold here.</p>
-            <div class="suggestions">
-              <button class="suggestion" type="button" data-prompt="Explain this repository's architecture in a concise map.">Map this repo</button>
-              <button class="suggestion" type="button" data-prompt="Find a bug or rough edge in this project and fix it.">Find &amp; fix a bug</button>
-              <button class="suggestion" type="button" data-prompt="Write tests for the most important module here.">Write tests</button>
-              <button class="suggestion" type="button" data-prompt="Summarize what changed recently and what to do next.">Summarize changes</button>
-            </div>
-          </div>
-          <div id="messages" class="messages"></div>
-        </section>
-
-        <footer class="composer-wrap">
-          <div id="command-menu" class="command-menu hidden"></div>
-          <div class="composer">
-            <textarea id="prompt" rows="1" placeholder="Message Aether…"></textarea>
-            <div class="composer-bar">
-              <div class="composer-controls">
-                <select id="model-select" class="control-select" title="Model" aria-label="Model"></select>
-                <select id="effort-select" class="control-select" title="Reasoning effort" aria-label="Reasoning effort"></select>
-                <button class="preset-btn" type="button" data-model="deepseek-v4.1-flash" title="Switch to DeepSeek via OpenCode Go">DeepSeek</button>
+        <main class="main" id="main-content" tabindex="-1">
+          <!-- ======================= CHAT VIEW ======================= -->
+          <section class="view view-chat active" id="view-chat" aria-label="AI chat">
+            <div class="view-header">
+              <div class="title-wrap">
+                <h2 id="session-title">Aether</h2>
+                <span id="status-pill" class="status status-idle"><span class="status-dot"></span><span id="status-text">idle</span></span>
               </div>
-              <div class="composer-actions">
-                <button id="cancel-btn" class="btn-stop hidden" type="button">Stop</button>
-                <button id="send-btn" class="btn-send" type="button" title="Send (Enter)" aria-label="Send">
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.5m0 0L4.5 7M8 3.5 11.5 7" /></svg>
+              <div class="topbar-actions">
+                <button id="fork-btn" class="icon-btn" type="button" title="Fork session" aria-label="Fork session">
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <circle cx="4.5" cy="3.5" r="1.5" />
+                    <circle cx="4.5" cy="12.5" r="1.5" />
+                    <circle cx="11.5" cy="5" r="1.5" />
+                    <path d="M4.5 5v6M11.5 6.5c0 2.5-2 3-4 3.2-1.5.2-2.5.8-3 1.3" />
+                  </svg>
+                </button>
+                <button id="export-btn" class="icon-btn" type="button" title="Export transcript" aria-label="Export transcript">
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M8 2.5v7.5m0 0 2.8-2.8M8 10 5.2 7.2M3 13h10" />
+                  </svg>
+                </button>
+                <button id="panel-toggle" class="icon-btn" type="button" title="Toggle side panel" aria-label="Toggle side panel">
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <rect x="2" y="3" width="12" height="10" rx="2" />
+                    <path d="M10 3v10" />
+                  </svg>
+                </button>
+                <button id="chat-fullscreen-btn" class="icon-btn" type="button" title="Distraction-free mode" aria-label="Toggle distraction-free mode">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></svg>
                 </button>
               </div>
             </div>
-          </div>
-          <div class="composer-hint">
-            <span>Enter to send · Shift+Enter for a new line</span>
-            <span>Type / for commands</span>
-          </div>
-        </footer>
-      </main>
+            <button id="jump-latest" class="jump-latest hidden" type="button">↓ Jump to latest</button>
+            <section id="chat" class="chat" aria-label="Conversation">
+              <div id="empty-state" class="empty-state">
+                <div class="empty-mark">A</div>
+                <h3>What are we building?</h3>
+                <p>Connected to the Jcode runtime. Ask for changes, explanations, or a plan and watch the work unfold here.</p>
+                <div class="suggestions">
+                  <button class="suggestion" type="button" data-prompt="Explain this repository's architecture in a concise map.">Map this repo</button>
+                  <button class="suggestion" type="button" data-prompt="Find a bug or rough edge in this project and fix it.">Find &amp; fix a bug</button>
+                  <button class="suggestion" type="button" data-prompt="Write tests for the most important module here.">Write tests</button>
+                  <button class="suggestion" type="button" data-prompt="Summarize what changed recently and what to do next.">Summarize changes</button>
+                </div>
+              </div>
+              <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+            </section>
+            <footer class="composer-wrap">
+              <div id="command-menu" class="command-menu hidden"></div>
+              <div class="composer">
+                <textarea id="prompt" rows="1" placeholder="Message Aether…  ( / commands · @ files · Alt+K to focus )" aria-label="Message composer"></textarea>
+                <div class="composer-bar">
+                  <div class="composer-controls">
+                    <select id="model-select" class="control-select" title="Model" aria-label="Model"></select>
+                    <select id="effort-select" class="control-select" title="Reasoning effort" aria-label="Reasoning effort"></select>
+                    <button class="preset-btn" type="button" data-model="deepseek-v4.1-flash" title="Switch to DeepSeek via OpenCode Go">DeepSeek</button>
+                  </div>
+                  <div class="composer-actions">
+                    <span class="ctx-chip" id="composer-ctx" title="Context usage">
+                      <span id="composer-ctx-text">0%</span>
+                      <span class="ctx-bar"><span id="composer-ctx-fill" style="width: 0%"></span></span>
+                    </span>
+                    <button id="cancel-btn" class="btn-stop hidden" type="button">Stop</button>
+                    <button id="send-btn" class="btn-send" type="button" title="Send (Enter)" aria-label="Send">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.5m0 0L4.5 7M8 3.5 11.5 7" /></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="composer-hint">
+                <span>Enter to send · Shift+Enter new line · Alt+K focus composer</span>
+                <span>Type / for commands</span>
+              </div>
+            </footer>
+          </section>
 
-      <aside class="inspector">
+          <!-- ======================= OVERVIEW VIEW ======================= -->
+          <section class="view" id="view-overview" aria-label="Overview dashboard">
+            <div class="view-scroll">
+              <div class="view-scroll-inner" id="overview-root"></div>
+            </div>
+          </section>
+
+          <!-- ======================= FILES / EDITOR VIEW ======================= -->
+          <section class="view" id="view-files" aria-label="Files and editor">
+            <div class="view-page-head" style="padding: 14px 20px 0; margin-bottom: 10px">
+              <div>
+                <h1>Files</h1>
+                <p>Browse and edit your workspace files. Writes are permission-checked by the server.</p>
+              </div>
+              <div class="row" style="margin-left: auto">
+                <select id="files-project-select" class="input input-sm" aria-label="Project" style="width: auto"></select>
+                <button id="files-refresh" class="btn-ghost btn-sm" type="button">Refresh</button>
+                <button id="files-open-changes" class="btn-ghost btn-sm" type="button">View diff</button>
+              </div>
+            </div>
+            <div id="files-root" class="files-layout"></div>
+          </section>
+
+          <!-- ======================= CHANGES VIEW ======================= -->
+          <section class="view" id="view-changes" aria-label="Changes and reviews">
+            <div class="view-scroll">
+              <div class="view-scroll-inner" id="changes-view-root"></div>
+            </div>
+          </section>
+
+          <!-- ======================= TASKS VIEW ======================= -->
+          <section class="view" id="view-tasks" aria-label="Tasks">
+            <div class="view-scroll">
+              <div class="view-scroll-inner" id="tasks-root"></div>
+            </div>
+          </section>
+
+          <!-- ======================= USAGE VIEW ======================= -->
+          <section class="view" id="view-usage" aria-label="AI usage">
+            <div class="view-scroll">
+              <div class="view-scroll-inner" id="usage-root"></div>
+            </div>
+          </section>
+
+          <!-- ======================= TERMINAL VIEW ======================= -->
+          <section class="view" id="view-terminal" aria-label="Terminal">
+            <div class="view-page-head" style="padding: 14px 20px 0; margin-bottom: 10px">
+              <div>
+                <h1>Terminal</h1>
+                <p>Sandboxed workspace command console. Only available when the backend enables it.</p>
+              </div>
+              <div class="row" style="margin-left: auto">
+                <span id="terminal-status" class="badge">checking…</span>
+                <button id="terminal-clear" class="btn-ghost btn-sm" type="button">Clear output</button>
+              </div>
+            </div>
+            <div id="terminal-root" class="terminal-view"></div>
+          </section>
+
+          <!-- ======================= NOTIFICATIONS VIEW ======================= -->
+          <section class="view" id="view-notifications" aria-label="Notifications">
+            <div class="view-scroll">
+              <div class="view-scroll-inner" id="notifications-root"></div>
+            </div>
+          </section>
+        </main>
+
+        <footer class="statusbar" aria-label="Status bar">
+          <span class="sb-item"><span class="sb-dot pending" id="sb-conn-dot"></span><span id="sb-conn-text">connecting</span></span>
+          <span class="sb-item" id="sb-workspace"></span>
+          <span class="spacer"></span>
+          <span class="sb-item" id="sb-session"></span>
+          <button class="sb-item clickable" type="button" id="sb-shortcuts" title="Keyboard shortcuts">? shortcuts</button>
+        </footer>
+      </div>
+
+      <!-- ============================ INSPECTOR ============================ -->
+      <aside class="inspector" id="inspector" aria-label="Context inspector">
+        <span class="resize-handle resize-inspector" id="resize-inspector" role="separator" aria-orientation="vertical" aria-label="Resize inspector" tabindex="-1"></span>
         <section class="panel">
           <div class="panel-head"><span>Context</span><span id="ctx-state" class="muted small"></span></div>
           <div class="context-row">
@@ -157,6 +407,11 @@
             </div>
             <div id="turn-usage" class="usage-list"></div>
           </div>
+        </section>
+
+        <section class="panel" id="agent-panel">
+          <div class="panel-head"><span>Agent</span><span id="agent-health" class="muted small"></span></div>
+          <div id="agent-info" class="usage-list"></div>
         </section>
 
         <section class="panel">
@@ -189,47 +444,62 @@
               <svg class="icon-moon" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M13 9.6A5.5 5.5 0 0 1 6.4 3 5.5 5.5 0 1 0 13 9.6Z" />
               </svg>
-              <span id="theme-label">Light</span>
+              <span id="theme-label">Aether Dark</span>
             </button>
-            <div class="accent-row" id="accent-row">
-              <button data-accent="aurora" class="swatch swatch-aurora" type="button" title="Indigo"></button>
-              <button data-accent="ember" class="swatch swatch-ember" type="button" title="Amber"></button>
-              <button data-accent="mint" class="swatch swatch-mint" type="button" title="Green"></button>
-              <button data-accent="rose" class="swatch swatch-rose" type="button" title="Rose"></button>
+            <div class="accent-row" id="accent-row" role="group" aria-label="Accent color">
+              <button data-accent="iris" class="swatch swatch-iris" type="button" title="Iris" aria-label="Iris accent"></button>
+              <button data-accent="emerald" class="swatch swatch-emerald" type="button" title="Emerald" aria-label="Emerald accent"></button>
+              <button data-accent="amber" class="swatch swatch-amber" type="button" title="Amber" aria-label="Amber accent"></button>
+              <button data-accent="rose" class="swatch swatch-rose" type="button" title="Rose" aria-label="Rose accent"></button>
+              <button data-accent="violet" class="swatch swatch-violet" type="button" title="Violet" aria-label="Violet accent"></button>
+              <button data-accent="cyan" class="swatch swatch-cyan" type="button" title="Cyan" aria-label="Cyan accent"></button>
             </div>
           </div>
+          <button class="btn-ghost btn-sm" type="button" id="inspector-settings-btn" style="margin-top: 8px">All settings…</button>
         </section>
       </aside>
     </div>
 
+    <!-- ============================ AUTH SCREEN ============================ -->
     <div id="auth-screen" class="auth-screen hidden">
       <form id="auth-form" class="auth-card" novalidate>
         <div class="auth-brand">
-          <div class="brand-mark">A</div>
+          <div class="brand-mark" aria-hidden="true">A</div>
           <div class="brand-text">
             <h1>Aether</h1>
-            <p>jcode client</p>
+            <p>Developer Platform</p>
           </div>
         </div>
+        <div id="auth-announcement" class="auth-announcement hidden" role="status"></div>
         <h2 id="auth-title">Sign in to Aether</h2>
         <p id="auth-subtitle" class="muted small">Sign in with your account to continue.</p>
-        <div class="auth-field">
+        <div class="auth-field" id="auth-username-row">
           <label for="auth-username">Username</label>
-          <input id="auth-username" type="text" autocomplete="username" spellcheck="false" autofocus />
+          <input id="auth-username" type="text" autocomplete="username" spellcheck="false" autocapitalize="none" autofocus />
         </div>
-        <div class="auth-field">
+        <div class="auth-field" id="auth-password-row">
           <label for="auth-password">Password</label>
-          <input id="auth-password" type="password" autocomplete="current-password" />
+          <div class="auth-password-wrap">
+            <input id="auth-password" type="password" autocomplete="current-password" />
+            <button id="auth-toggle-password" class="auth-eye" type="button" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
         </div>
         <div id="auth-confirm-row" class="auth-field hidden">
           <label for="auth-confirm">Confirm password</label>
           <input id="auth-confirm" type="password" autocomplete="new-password" />
         </div>
+        <div id="auth-mfa-row" class="auth-field hidden">
+          <label for="auth-mfa-code">Authentication code</label>
+          <input id="auth-mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code" />
+          <span class="auth-mfa-hint">Enter the code from your authenticator app.</span>
+        </div>
         <div id="auth-error" class="auth-error hidden" role="alert"></div>
         <button id="auth-submit" class="btn-primary auth-submit" type="submit">Sign in</button>
+        <button id="auth-back-btn" class="ghost-link auth-back hidden" type="button">← Back to sign in</button>
       </form>
     </div>
 
+    <!-- ============================ CHANGES MODAL ============================ -->
     <div id="changes-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="changes-modal-title">
       <div class="modal-card modal-card-wide" role="document">
         <div class="modal-head">
@@ -244,6 +514,10 @@
         <div class="changes-body">
           <div class="changes-side">
             <div id="changes-summary" class="changes-summary muted small"></div>
+            <div class="changes-toolbar">
+              <input id="changes-filter" class="ws-input" type="search" placeholder="Filter files…" aria-label="Filter changed files" autocomplete="off" />
+              <button id="changes-collapse-all" class="btn-ghost btn-sm" type="button" title="Collapse all diffs">Collapse</button>
+            </div>
             <div id="changes-files" class="changes-files"></div>
           </div>
           <div class="changes-main">
@@ -253,19 +527,20 @@
           </div>
         </div>
         <div class="changes-composer">
-          <input id="submit-message" class="ws-input" type="text" placeholder="Describe your change…" autocomplete="off" />
+          <input id="submit-message" class="ws-input" type="text" placeholder="Describe your change…" autocomplete="off" aria-label="Change description" />
           <button id="submit-btn" class="btn-primary" type="button">Submit for review</button>
         </div>
         <div id="submit-status" class="ws-status hidden" role="status" aria-live="polite"></div>
       </div>
     </div>
 
+    <!-- ============================ ADMIN MODAL ============================ -->
     <div id="admin-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
       <div class="modal-card modal-card-wide admin-card" role="document">
         <div class="modal-head">
           <div>
             <h2 id="admin-modal-title">Admin</h2>
-            <p class="muted small">Manage users, projects, change requests and audit history.</p>
+            <p class="muted small">Manage users, projects, change requests, security and system health.</p>
           </div>
           <button id="admin-close" class="icon-btn" type="button" title="Close" aria-label="Close admin panel">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
@@ -274,28 +549,52 @@
         <div class="modal-tabs" role="tablist" aria-label="Admin sections">
           <button id="admin-tab-users" class="modal-tab active" type="button" role="tab" aria-selected="true">Users</button>
           <button id="admin-tab-projects" class="modal-tab" type="button" role="tab" aria-selected="false">Projects</button>
-          <button id="admin-tab-changes" class="modal-tab" type="button" role="tab" aria-selected="false">Changes</button>
+          <button id="admin-tab-changes" class="modal-tab" type="button" role="tab" aria-selected="false">Reviews</button>
           <button id="admin-tab-audit" class="modal-tab" type="button" role="tab" aria-selected="false">Audit</button>
+          <button id="admin-tab-security" class="modal-tab" type="button" role="tab" aria-selected="false">Security</button>
+          <button id="admin-tab-github" class="modal-tab" type="button" role="tab" aria-selected="false">GitHub</button>
+          <button id="admin-tab-usage" class="modal-tab" type="button" role="tab" aria-selected="false">Usage</button>
+          <button id="admin-tab-system" class="modal-tab" type="button" role="tab" aria-selected="false">System</button>
+          <button id="admin-tab-settings" class="modal-tab" type="button" role="tab" aria-selected="false">System Settings</button>
         </div>
 
         <section id="admin-panel-users" class="modal-panel admin-panel" role="tabpanel" aria-labelledby="admin-tab-users">
+          <div class="table-toolbar">
+            <input id="admin-users-filter" class="ws-input" type="search" placeholder="Filter users…" aria-label="Filter users" autocomplete="off" />
+            <select id="admin-users-role-filter" class="ws-input" aria-label="Filter by role" style="width: auto">
+              <option value="">All roles</option>
+              <option value="admin">admin</option>
+              <option value="developer">developer</option>
+            </select>
+            <select id="admin-users-status-filter" class="ws-input" aria-label="Filter by status" style="width: auto">
+              <option value="">All statuses</option>
+              <option value="active">active</option>
+              <option value="inactive">inactive</option>
+            </select>
+            <span id="admin-users-count" class="muted small"></span>
+          </div>
           <div id="admin-users" class="admin-list"></div>
           <div class="admin-form">
-            <input id="new-user-username" class="ws-input" type="text" placeholder="Username" autocomplete="off" spellcheck="false" />
-            <input id="new-user-password" class="ws-input" type="password" placeholder="Password (min 10 chars)" autocomplete="new-password" />
-            <select id="new-user-role" class="ws-input" aria-label="Role">
+            <input id="new-user-username" class="ws-input" type="text" placeholder="Username" autocomplete="off" spellcheck="false" aria-label="New username" />
+            <input id="new-user-password" class="ws-input" type="password" placeholder="Password (min 10 chars)" autocomplete="new-password" aria-label="New user password" />
+            <select id="new-user-role" class="ws-input" aria-label="Role" style="flex: 0 0 120px">
               <option value="developer">developer</option>
               <option value="admin">admin</option>
             </select>
             <button id="new-user-btn" class="btn-primary" type="button">Add user</button>
           </div>
+          <div id="admin-users-status" class="ws-status hidden" role="status" aria-live="polite"></div>
         </section>
 
         <section id="admin-panel-projects" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-projects">
+          <div class="table-toolbar">
+            <input id="admin-projects-filter" class="ws-input" type="search" placeholder="Filter projects…" aria-label="Filter projects" autocomplete="off" />
+            <span id="admin-projects-count" class="muted small"></span>
+          </div>
           <div id="admin-projects" class="admin-list"></div>
           <div class="admin-form">
-            <input id="new-project-name" class="ws-input" type="text" placeholder="Display name (optional)" autocomplete="off" />
-            <input id="new-project-repo" class="ws-input ws-mono" type="text" placeholder="owner/repo or GitHub URL" autocomplete="off" spellcheck="false" />
+            <input id="new-project-name" class="ws-input" type="text" placeholder="Display name (optional)" autocomplete="off" aria-label="Project name" />
+            <input id="new-project-repo" class="ws-input ws-mono" type="text" placeholder="owner/repo or GitHub URL" autocomplete="off" spellcheck="false" aria-label="Repository" />
             <button id="new-project-btn" class="btn-primary" type="button">Add project</button>
           </div>
           <div class="admin-subsection">
@@ -304,15 +603,29 @@
               <select id="permission-project" class="ws-input" aria-label="Permission project"></select>
               <select id="permission-user" class="ws-input" aria-label="Permission user"></select>
             </div>
-            <textarea id="permission-paths" class="ws-input ws-mono" rows="3" placeholder="Comma or newline separated globs, e.g. src/**, README.md" spellcheck="false"></textarea>
+            <textarea id="permission-paths" class="ws-input ws-mono" rows="3" placeholder="Comma or newline separated globs, e.g. src/**, README.md" spellcheck="false" aria-label="Allowed path patterns"></textarea>
+            <div class="settings-note">Writable paths (globs). Globs are validated by the server when saved. The server enforces these permissions on every file write.</div>
             <div class="admin-actions-row">
               <button id="permission-save" class="btn-primary" type="button">Save permissions</button>
+              <span id="permission-status" class="muted small"></span>
             </div>
             <div id="permission-list" class="permission-list"></div>
           </div>
         </section>
 
         <section id="admin-panel-changes" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-changes">
+          <div class="table-toolbar">
+            <input id="admin-changes-filter" class="ws-input" type="search" placeholder="Search change requests…" aria-label="Search change requests" autocomplete="off" />
+            <select id="admin-changes-status-filter" class="ws-input" aria-label="Filter by status" style="width: auto">
+              <option value="">All statuses</option>
+              <option value="pending">pending</option>
+              <option value="approved">approved</option>
+              <option value="rejected">rejected</option>
+              <option value="pushed">pushed</option>
+              <option value="push_failed">push_failed</option>
+            </select>
+            <span id="admin-changes-count" class="muted small"></span>
+          </div>
           <div class="admin-changes-layout">
             <div id="admin-changes" class="admin-list"></div>
             <div class="admin-change-review">
@@ -320,7 +633,7 @@
                 <div class="muted small">Select a change request to review.</div>
               </div>
               <div class="admin-review-controls">
-                <textarea id="change-review-comment" class="ws-input" rows="2" placeholder="Review comment (optional)" spellcheck="false"></textarea>
+                <textarea id="change-review-comment" class="ws-input" rows="2" placeholder="Review comment (optional)" spellcheck="false" aria-label="Review comment"></textarea>
                 <div class="admin-actions-row">
                   <button id="change-approve-btn" class="btn-primary" type="button">Approve</button>
                   <button id="change-reject-btn" class="btn-ghost" type="button">Reject</button>
@@ -333,11 +646,42 @@
         </section>
 
         <section id="admin-panel-audit" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-audit">
+          <div class="table-toolbar">
+            <input id="admin-audit-filter" class="ws-input" type="search" placeholder="Search action, actor, target, detail…" aria-label="Search audit log" autocomplete="off" />
+            <input id="admin-audit-action-filter" class="ws-input" type="text" placeholder="Action prefix (e.g. auth.)" aria-label="Filter by action" autocomplete="off" />
+            <select id="admin-audit-limit" class="ws-input" aria-label="Audit limit" style="width: auto">
+              <option value="200">200 entries</option>
+              <option value="500">500 entries</option>
+              <option value="1000">1000 entries</option>
+            </select>
+            <span id="admin-audit-count" class="muted small"></span>
+          </div>
           <div id="admin-audit" class="admin-list"></div>
+        </section>
+
+        <section id="admin-panel-security" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-security">
+          <div id="admin-security"></div>
+        </section>
+
+        <section id="admin-panel-github" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-github">
+          <div id="admin-github"></div>
+        </section>
+
+        <section id="admin-panel-usage" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-usage">
+          <div id="admin-usage"></div>
+        </section>
+
+        <section id="admin-panel-system" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-system">
+          <div id="admin-system"></div>
+        </section>
+
+        <section id="admin-panel-settings" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-settings">
+          <div id="admin-settings"></div>
         </section>
       </div>
     </div>
 
+    <!-- ============================ WORKSPACE MODAL ============================ -->
     <div id="workspace-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="workspace-modal-title">
       <div class="modal-card" role="document">
         <div class="modal-head">
@@ -357,7 +701,7 @@
 
         <section id="workspace-panel-local" class="modal-panel" role="tabpanel" aria-labelledby="workspace-tab-local">
           <div class="ws-field">
-            <label for="workspace-path">Folder path</label>
+            <label for="workspace-path" class="field-label">Folder path</label>
             <div class="ws-path-row">
               <button id="workspace-up" class="btn-ghost" type="button" title="Parent folder" aria-label="Parent folder">↑</button>
               <input id="workspace-path" class="ws-input ws-mono" type="text" spellcheck="false" autocomplete="off" placeholder="C:\Users\..." />
@@ -381,17 +725,17 @@
 
         <section id="workspace-panel-clone" class="modal-panel hidden" role="tabpanel" aria-labelledby="workspace-tab-clone">
           <div class="ws-field">
-            <label for="workspace-repo">GitHub repository</label>
+            <label for="workspace-repo" class="field-label">GitHub repository</label>
             <input id="workspace-repo" class="ws-input ws-mono" type="text" spellcheck="false" autocomplete="off" placeholder="owner/repo or https://github.com/owner/repo" />
           </div>
 
           <div class="ws-grid">
             <div class="ws-field">
-              <label for="workspace-branch">Branch (optional)</label>
+              <label for="workspace-branch" class="field-label">Branch (optional)</label>
               <input id="workspace-branch" class="ws-input ws-mono" type="text" spellcheck="false" autocomplete="off" placeholder="default branch" />
             </div>
             <div class="ws-field">
-              <label for="workspace-parent">Destination parent folder</label>
+              <label for="workspace-parent" class="field-label">Destination parent folder</label>
               <div class="ws-parent-row">
                 <input id="workspace-parent" class="ws-input ws-mono" type="text" spellcheck="false" autocomplete="off" placeholder="Clone destination" />
                 <button id="workspace-parent-pick" class="btn-ghost" type="button">Browse</button>
@@ -415,6 +759,171 @@
       </div>
     </div>
 
-    <div id="toast" class="toast hidden"></div>
+    <!-- ============================ SETTINGS MODAL ============================ -->
+    <div id="settings-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+      <div class="modal-card settings-card" role="document">
+        <div class="modal-head">
+          <div>
+            <h2 id="settings-modal-title">Settings</h2>
+            <p class="muted small">Preferences sync to your account via the server. <span id="settings-save-state" class="settings-save-state"></span></p>
+          </div>
+          <button id="settings-close" class="icon-btn" type="button" title="Close" aria-label="Close settings">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
+        <div class="settings-layout">
+          <nav class="settings-nav" aria-label="Settings sections">
+            <button type="button" class="active" data-settings-tab="appearance">Appearance</button>
+            <button type="button" data-settings-tab="layout">Layout</button>
+            <button type="button" data-settings-tab="editor">Editor</button>
+            <button type="button" data-settings-tab="notifications">Notifications</button>
+            <button type="button" data-settings-tab="shortcuts">Keyboard Shortcuts</button>
+            <button type="button" data-settings-tab="account">Account &amp; Security</button>
+          </nav>
+          <div class="settings-content">
+            <section class="settings-section active" id="settings-section-appearance">
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Theme</span><span class="settings-row-desc">Applies across all views. Seven built-in themes.</span></div>
+                <div class="settings-row-control">
+                  <select id="settings-theme" class="ws-input" aria-label="Theme">
+                    <option value="aether-dark">Aether Dark</option>
+                    <option value="aether-light">Aether Light</option>
+                    <option value="midnight">Midnight</option>
+                    <option value="graphite">Graphite</option>
+                    <option value="emerald">Emerald</option>
+                    <option value="nord">Nord</option>
+                    <option value="high-contrast">High Contrast</option>
+                  </select>
+                </div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Accent color</span><span class="settings-row-desc">Used for actions, focus rings and highlights.</span></div>
+                <div class="settings-row-control">
+                  <select id="settings-accent" class="ws-input" aria-label="Accent color">
+                    <option value="iris">Iris</option>
+                    <option value="emerald">Emerald</option>
+                    <option value="amber">Amber</option>
+                    <option value="rose">Rose</option>
+                    <option value="violet">Violet</option>
+                    <option value="cyan">Cyan</option>
+                  </select>
+                </div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Density</span><span class="settings-row-desc">Controls base UI text size and spacing density.</span></div>
+                <div class="settings-row-control">
+                  <select id="settings-density" class="ws-input" aria-label="Density">
+                    <option value="comfortable">Comfortable</option>
+                    <option value="compact">Compact</option>
+                    <option value="spacious">Spacious</option>
+                  </select>
+                </div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Font size</span><span class="settings-row-desc">Base UI font size (11–18 px).</span></div>
+                <div class="settings-row-control"><input id="settings-font-size" class="ws-input" type="number" min="11" max="18" step="1" aria-label="Font size" /></div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Reduce motion</span><span class="settings-row-desc">Minimize animations and transitions.</span></div>
+                <div class="settings-row-control"><label class="check-row"><input id="settings-reduce-motion" type="checkbox" /> Reduce motion</label></div>
+              </div>
+            </section>
+
+            <section class="settings-section" id="settings-section-layout">
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Sidebar width</span><span class="settings-row-desc">Drag the sidebar edge or set a value (180–420 px).</span></div>
+                <div class="settings-row-control"><input id="settings-sidebar-width" class="ws-input" type="number" min="180" max="420" aria-label="Sidebar width" /></div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Inspector width</span><span class="settings-row-desc">Drag the inspector edge or set a value (220–560 px).</span></div>
+                <div class="settings-row-control"><input id="settings-inspector-width" class="ws-input" type="number" min="220" max="560" aria-label="Inspector width" /></div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Bottom panel height</span><span class="settings-row-desc">Reserved for the terminal/output panel (120–500 px).</span></div>
+                <div class="settings-row-control"><input id="settings-bottom-height" class="ws-input" type="number" min="120" max="500" aria-label="Bottom panel height" /></div>
+              </div>
+            </section>
+
+            <section class="settings-section" id="settings-section-editor">
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Word wrap</span><span class="settings-row-desc">Wrap long lines in the workspace editor.</span></div>
+                <div class="settings-row-control"><label class="check-row"><input id="settings-word-wrap" type="checkbox" /> Enable word wrap</label></div>
+              </div>
+              <div class="note settings-note">The editor is a local textarea-based editor with server-enforced permissions. No language server or IntelliSense is claimed.</div>
+            </section>
+
+            <section class="settings-section" id="settings-section-notifications">
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Desktop notifications</span><span class="settings-row-desc">Show browser notifications for new events when permitted.</span></div>
+                <div class="settings-row-control"><label class="check-row"><input id="settings-desktop-notif" type="checkbox" /> Enable desktop notifications</label></div>
+              </div>
+              <div id="settings-notif-perm" class="settings-note"></div>
+            </section>
+
+            <section class="settings-section" id="settings-section-shortcuts">
+              <div class="shortcut-list">
+                <div class="shortcut-row"><span>Command palette</span><span><kbd>Ctrl</kbd> + <kbd>K</kbd></span></div>
+                <div class="shortcut-row"><span>Focus composer</span><span><kbd>Alt</kbd> + <kbd>K</kbd></span></div>
+                <div class="shortcut-row"><span>New session</span><span><kbd>Ctrl</kbd> + <kbd>N</kbd></span></div>
+                <div class="shortcut-row"><span>Global search</span><span><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></span></div>
+                <div class="shortcut-row"><span>Save editor file</span><span><kbd>Ctrl</kbd> + <kbd>S</kbd></span></div>
+                <div class="shortcut-row"><span>Close dialog / cancel</span><span><kbd>Esc</kbd></span></div>
+                <div class="shortcut-row"><span>Send message</span><span><kbd>Enter</kbd></span></div>
+                <div class="shortcut-row"><span>New line in composer</span><span><kbd>Shift</kbd> + <kbd>Enter</kbd></span></div>
+              </div>
+              <div class="settings-note">Ctrl+K now opens the command palette (previously focused the composer). Composer focus moved to Alt+K.</div>
+            </section>
+
+            <section class="settings-section" id="settings-section-account">
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Account</span><span class="settings-row-desc" id="settings-account-text">—</span></div>
+                <div class="settings-row-control"><button id="settings-logout-btn" class="btn-ghost" type="button">Log out</button></div>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Two-factor authentication (TOTP)</span><span class="settings-row-desc" id="settings-mfa-status">—</span></div>
+                <div class="settings-row-control"><button id="mfa-setup-btn" class="btn-primary btn-sm" type="button">Set up MFA</button></div>
+              </div>
+              <div id="settings-mfa-success" class="ws-status hidden" role="status"></div>
+              <div id="settings-mfa-error" class="ws-status error hidden" role="alert"></div>
+              <div id="mfa-setup-box" class="mfa-panel hidden">
+                <div class="settings-row-label">1. Add this secret to your authenticator app</div>
+                <div id="mfa-secret" class="mfa-secret"></div>
+                <div class="mfa-uri" id="mfa-uri"></div>
+                <div class="settings-row-label">2. Enter the 6-digit code from your app</div>
+                <div class="row">
+                  <input id="mfa-code" class="ws-input" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code" aria-label="MFA code" style="width: 140px" />
+                  <button id="mfa-enable-btn" class="btn-primary btn-sm" type="button">Enable MFA</button>
+                  <button id="mfa-setup-cancel" class="btn-ghost btn-sm" type="button">Cancel</button>
+                </div>
+              </div>
+              <div id="mfa-disable-box" class="mfa-panel hidden">
+                <div class="settings-row-label">Disable MFA</div>
+                <div class="row-wrap">
+                  <input id="mfa-disable-password" class="ws-input" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current password" style="width: 190px" />
+                  <input id="mfa-disable-code" class="ws-input" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code" aria-label="Current MFA code" style="width: 130px" />
+                  <button id="mfa-disable-btn" class="btn-ghost btn-sm danger" type="button">Disable MFA</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================ COMMAND PALETTE ============================ -->
+    <div id="palette-overlay" class="modal-overlay palette-overlay hidden" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div class="palette-card" role="document">
+        <div class="palette-input-row">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3 3" /></svg>
+          <input id="palette-input" type="text" placeholder="Type a command or search…" aria-label="Command palette input" autocomplete="off" spellcheck="false" />
+          <kbd>Esc</kbd>
+        </div>
+        <div id="palette-list" class="palette-list" role="listbox" aria-label="Commands"></div>
+        <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div>
+      </div>
+    </div>
+
+    <div id="mobile-backdrop" class="mobile-backdrop"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </body>
 </html>

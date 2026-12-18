@@ -51,6 +51,14 @@ Required values:
 - `AETHER_COOKIE_SECURE=1`
 - `AETHER_DATA_DIR`, `AETHER_REPOS_DIR`, `AETHER_WORKSPACES_DIR`, `AETHER_USER_WORKSPACES_DIR`, `AETHER_CWD`, `JCODE_HOME` as in the example
 
+Optional additions:
+
+- **GitHub App auth:** set `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH` (or `GITHUB_APP_PRIVATE_KEY`) and optionally `GITHUB_APP_INSTALLATION_ID`. Aether signs short-lived RS256 installation tokens; `GITHUB_TOKEN` remains the fallback. Set `GITHUB_WEBHOOK_SECRET` and point the GitHub App webhook at `https://your-host/api/github/webhook` to receive PR merges/close events.
+- **Usage cost estimates:** set `AETHER_MODEL_PRICES` JSON in USD per 1M tokens; no prices are invented when unset. Token budgets are always enforced from actual recorded token usage.
+- **Sandboxed terminal console:** install Docker or Podman, then set `AETHER_TERMINAL_RUNTIME=auto` (or `docker`/`podman`). Commands run in a one-off container with only the user workspace mounted, no network by default, dropped capabilities and resource limits. The workspace is mounted read-only by default; `AETHER_TERMINAL_WRITABLE=1` opts into writes and bypasses per-path write ACL inside the container (change requests still reject unauthorized paths). This is a command console, not an interactive PTY.
+
+Users can enable TOTP MFA from Settings. Admins can reset a user's MFA and manage token/cost budgets, tasks, security events, active sessions, GitHub status and system metrics in the Admin panel.
+
 Check that Jcode runs as the service user before starting the unit:
 
 ```bash
@@ -118,7 +126,7 @@ If `git` is unavailable on the server, download the repository zip from GitHub a
 
 All mutable state lives under `/var/lib/aether`:
 
-- `data/` (users, sessions, projects, permissions, workspaces metadata, change requests, audit log)
+- `data/` (users, web sessions, settings, projects, permissions, workspaces metadata, change requests, tasks, notifications, security events, usage records, audit log)
 - `repos/` (base snapshots; can be re-downloaded, but keeps approvals fast)
 - `user-workspaces/` (developer working copies)
 
@@ -134,6 +142,8 @@ Store backups outside the VPS and test a restore before relying on them. Keep `/
 
 - Aether launches `jcode` with `--no-selfdev` and sets `JCODE_NO_TELEMETRY=1` by default. Opt back in with `AETHER_ALLOW_SELFDEV=1` or `AETHER_JCODE_TELEMETRY=1` only if you really need them. See `docs/jcode-notes.md` for verified Jcode 1.10 flags and isolation guidance.
 - Jcode runs as the `aether` service user. Path ACL and change review are enforced by Aether's API, but the agent's `bash` tool still runs with that user's filesystem permissions. For hard multi-tenant isolation, run one Aether/Jcode instance per container or OS user later; do not give the `aether` user access to unrelated host data.
+- The optional terminal console is the exception for interactive commands: it runs one-off container commands, never a host shell. Keep `AETHER_TERMINAL_RUNTIME` disabled unless Docker/Podman is available and keep `AETHER_TERMINAL_WRITABLE=0` unless you accept that container commands can write anywhere in that user's workspace.
+- TOTP secrets are stored server-side in `users.json` (mode should stay `600`); protect `/var/lib/aether` and backups accordingly. Use a dedicated GitHub App over a long-lived PAT where possible, and keep webhook secrets/private keys out of the repository.
 - Keep `.env`, tokens and private keys outside `/opt/aether`; the repository `.gitignore` excludes them.
 - `AETHER_COOKIE_SECURE=1` requires HTTPS; make sure Nginx sends `X-Forwarded-Proto: https`.
 - GitHub pushes only happen after an admin approves a change request and clicks Push. Use branch protection on `main` so the bot token cannot bypass review.

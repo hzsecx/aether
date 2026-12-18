@@ -157,6 +157,7 @@ let wsCloneBusy = false;
 let eventSource = null;
 let authState = { multiUser: false, user: null, needsSetup: false };
 let authBusy = false;
+let mfaState = { active: false, challengeToken: "", username: "" };
 let projects = [];
 let activeProjectId = null;
 let activeWorkspacePath = "";
@@ -164,8 +165,10 @@ let projectOpenBusy = false;
 let changesOpen = false;
 let changesData = null;
 let changesSelectedPath = null;
+let changesCollapsed = false;
 let changesLoadToken = 0;
 let submitBusy = false;
+let changesFilter = "";
 
 // Admin panel state
 let adminOpen = false;
@@ -520,6 +523,8 @@ function applyUpdate(s, u, opts = {}) {
           rawInput: u.rawInput,
           rawOutput: u.rawOutput,
           content: u.content,
+          ts: Date.now(),
+          startedAt: Date.now(),
           _dirty: true,
         };
         s.items.push(item);
@@ -527,6 +532,11 @@ function applyUpdate(s, u, opts = {}) {
       } else {
         for (const key of ["title", "kind", "status", "rawInput", "rawOutput", "content"]) {
           if (u[key] !== undefined) item[key] = u[key];
+        }
+        if (item.status === "completed" || item.status === "failed") {
+          if (item.startedAt && !item.durationMs) item.durationMs = Math.max(0, Date.now() - item.startedAt);
+        } else if (item.status === "in_progress" || item.status === "pending") {
+          item.startedAt = item.startedAt || Date.now();
         }
         item._dirty = true;
       }
@@ -743,18 +753,40 @@ function applyServerEvent(s, ev) {
 // ---------------------------------------------------------------------------
 function toolIconSvg(kind) {
   switch (kind) {
+    case "read_file":
     case "read":
+    case "readfile":
       return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>`;
+    case "write":
+    case "write_file":
+    case "writefile":
+      return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3M6 9h4M8 7v4"/></svg>`;
     case "edit":
+    case "edit_file":
+    case "editfile":
       return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 13.5 5.5 6 13H3v-3z"/></svg>`;
     case "delete":
       return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3h4v1.5M5 4.5l.6 8h4.8l.6-8"/></svg>`;
     case "move":
       return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M3 8l2.5-2.5M3 8l2.5 2.5M13 8l-2.5-2.5M13 8l-2.5 2.5"/></svg>`;
     case "search":
+    case "grep":
+    case "find":
       return `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/></svg>`;
     case "execute":
+    case "bash":
+    case "shell":
+    case "terminal":
       return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5 6.5 8 3 11.5M8 11.5h5"/></svg>`;
+    case "git":
+      return `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.4"/><circle cx="4.5" cy="12.5" r="1.4"/><circle cx="11.5" cy="5" r="1.4"/><path d="M4.5 5v6M11.5 6.4c0 2.4-2 2.9-4 3.1"/></svg>`;
+    case "mcp":
+      return `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2"/><path d="M8 2v4M8 10v4M2 8h4M10 8h4"/></svg>`;
+    case "skill":
+      return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 9.4 6.2 13.5 8 9.4 9.4 8 13.5 6.6 9.4 2.5 8l4.1-1.8z"/></svg>`;
+    case "subagent":
+    case "task":
+      return `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="5" r="2"/><circle cx="11" cy="5" r="2"/><path d="M2.5 13c0-2 1.2-3 2.5-3s2.5 1 2.5 3M8.5 13c0-2 1.2-3 2.5-3s2.5 1 2.5 3"/></svg>`;
     case "think":
       return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 9.5 6.5 13.5 8 9.5 9.5 8 13.5 6.5 9.5 2.5 8 6.5 6.5z"/></svg>`;
     case "fetch":
@@ -794,12 +826,22 @@ function updateAssistantEl(item, root = item._el) {
 function createAssistantEl(item) {
   const wrap = document.createElement("div");
   wrap.className = "msg assistant";
+  const bodyWrap = document.createElement("div");
+  bodyWrap.className = "assistant-body";
+  const meta = document.createElement("div");
+  meta.className = "msg-meta";
+  if (!item.ts) item.ts = Date.now();
+  const s = activeSession();
+  const modelName = s ? getOption(s, "model")?.currentValue || "" : "";
+  meta.innerHTML = `<span class="msg-role">Aether</span>${modelName ? `<span class="msg-model">${escapeHtml(modelName)}</span>` : ""}<span>${escapeHtml(formatClock(item.ts))}</span><button class="msg-action" type="button" data-copy-msg="1" title="Copy message">Copy</button>`;
+  bodyWrap.appendChild(meta);
   const body = document.createElement("div");
-  body.className = "assistant-body";
+  body.className = "assistant-content";
   const md = document.createElement("div");
   md.className = "md";
   body.appendChild(md);
-  wrap.append(makeAvatar(), body);
+  bodyWrap.appendChild(body);
+  wrap.append(makeAvatar(), bodyWrap);
   updateAssistantEl(item, wrap);
   return wrap;
 }
@@ -872,17 +914,20 @@ function createToolEl(s, item) {
   const card = document.createElement("div");
   card.className = `tool-card status-${status}${open ? " open" : ""}`;
   card.dataset.toolId = String(item.id);
+  const effectiveKind = String(item.kind || "other").toLowerCase();
   const head = document.createElement("button");
   head.className = "tool-head";
   head.type = "button";
-  head.innerHTML = `<span class="tool-icon">${toolIconSvg(item.kind)}</span><span class="tool-name">${escapeHtml(item.title)}</span><span class="tool-kind">${escapeHtml(item.kind || "")}</span><span class="tool-status">${escapeHtml(status.replace("_", " "))}</span><span class="tool-chevron">▸</span>`;
+  head.setAttribute("aria-expanded", open ? "true" : "false");
+  const dur = item.durationMs != null ? formatDuration(item.durationMs / 1000) : "";
+  head.innerHTML = `<span class="tool-icon">${toolIconSvg(effectiveKind)}</span><span class="tool-name">${escapeHtml(item.title)}</span>${dur ? `<span class="tool-duration">${escapeHtml(dur)}</span>` : ""}<span class="tool-kind">${escapeHtml(item.kind || "")}</span><span class="tool-status">${escapeHtml(status.replace("_", " "))}</span><span class="tool-chevron">▸</span>`;
   card.appendChild(head);
   if (open) {
     const body = document.createElement("div");
     body.className = "tool-body";
     const sections = [];
-    if (inputText) sections.push(`<div><div class="tool-section-label">Input</div><pre class="tool-pre">${escapeHtml(inputText)}</pre></div>`);
-    if (output) sections.push(`<div><div class="tool-section-label">Output</div><pre class="tool-pre">${escapeHtml(output)}</pre></div>`);
+    if (inputText) sections.push(`<div><div class="tool-section-label">Input<button class="tool-copy" type="button" data-copy-tool="1">Copy</button></div><pre class="tool-pre">${escapeHtml(inputText)}</pre></div>`);
+    if (output) sections.push(`<div><div class="tool-section-label">Output<button class="tool-copy" type="button" data-copy-tool="1">Copy</button></div><pre class="tool-pre">${escapeHtml(output)}</pre></div>`);
     if (error) sections.push(`<div><div class="tool-section-label">Error</div><pre class="tool-pre error">${escapeHtml(error)}</pre></div>`);
     if (!sections.length) sections.push(`<div class="muted small">No details reported.</div>`);
     body.innerHTML = sections.join("");
@@ -901,6 +946,7 @@ function createItemEl(s, item) {
       const bubble = document.createElement("div");
       bubble.className = "bubble-user";
       bubble.textContent = item.text;
+      if (!item.ts) item.ts = Date.now();
       wrap.appendChild(bubble);
       return wrap;
     }
@@ -1019,6 +1065,7 @@ function syncMessages(forceRebuild = false) {
     }
   }
   if (stick) chat.scrollTop = chat.scrollHeight;
+  updateJumpLatest();
   return pending;
 }
 
@@ -1062,37 +1109,111 @@ function formatTime(ms) {
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+function formatClock(ms) {
+  if (!ms) return "";
+  try {
+    return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
 function renderSessionList() {
-  const sorted = [...metaSessions].sort((a, b) => b.updatedAt - a.updatedAt);
-  el.sessionCount.textContent = String(sorted.length);
+  const sortedAll = [...metaSessions].sort((a, b) => b.updatedAt - a.updatedAt);
+  el.sessionCount.textContent = String(sortedAll.length);
+  const query = (el.sessionSearch?.value || "").trim().toLowerCase();
+  const pins = readPins();
+  const sorted = sortedAll.filter((m) => {
+    if (!query) return true;
+    return String(m.title || "").toLowerCase().includes(query) || String(m.id).toLowerCase().includes(query);
+  });
   if (!sorted.length) {
-    el.sessionList.innerHTML = `<div class="muted small" style="padding:8px 9px">No sessions yet.</div>`;
+    el.sessionList.innerHTML = `<div class="muted small" style="padding:8px 9px">${query ? "No sessions match your search." : "No sessions yet."}</div>`;
     return;
   }
-  el.sessionList.innerHTML = sorted
-    .map((m) => {
+  const pinned = sorted.filter((m) => pins.has(m.id));
+  const rest = sorted.filter((m) => !pins.has(m.id));
+  const groups = [];
+  if (pinned.length) groups.push({ label: "Pinned", items: pinned });
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const day = 86400000;
+  const buckets = { Today: [], Yesterday: [], "Last 7 days": [], Older: [] };
+  for (const m of rest) {
+    const t = m.updatedAt || m.createdAt || 0;
+    if (t >= startOfToday) buckets.Today.push(m);
+    else if (t >= startOfToday - day) buckets.Yesterday.push(m);
+    else if (t >= startOfToday - 7 * day) buckets["Last 7 days"].push(m);
+    else buckets.Older.push(m);
+  }
+  for (const [label, items] of Object.entries(buckets)) {
+    if (items.length) groups.push({ label, items });
+  }
+  const renderItem = (m) => {
       const s = sessions.get(m.id);
       const active = m.id === activeId;
+      const pinnedFlag = pins.has(m.id);
+      let localTitle = "";
+      try {
+        localTitle = JSON.parse(localStorage.getItem("aether-session-titles") || "{}")[m.id] || "";
+      } catch {
+        localTitle = "";
+      }
+      const shownTitle = localTitle || m.title || "Session";
       return `<div class="session-item ${active ? "active" : ""}" data-session-id="${escapeHtml(m.id)}" role="button" tabindex="0">
-        <div class="s-title">${s?.busy ? `<span class="live-dot"></span>` : ""}<span>${escapeHtml(m.title || "Session")}</span><button class="s-delete" data-delete-id="${escapeHtml(m.id)}" title="Forget session" type="button">✕</button></div>
-        <div class="s-sub"><span>${escapeHtml(m.id.slice(-10))}</span><span>${formatTime(m.updatedAt)}</span></div>
+        <div class="s-title">${s?.busy ? `<span class="live-dot" title="Agent running"></span>` : ""}${pinnedFlag ? `<span class="pin-mark" title="Pinned">★</span>` : ""}<span>${escapeHtml(shownTitle)}</span>
+          <button class="s-act" data-pin-id="${escapeHtml(m.id)}" title="${pinnedFlag ? "Unpin session" : "Pin session"}" type="button" aria-label="${pinnedFlag ? "Unpin session" : "Pin session"}">${pinnedFlag ? "★" : "☆"}</button>
+          <button class="s-act" data-rename-id="${escapeHtml(m.id)}" title="Rename session" type="button" aria-label="Rename session">✎</button>
+          <button class="s-act" data-fork-id="${escapeHtml(m.id)}" title="Fork session" type="button" aria-label="Fork session">⑂</button>
+          <button class="s-delete" data-delete-id="${escapeHtml(m.id)}" title="Forget session (removes it from this server)" type="button" aria-label="Forget session">✕</button>
+        </div>
+        <div class="s-sub"><span>${escapeHtml(m.id.slice(-10))}</span>${m.projectId ? `<span>${escapeHtml(projectLabelSafe(m.projectId))}</span>` : ""}<span>${formatTime(m.updatedAt)}</span></div>
       </div>`;
-    })
+  };
+  el.sessionList.innerHTML = groups
+    .map((g) => `<div class="session-group-label">${escapeHtml(g.label)}</div>${g.items.map(renderItem).join("")}`)
     .join("");
+}
+
+function readPins() {
+  try {
+    const arr = JSON.parse(localStorage.getItem("aether-pinned-sessions") || "[]");
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writePins(set) {
+  try {
+    localStorage.setItem("aether-pinned-sessions", JSON.stringify([...set]));
+  } catch {
+    /* ignore */
+  }
+}
+
+function projectLabelSafe(projectId) {
+  const p = projects.find((x) => x.id === projectId) || adminProjectsCache.find((x) => x.id === projectId);
+  return p ? p.name || `${p.owner}/${p.repo}` : "";
 }
 
 function renderTopbar() {
   updateWorkspaceLabel();
   const s = activeSession();
-  if (!s) return;
+  if (!s) {
+    updateChrome();
+    return;
+  }
   el.sessionTitle.textContent = s.title || "Aether";
+  const activity = deriveAgentActivity(s);
   const status = s.busy ? "working" : s.stopReason === "failure" ? "error" : "idle";
   el.statusPill.className = `status ${status === "working" ? "status-busy" : status === "error" ? "status-error" : "status-idle"}`;
-  el.statusText.textContent = status;
+  el.statusText.textContent = activity;
   el.sendBtn.disabled = s.busy;
   el.cancelBtn.classList.toggle("hidden", !s.busy);
   el.forkBtn.disabled = !s.id || s.busy;
   document.title = `${s.title || "Aether"} · Aether`;
+  updateChrome();
 }
 
 function getOption(s, id) {
@@ -1295,10 +1416,27 @@ function setAuthError(message) {
 
 function showAuthScreen() {
   const setup = Boolean(authState.needsSetup);
+  mfaState = { active: false, challengeToken: "", username: "" };
   el.authTitle.textContent = setup ? "Set up Aether" : "Sign in to Aether";
   el.authSubtitle.textContent = setup ? "Create the first administrator account to get started." : "Sign in with your account to continue.";
   el.authSubmit.textContent = setup ? "Create admin account" : "Sign in";
   el.authConfirmRow.classList.toggle("hidden", !setup);
+  const userRow = $("#auth-username-row");
+  const passRow = $("#auth-password-row");
+  if (userRow) userRow.classList.remove("hidden");
+  if (passRow) passRow.classList.remove("hidden");
+  const mfaRow = $("#auth-mfa-row");
+  if (mfaRow) mfaRow.classList.add("hidden");
+  const backBtn = $("#auth-back-btn");
+  if (backBtn) backBtn.classList.add("hidden");
+  const mfaCode = $("#auth-mfa-code");
+  if (mfaCode) mfaCode.value = "";
+  const announcement = $("#auth-announcement");
+  if (announcement) {
+    const msg = authState.system?.announcement || "";
+    announcement.textContent = msg;
+    announcement.classList.toggle("hidden", !msg);
+  }
   if (!setup) el.authConfirm.value = "";
   el.authPassword.autocomplete = setup ? "new-password" : "current-password";
   el.authSubmit.disabled = false;
@@ -1315,6 +1453,10 @@ function hideAuthScreen() {
 async function handleAuthSubmit(event) {
   event?.preventDefault?.();
   if (authBusy) return;
+  if (mfaState.active) {
+    await handleMfaSubmit();
+    return;
+  }
   const setup = Boolean(authState.needsSetup);
   const username = el.authUsername.value.trim();
   const password = el.authPassword.value;
@@ -1323,8 +1465,17 @@ async function handleAuthSubmit(event) {
     setAuthError("Enter a username and password.");
     return;
   }
+  if (!setup && password.length < 1) {
+    setAuthError("Enter your password.");
+    return;
+  }
   if (setup && confirm && confirm !== password) {
     setAuthError("Passwords do not match.");
+    return;
+  }
+  if (setup && password.length < 10) {
+    // Still let the server validate authoritatively, but surface a clear inline message.
+    setAuthError("Password must be at least 10 characters.");
     return;
   }
   authBusy = true;
@@ -1333,6 +1484,25 @@ async function handleAuthSubmit(event) {
   try {
     const path = setup ? "/api/auth/setup" : "/api/auth/login";
     const data = await api(path, { method: "POST", body: JSON.stringify({ username, password }) });
+    if (!setup && data && data.mfaRequired) {
+      mfaState = { active: true, challengeToken: data.challengeToken || "", username };
+      const userRow = $("#auth-username-row");
+      const passRow = $("#auth-password-row");
+      if (userRow) userRow.classList.add("hidden");
+      if (passRow) passRow.classList.add("hidden");
+      el.authConfirmRow.classList.add("hidden");
+      const mfaRow = $("#auth-mfa-row");
+      if (mfaRow) mfaRow.classList.remove("hidden");
+      const backBtn = $("#auth-back-btn");
+      if (backBtn) backBtn.classList.remove("hidden");
+      el.authTitle.textContent = "Two-step verification";
+      el.authSubtitle.textContent = "Enter the 6-digit code from your authenticator app for this account.";
+      el.authSubmit.textContent = "Verify code";
+      el.authPassword.value = "";
+      const mfaCode = $("#auth-mfa-code");
+      if (mfaCode) setTimeout(() => mfaCode.focus(), 0);
+      return;
+    }
     authState.user = data.user || null;
     authState.needsSetup = false;
     el.authPassword.value = "";
@@ -1340,11 +1510,47 @@ async function handleAuthSubmit(event) {
     hideAuthScreen();
     await startApp();
   } catch (err) {
-    setAuthError(err.message || "Authentication failed");
+    const msg = err.status === 429 && err.data?.retryAfter ? `Too many attempts. Try again in ${err.data.retryAfter}s.` : err.message || "Authentication failed";
+    setAuthError(msg);
   } finally {
     authBusy = false;
     el.authSubmit.disabled = false;
   }
+}
+
+async function handleMfaSubmit() {
+  const codeInput = $("#auth-mfa-code");
+  const code = (codeInput?.value || "").trim();
+  if (!/^\d{6}$/.test(code)) {
+    setAuthError("Enter the 6-digit code from your authenticator app.");
+    return;
+  }
+  authBusy = true;
+  el.authSubmit.disabled = true;
+  setAuthError("");
+  try {
+    const data = await api("/api/auth/login/mfa", {
+      method: "POST",
+      body: JSON.stringify({ challengeToken: mfaState.challengeToken, code }),
+    });
+    authState.user = data.user || null;
+    authState.needsSetup = false;
+    mfaState = { active: false, challengeToken: "", username: "" };
+    if (codeInput) codeInput.value = "";
+    el.authPassword.value = "";
+    hideAuthScreen();
+    await startApp();
+  } catch (err) {
+    setAuthError(err.message || "Invalid code");
+  } finally {
+    authBusy = false;
+    el.authSubmit.disabled = false;
+  }
+}
+
+function resetMfaStep() {
+  mfaState = { active: false, challengeToken: "", username: "" };
+  showAuthScreen();
 }
 
 function applyUserUi() {
@@ -1359,6 +1565,8 @@ function applyUserUi() {
   el.revealWorkspace.classList.toggle("hidden", !isAdmin());
   el.projectsSection.classList.toggle("hidden", !multi);
   updateProjectUi();
+  updateChrome();
+  updateSettingsAccountUi();
 }
 
 function resetClientState() {
@@ -1390,11 +1598,13 @@ function resetClientState() {
 }
 
 async function logout() {
+  window.__aetherLoggedOut = true;
   try {
     await api("/api/auth/logout", { method: "POST", body: "{}" });
   } catch {
     /* ignore logout errors */
   }
+  clearTimeout(connectEvents._retryTimer);
   if (eventSource) {
     try {
       eventSource.close();
@@ -1404,6 +1614,7 @@ async function logout() {
     eventSource = null;
   }
   authState.user = null;
+  resetFeatureState();
   resetClientState();
   applyUserUi();
   showAuthScreen();
@@ -1419,6 +1630,8 @@ function updateProjectUi() {
       : "Review your workspace changes and submit them for approval.";
   }
   updateWorkspaceLabel();
+  updateChrome();
+  syncFilesProjectSelect();
 }
 
 async function loadProjects() {
@@ -1436,6 +1649,7 @@ async function loadProjects() {
   }
   renderProjectList();
   updateProjectUi();
+  refreshOverviewIfVisible();
 }
 
 function renderProjectList() {
@@ -1535,17 +1749,45 @@ function renderPatchHtml(patch) {
   const text = String(patch || "");
   if (!text) return `<div class="muted small">No diff text.</div>`;
   const lines = text.split("\n");
-  const html = lines
-    .map((line) => {
-      let cls = "diff-line";
-      if (line.startsWith("+++") || line.startsWith("---")) cls += " diff-meta";
-      else if (line.startsWith("@@")) cls += " diff-hunk";
-      else if (line.startsWith("+")) cls += " diff-add";
-      else if (line.startsWith("-")) cls += " diff-del";
-      return `<span class="${cls}">${escapeHtml(line) || " "}</span>`;
-    })
-    .join("");
-  return `<pre class="diff-view">${html}</pre>`;
+  let oldLn = 0;
+  let newLn = 0;
+  let truncated = false;
+  let added = 0;
+  let removed = 0;
+  const maxRows = 2500;
+  const rows = [];
+  for (const line of lines) {
+    if (rows.length >= maxRows) {
+      truncated = true;
+      break;
+    }
+    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      oldLn = Number(hunk[1]) || 0;
+      newLn = Number(hunk[2]) || 0;
+      rows.push(`<div class="diff-line diff-hunk"><span class="ln"></span><span class="ln-b"></span><span class="marker">@@</span><span class="code">${escapeHtml(line)}</span></div>`);
+      continue;
+    }
+    if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ") || line.startsWith("new file") || line.startsWith("deleted file") || line.startsWith("similarity") || line.startsWith("rename ")) {
+      rows.push(`<div class="diff-line diff-meta"><span class="ln"></span><span class="ln-b"></span><span class="marker"></span><span class="code">${escapeHtml(line)}</span></div>`);
+      continue;
+    }
+    if (line.startsWith("+")) {
+      added++;
+      rows.push(`<div class="diff-line diff-add"><span class="ln">${oldLn || ""}</span><span class="ln-b">${newLn || ""}</span><span class="marker">+</span><span class="code">${escapeHtml(line.slice(1))}</span></div>`);
+      newLn = newLn ? newLn + 1 : 0;
+    } else if (line.startsWith("-")) {
+      removed++;
+      rows.push(`<div class="diff-line diff-del"><span class="ln">${oldLn || ""}</span><span class="ln-b">${newLn || ""}</span><span class="marker">−</span><span class="code">${escapeHtml(line.slice(1))}</span></div>`);
+      oldLn = oldLn ? oldLn + 1 : 0;
+    } else {
+      rows.push(`<div class="diff-line"><span class="ln">${oldLn || ""}</span><span class="ln-b">${newLn || ""}</span><span class="marker"> </span><span class="code">${escapeHtml(line)}</span></div>`);
+      if (oldLn) oldLn++;
+      if (newLn) newLn++;
+    }
+  }
+  const truncNote = truncated ? `<div class="unavailable-state" style="margin:8px 0">Diff truncated at ${maxRows} lines for performance. ${lines.length - maxRows} more lines are not shown.</div>` : "";
+  return `<pre class="diff-view" data-added="${added}" data-removed="${removed}">${rows.join("")}</pre>${truncNote}`;
 }
 
 function renderSelectedChangeDiff() {
@@ -1576,19 +1818,25 @@ function renderChanges() {
     el.changesDiff.innerHTML = `<div class="muted small">Make edits in the workspace to see them here.</div>`;
     return;
   }
-  if (!changesSelectedPath || !files.some((f) => f.path === changesSelectedPath)) {
+  if ((!changesSelectedPath && !changesCollapsed) || (changesSelectedPath && !files.some((f) => f.path === changesSelectedPath))) {
     changesSelectedPath = files[0].path;
   }
-  el.changesFiles.innerHTML = files
+  const filter = (changesFilter || "").trim().toLowerCase();
+  const visibleFiles = files.filter((f) => !filter || f.path.toLowerCase().includes(filter) || String(f.status || "").toLowerCase().includes(filter));
+  if (!visibleFiles.length) {
+    el.changesFiles.innerHTML = `<div class="muted small">No files match “${escapeHtml(changesFilter)}”.</div>`;
+  } else {
+    el.changesFiles.innerHTML = visibleFiles
     .map(
       (f) =>
         `<button type="button" class="change-file ${f.path === changesSelectedPath ? "active" : ""}" data-change-path="${escapeHtml(f.path)}">
-          <span class="badge badge-${escapeHtml(f.status)}">${escapeHtml(f.status)}</span>
+          <span class="badge badge-${escapeHtml(f.status)}">${escapeHtml(String(f.status || "").slice(0, 1).toUpperCase())}</span>
           <span class="cf-path">${escapeHtml(f.path)}</span>
           <span class="cf-stats">${f.binary ? "bin" : `+${f.additions || 0} −${f.deletions || 0}`}</span>
         </button>`
     )
     .join("");
+  }
   renderSelectedChangeDiff();
 }
 
@@ -1624,6 +1872,7 @@ async function openChangesModal() {
   }
   changesOpen = true;
   changesSelectedPath = null;
+  changesCollapsed = false;
   changesData = null;
   setSubmitStatus("");
   el.changesModal.classList.remove("hidden");
@@ -1697,16 +1946,22 @@ function closeAdminModal() {
 }
 
 async function setAdminTab(tab) {
-  const tabs = ["users", "projects", "changes", "audit"];
+  const tabs = ["users", "projects", "changes", "audit", "security", "github", "usage", "system", "settings"];
   adminTab = tabs.includes(tab) ? tab : "users";
   const map = {
     users: [el.adminTabUsers, el.adminPanelUsers],
     projects: [el.adminTabProjects, el.adminPanelProjects],
     changes: [el.adminTabChanges, el.adminPanelChanges],
     audit: [el.adminTabAudit, el.adminPanelAudit],
+    security: [$("#admin-tab-security"), $("#admin-panel-security")],
+    github: [$("#admin-tab-github"), $("#admin-panel-github")],
+    usage: [$("#admin-tab-usage"), $("#admin-panel-usage")],
+    system: [$("#admin-tab-system"), $("#admin-panel-system")],
+    settings: [$("#admin-tab-settings"), $("#admin-panel-settings")],
   };
   for (const key of tabs) {
     const [btn, panel] = map[key];
+    if (!btn || !panel) continue;
     const on = key === adminTab;
     btn.classList.toggle("active", on);
     btn.setAttribute("aria-selected", on ? "true" : "false");
@@ -1716,7 +1971,12 @@ async function setAdminTab(tab) {
     if (adminTab === "users") await loadAdminUsers();
     else if (adminTab === "projects") await loadAdminProjects();
     else if (adminTab === "changes") await loadAdminChanges();
-    else await loadAdminAudit();
+    else if (adminTab === "audit") await loadAdminAudit();
+    else if (adminTab === "security") await loadAdminSecurity();
+    else if (adminTab === "github") await loadAdminGithub();
+    else if (adminTab === "usage") await loadAdminUsage();
+    else if (adminTab === "system") await loadAdminSystem();
+    else if (adminTab === "settings") await loadAdminSystemSettings();
   } catch (err) {
     toast(err.message || "Could not load admin data", true);
   }
@@ -1728,12 +1988,76 @@ async function loadAdminUsers() {
   renderAdminUsers();
 }
 
+const adminUiState = {
+  users: { q: "", role: "", status: "", sortKey: "username", sortDir: 1, page: 1, pageSize: 25 },
+  projects: { q: "", page: 1, pageSize: 25 },
+  changes: { q: "", status: "", page: 1, pageSize: 50 },
+  audit: { q: "", action: "", limit: 200, page: 1, pageSize: 50 },
+};
+
+function sortArrow(state, key) {
+  if (state.sortKey !== key) return "";
+  return `<span class="sort-ind">${state.sortDir > 0 ? "▲" : "▼"}</span>`;
+}
+
+function paginate(list, state) {
+  const total = list.length;
+  const pages = Math.max(1, Math.ceil(total / state.pageSize));
+  if (state.page > pages) state.page = pages;
+  if (state.page < 1) state.page = 1;
+  const start = (state.page - 1) * state.pageSize;
+  return { total, pages, items: list.slice(start, start + state.pageSize), start };
+}
+
+function paginationHtml(state, total, pages) {
+  if (pages <= 1) return `<div class="pagination"><span>${total} item${total === 1 ? "" : "s"}</span></div>`;
+  return `<div class="pagination">
+    <span>${total} item${total === 1 ? "" : "s"} · page ${state.page} of ${pages}</span>
+    <button class="btn-ghost btn-sm" type="button" data-page-dir="-1" ${state.page <= 1 ? "disabled" : ""}>Prev</button>
+    <button class="btn-ghost btn-sm" type="button" data-page-dir="1" ${state.page >= pages ? "disabled" : ""}>Next</button>
+  </div>`;
+}
+
 function renderAdminUsers() {
+  const st = adminUiState.users;
+  const q = st.q.trim().toLowerCase();
+  let list = adminUsersCache.filter((u) => {
+    if (q && !String(u.username || "").toLowerCase().includes(q)) return false;
+    if (st.role && u.role !== st.role) return false;
+    if (st.status === "active" && !u.active) return false;
+    if (st.status === "inactive" && u.active) return false;
+    return true;
+  });
+  list = [...list].sort((a, b) => {
+    const key = st.sortKey;
+    const av = key === "createdAt" ? a.createdAt || 0 : String(a[key] ?? "").toLowerCase();
+    const bv = key === "createdAt" ? b.createdAt || 0 : String(b[key] ?? "").toLowerCase();
+    if (av < bv) return -1 * st.sortDir;
+    if (av > bv) return 1 * st.sortDir;
+    return 0;
+  });
+  const pg = paginate(list, st);
+  const countEl = $("#admin-users-count");
+  if (countEl) countEl.textContent = `${pg.total} of ${adminUsersCache.length} user${adminUsersCache.length === 1 ? "" : "s"}`;
   if (!adminUsersCache.length) {
     el.adminUsers.innerHTML = `<div class="muted small">No users yet.</div>`;
     return;
   }
-  el.adminUsers.innerHTML = adminUsersCache
+  if (!list.length) {
+    el.adminUsers.innerHTML = `<div class="empty-state-sm">No users match the current filters.</div>`;
+    return;
+  }
+  el.adminUsers.innerHTML =
+    `<div class="admin-row" style="border-bottom:1px solid var(--line);padding:4px 10px;color:var(--faint);font-size:11px">
+      <div class="row" style="gap:14px">
+        <button class="btn-ghost btn-sm" type="button" data-user-sort="username" style="border:0;padding:0">User${sortArrow(st, "username")}</button>
+        <button class="btn-ghost btn-sm" type="button" data-user-sort="role" style="border:0;padding:0">Role${sortArrow(st, "role")}</button>
+        <button class="btn-ghost btn-sm" type="button" data-user-sort="active" style="border:0;padding:0">Status${sortArrow(st, "active")}</button>
+        <button class="btn-ghost btn-sm" type="button" data-user-sort="createdAt" style="border:0;padding:0">Created${sortArrow(st, "createdAt")}</button>
+      </div>
+      <span>Actions</span>
+    </div>` +
+    pg.items
     .map((u) => {
       const isSelf = authState.user && authState.user.id === u.id;
       return `<div class="admin-row" data-user-id="${escapeHtml(u.id)}">
@@ -1741,16 +2065,22 @@ function renderAdminUsers() {
           <span class="admin-row-title">${escapeHtml(u.username)}${isSelf ? ` <span class="muted small">(you)</span>` : ""}</span>
           <span class="badge badge-${escapeHtml(u.role)}">${escapeHtml(u.role)}</span>
           <span class="badge ${u.active ? "badge-active" : "badge-inactive"}">${u.active ? "active" : "inactive"}</span>
+          ${u.mfaEnabled ? `<span class="badge badge-ok" title="MFA enabled">MFA</span>` : ""}
+          ${u.lastLoginAt ? `<span class="muted small">last login ${escapeHtml(formatTimestamp(u.lastLoginAt))}</span>` : ""}
+          <span class="muted small">created ${escapeHtml(formatTimestamp(u.createdAt))}</span>
+          ${u.aiMonthlyTokenLimit ? `<span class="muted small">token limit ${escapeHtml(formatNumber(u.aiMonthlyTokenLimit))}</span>` : ""}
+          ${u.aiMonthlyCostLimit ? `<span class="muted small">cost limit $${escapeHtml(String(u.aiMonthlyCostLimit))}</span>` : ""}
         </div>
         <div class="admin-row-actions">
           <button class="btn-ghost btn-sm" type="button" data-user-action="role">Make ${u.role === "admin" ? "developer" : "admin"}</button>
           <button class="btn-ghost btn-sm" type="button" data-user-action="active">${u.active ? "Deactivate" : "Activate"}</button>
           <button class="btn-ghost btn-sm" type="button" data-user-action="password">Reset password</button>
+          <button class="btn-ghost btn-sm" type="button" data-user-action="mfa" ${u.mfaEnabled ? "" : "disabled"} title="Reset MFA enrollment">Reset MFA</button>
           <button class="btn-ghost btn-sm danger" type="button" data-user-action="delete" ${isSelf ? "disabled" : ""}>Delete</button>
         </div>
       </div>`;
     })
-    .join("");
+    .join("") + paginationHtml(st, pg.total, pg.pages);
 }
 
 async function handleAdminUsersClick(event) {
@@ -1778,6 +2108,9 @@ async function handleAdminUsersClick(event) {
     } else if (action === "delete") {
       await api(`/api/users/${encodeURIComponent(id)}`, { method: "DELETE" });
       toast("User deleted");
+    } else if (action === "mfa") {
+      await api(`/api/users/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ resetMfa: true }) });
+      toast("MFA reset for user");
     }
     await loadAdminUsers();
     if (adminProjectsCache.length) populatePermissionUserSelect();
@@ -1792,6 +2125,14 @@ async function createAdminUser() {
   const role = el.newUserRole.value || "developer";
   if (!username || !password) {
     toast("Enter a username and password", true);
+    return;
+  }
+  if (!/^[A-Za-z0-9._-]{2,64}$/.test(username)) {
+    toast("Username must be 2–64 chars: letters, digits, dot, underscore or dash", true);
+    return;
+  }
+  if (password.length < 10) {
+    toast("Password must be at least 10 characters", true);
     return;
   }
   try {
@@ -1825,11 +2166,25 @@ async function loadAdminProjects() {
 }
 
 function renderAdminProjects() {
+  const st = adminUiState.projects;
+  const q = st.q.trim().toLowerCase();
+  const list = adminProjectsCache.filter((p) => {
+    if (!q) return true;
+    const label = `${p.name || ""} ${p.owner || ""}/${p.repo || ""} ${p.defaultBranch || ""}`.toLowerCase();
+    return label.includes(q);
+  });
+  const pg = paginate(list, st);
+  const countEl = $("#admin-projects-count");
+  if (countEl) countEl.textContent = `${pg.total} of ${adminProjectsCache.length} project${adminProjectsCache.length === 1 ? "" : "s"}`;
   if (!adminProjectsCache.length) {
     el.adminProjects.innerHTML = `<div class="muted small">No projects yet.</div>`;
     return;
   }
-  el.adminProjects.innerHTML = adminProjectsCache
+  if (!list.length) {
+    el.adminProjects.innerHTML = `<div class="empty-state-sm">No projects match the filter.</div>`;
+    return;
+  }
+  el.adminProjects.innerHTML = pg.items
     .map((p) => {
       const label = p.name || `${p.owner}/${p.repo}`;
       return `<div class="admin-row ${p.id === adminPermissionsProjectId ? "selected" : ""}" data-admin-project-id="${escapeHtml(p.id)}">
@@ -1844,7 +2199,7 @@ function renderAdminProjects() {
         </div>
       </div>`;
     })
-    .join("");
+    .join("") + paginationHtml(st, pg.total, pg.pages);
 }
 
 async function handleAdminProjectsClick(event) {
@@ -2048,22 +2403,38 @@ async function loadAdminChanges() {
 }
 
 function renderAdminChanges() {
+  const st = adminUiState.changes;
+  const q = st.q.trim().toLowerCase();
+  const list = adminChangesCache.filter((cr) => {
+    if (st.status && cr.status !== st.status) return false;
+    if (!q) return true;
+    const hay = `${cr.message || ""} ${cr.username || ""} ${cr.status || ""} ${projectLabel(cr.projectId)} ${(cr.files || []).map((f) => f.path).join(" ")}`.toLowerCase();
+    return hay.includes(q);
+  });
+  const pg = paginate(list, st);
+  const countEl = $("#admin-changes-count");
+  if (countEl) countEl.textContent = `${pg.total} of ${adminChangesCache.length} change request${adminChangesCache.length === 1 ? "" : "s"}`;
   if (!adminChangesCache.length) {
     el.adminChanges.innerHTML = `<div class="muted small">No change requests.</div>`;
     return;
   }
-  el.adminChanges.innerHTML = adminChangesCache
+  if (!list.length) {
+    el.adminChanges.innerHTML = `<div class="empty-state-sm">No change requests match the current filters.</div>`;
+    return;
+  }
+  el.adminChanges.innerHTML = pg.items
     .map((cr) => {
       const files = Array.isArray(cr.files) ? cr.files : [];
       return `<button type="button" class="admin-row admin-row-btn ${cr.id === selectedChangeId ? "selected" : ""}" data-change-id="${escapeHtml(cr.id)}">
         <div class="admin-row-main">
           <span class="admin-row-title">${escapeHtml(cr.message || "(no message)")}</span>
           <span class="badge badge-${escapeHtml(cr.status)}">${escapeHtml(cr.status)}</span>
+          ${cr.prMerged ? `<span class="badge badge-ok">merged</span>` : cr.prState ? `<span class="badge badge-info">PR ${escapeHtml(cr.prState)}</span>` : ""}
         </div>
         <div class="admin-row-sub">${escapeHtml(cr.username || "")} · ${escapeHtml(projectLabel(cr.projectId))} · ${files.length} file${files.length === 1 ? "" : "s"} · +${cr.additions || 0} −${cr.deletions || 0} · ${escapeHtml(formatTimestamp(cr.updatedAt || cr.createdAt))}</div>
       </button>`;
     })
-    .join("");
+    .join("") + paginationHtml(st, pg.total, pg.pages);
 }
 
 function updateChangeActionButtons(detail) {
@@ -2091,12 +2462,13 @@ function renderChangeDetail(detail) {
   const files = Array.isArray(detail.files) ? detail.files : [];
   const pushed = detail.pushed;
   const pushedHtml = pushed
-    ? `<div class="change-pushed">Pushed branch <code>${escapeHtml(pushed.branch || "")}</code> · commit <code>${escapeHtml(String(pushed.commitSha || "").slice(0, 12))}</code>${pushed.prUrl ? ` · <a href="${escapeHtml(pushed.prUrl)}" target="_blank" rel="noopener noreferrer">Pull request</a>` : ""}</div>`
+    ? `<div class="change-pushed">Pushed branch <code>${escapeHtml(pushed.branch || "")}</code> · commit <code>${escapeHtml(String(pushed.commitSha || "").slice(0, 12))}</code>${pushed.prUrl ? ` · <a href="${escapeHtml(pushed.prUrl)}" target="_blank" rel="noopener noreferrer">Pull request${detail.prNumber ? ` #${escapeHtml(detail.prNumber)}` : ""}</a>` : ""}${detail.prMerged ? " · <span class=\"badge badge-ok\">merged</span>" : detail.prState ? ` · <span class="badge badge-info">PR ${escapeHtml(detail.prState)}</span>` : ""}</div>`
     : "";
   const errHtml = detail.pushError ? `<div class="ws-status error">Push error: ${escapeHtml(detail.pushError)}</div>` : "";
   const reviewHtml = detail.reviewComment
     ? `<div class="change-review-note"><strong>Review comment:</strong> ${escapeHtml(detail.reviewComment)}</div>`
     : "";
+  const reviewMeta = `${detail.reviewedBy ? `Reviewed by ${escapeHtml(detail.reviewedBy)}` : ""}${detail.reviewedAt ? ` · ${escapeHtml(formatTimestamp(detail.reviewedAt))}` : ""}`;
   const filesHtml = files.length
     ? files
         .map(
@@ -2114,6 +2486,7 @@ function renderChangeDetail(detail) {
         <span class="badge badge-${escapeHtml(detail.status)}">${escapeHtml(detail.status)}</span>
       </div>
       <div class="admin-row-sub">${escapeHtml(detail.id)} · by ${escapeHtml(detail.username || "")} · ${escapeHtml(projectLabel(detail.projectId))} · ${escapeHtml(formatTimestamp(detail.createdAt))}</div>
+      <div class="admin-row-sub">Base commit: <code>${escapeHtml(String(detail.baseSha || "unknown").slice(0, 12))}</code>${reviewMeta ? ` · ${reviewMeta}` : ""}</div>
     </div>
     ${pushedHtml}${errHtml}${reviewHtml}
     <div class="change-detail-stats muted small">${files.length} file${files.length === 1 ? "" : "s"} · +${detail.additions || 0} −${detail.deletions || 0}</div>
@@ -2172,13 +2545,21 @@ async function runChangeAction(action) {
 }
 
 async function loadAdminAudit() {
-  const data = await api("/api/audit?limit=200");
+  const st = adminUiState.audit;
+  const params = new URLSearchParams();
+  params.set("limit", String(st.limit || 200));
+  if (st.action.trim()) params.set("action", st.action.trim());
+  if (st.q.trim()) params.set("q", st.q.trim());
+  const data = await api(`/api/audit?${params.toString()}`);
   const list = Array.isArray(data) ? data : Array.isArray(data?.entries) ? data.entries : Array.isArray(data?.audit) ? data.audit : [];
+  const pg = paginate(list, st);
+  const countEl = $("#admin-audit-count");
+  if (countEl) countEl.textContent = `${pg.total} entr${pg.total === 1 ? "y" : "ies"}`;
   if (!list.length) {
-    el.adminAudit.innerHTML = `<div class="muted small">No audit entries yet.</div>`;
+    el.adminAudit.innerHTML = `<div class="muted small">${st.q || st.action ? "No audit entries match the current filters." : "No audit entries yet."}</div>`;
     return;
   }
-  el.adminAudit.innerHTML = list
+  el.adminAudit.innerHTML = pg.items
     .map((e) => {
       const detail = typeof e.detail === "string" ? e.detail : e.detail ? JSON.stringify(e.detail) : "";
       const bits = [e.projectId, e.targetId, detail].filter(Boolean).join(" · ");
@@ -2189,7 +2570,7 @@ async function loadAdminAudit() {
         <span class="audit-detail">${escapeHtml(bits)}</span>
       </div>`;
     })
-    .join("");
+    .join("") + paginationHtml(st, pg.total, pg.pages);
 }
 
 // ---------------------------------------------------------------------------
@@ -2613,6 +2994,16 @@ async function cloneWorkspace() {
 function setConnection(kind) {
   el.connDot.className = `dot ${kind === "ok" ? "dot-ok" : kind === "off" ? "dot-off" : "dot-pending"}`;
   el.connText.textContent = kind === "ok" ? "runtime connected" : kind === "off" ? "runtime offline" : "connecting…";
+  const pill = $("#topbar-conn");
+  if (pill) {
+    pill.className = `conn-pill ${kind === "ok" ? "ok" : kind === "off" ? "off" : "pending"}`;
+    const label = $("#topbar-conn-label");
+    if (label) label.textContent = kind === "ok" ? "connected" : kind === "off" ? "offline" : "connecting";
+  }
+  const sbDot = $("#sb-conn-dot");
+  if (sbDot) sbDot.className = `sb-dot ${kind === "ok" ? "ok" : kind === "off" ? "off" : "pending"}`;
+  const sbText = $("#sb-conn-text");
+  if (sbText) sbText.textContent = kind === "ok" ? "connected" : kind === "off" ? "runtime offline" : "connecting";
 }
 
 async function createSession() {
@@ -2710,6 +3101,7 @@ async function loadSession(id, { silent = false } = {}) {
     renderedId = null;
     renderAllForActive(s, { rebuildMessages: true });
     scrollToBottom();
+    restoreDraft(id);
   } catch (err) {
     if (!silent) toast(err.message || "Could not load session", true);
   }
@@ -2725,12 +3117,14 @@ async function switchSession(id) {
     renderedId = null;
     renderAllForActive(existing, { rebuildMessages: true });
     scrollToBottom();
+    restoreDraft(id);
     return;
   }
   activeId = id;
   saveActive();
   renderSessionList();
   await loadSession(id);
+  restoreDraft(id);
 }
 
 async function sendPrompt() {
@@ -2743,9 +3137,10 @@ async function sendPrompt() {
   const text = el.prompt.value.trim();
   if (!text) return;
   el.prompt.value = "";
+  clearDraft(s.id);
   autoResize();
   hideCommandMenu();
-  s.items.push({ id: nextItemId++, type: "user", text, live: false });
+  s.items.push({ id: nextItemId++, type: "user", text, live: false, ts: Date.now() });
   s.turnItemStart = s.items.length;
   s.attemptItemStart = s.items.length;
   s._compactionEcho = false;
@@ -2764,11 +3159,15 @@ async function sendPrompt() {
   } catch (err) {
     s.busy = false;
     s.stopReason = "failure";
-    s.items.push({ id: nextItemId++, type: "error", title: "Send failed", text: err.message || String(err), live: false });
+    const budget = err.status === 402;
+    const msg = budget
+      ? `${err.message || "AI usage budget exceeded"}${err.data?.reason ? ` (${err.data.reason} budget)` : ""} — see Usage for details.`
+      : err.message || String(err);
+    s.items.push({ id: nextItemId++, type: "error", title: budget ? "AI usage budget exceeded" : "Send failed", text: msg, live: false });
     renderTopbar();
     renderSessionList();
     scheduleSync();
-    toast(err.message || "Send failed", true);
+    toast(msg, true);
   }
 }
 
@@ -2861,6 +3260,8 @@ function exportTranscript() {
 // SSE
 // ---------------------------------------------------------------------------
 function connectEvents() {
+  clearTimeout(connectEvents._retryTimer);
+  connectEvents._failures = connectEvents._failures || 0;
   if (eventSource) {
     try {
       eventSource.close();
@@ -2873,12 +3274,22 @@ function connectEvents() {
   es.onopen = () => {
     if (eventSource !== es) return;
     connected = true;
+    connectEvents._failures = 0;
     setConnection("ok");
   };
   es.onerror = () => {
     if (eventSource !== es) return;
     connected = false;
+    connectEvents._failures = (connectEvents._failures || 0) + 1;
     setConnection("pending");
+    if (es.readyState === 2) {
+      const delay = Math.min(15000, 1000 * Math.pow(2, Math.min(4, connectEvents._failures - 1)));
+      clearTimeout(connectEvents._retryTimer);
+      connectEvents._retryTimer = setTimeout(() => {
+        if (window.__aetherLoggedOut) return;
+        if (eventSource === es || eventSource === null) connectEvents();
+      }, delay);
+    }
   };
   es.onmessage = (event) => {
     if (eventSource !== es) return;
@@ -3028,6 +3439,18 @@ function handleEvent(msg) {
       toast("jcode runtime exited. Restart the Aether server.", true);
       break;
     }
+    case "notification": {
+      onNotificationEvent(msg.notification || msg.payload || msg);
+      break;
+    }
+    case "change_request_updated": {
+      onChangeRequestUpdated(msg.changeRequestId || msg.changeRequest?.id || "");
+      break;
+    }
+    case "task_updated": {
+      onTaskUpdatedEvent(msg);
+      break;
+    }
     default:
       break;
   }
@@ -3080,16 +3503,36 @@ function chooseCommand(name) {
 // Theme / accent / layout
 // ---------------------------------------------------------------------------
 function setTheme(theme) {
+  const THEMES = ["aether-dark", "aether-light", "midnight", "graphite", "emerald", "nord", "high-contrast"];
+  if (theme === "dark") theme = "aether-dark";
+  if (theme === "light") theme = "aether-light";
+  if (!THEMES.includes(theme)) theme = "aether-dark";
   document.documentElement.dataset.theme = theme;
   try {
     localStorage.setItem("aether-theme", theme);
   } catch {
     /* ignore */
   }
-  if (el.themeLabel) el.themeLabel.textContent = theme === "dark" ? "Dark" : "Light";
+  const labels = {
+    "aether-dark": "Aether Dark",
+    "aether-light": "Aether Light",
+    midnight: "Midnight",
+    graphite: "Graphite",
+    emerald: "Emerald",
+    nord: "Nord",
+    "high-contrast": "High Contrast",
+  };
+  if (el.themeLabel) el.themeLabel.textContent = labels[theme] || theme;
+  const top = $("#theme-select-top");
+  if (top && top.value !== theme) top.value = theme;
+  const sel = $("#settings-theme");
+  if (sel && sel.value !== theme) sel.value = theme;
+  if (!settingsState.applying) persistPreference({ theme });
 }
 
 function setAccent(name) {
+  const ACCENTS = ["iris", "aurora", "emerald", "mint", "amber", "ember", "rose", "violet", "cyan"];
+  if (!ACCENTS.includes(name)) name = "iris";
   document.documentElement.dataset.accent = name;
   try {
     localStorage.setItem("aether-accent", name);
@@ -3098,7 +3541,11 @@ function setAccent(name) {
   }
   for (const sw of el.accentRow.querySelectorAll(".swatch")) {
     sw.classList.toggle("active", sw.dataset.accent === name);
+    sw.setAttribute("aria-pressed", sw.dataset.accent === name ? "true" : "false");
   }
+  const sel = $("#settings-accent");
+  if (sel && sel.value !== name) sel.value = name;
+  if (!settingsState.applying) persistPreference({ accent: name });
 }
 
 function setPanelHidden(hidden) {
@@ -3213,10 +3660,20 @@ el.changesFiles.addEventListener("click", (event) => {
   const row = event.target.closest("[data-change-path]");
   if (!row) return;
   changesSelectedPath = row.dataset.changePath;
+  changesCollapsed = false;
   for (const item of el.changesFiles.querySelectorAll("[data-change-path]")) {
     item.classList.toggle("active", item.dataset.changePath === changesSelectedPath);
   }
   renderSelectedChangeDiff();
+});
+$("#changes-filter")?.addEventListener("input", (event) => {
+  changesFilter = event.target.value || "";
+  renderChanges();
+});
+$("#changes-collapse-all")?.addEventListener("click", () => {
+  changesSelectedPath = null;
+  changesCollapsed = true;
+  renderChanges();
 });
 el.submitBtn.addEventListener("click", () => submitChanges());
 el.submitMessage.addEventListener("keydown", (event) => {
@@ -3291,6 +3748,49 @@ el.attachSession.addEventListener("click", async () => {
 });
 
 el.sessionList.addEventListener("click", (event) => {
+  const pin = event.target.closest("[data-pin-id]");
+  if (pin) {
+    event.stopPropagation();
+    const pins = readPins();
+    const id = pin.dataset.pinId;
+    if (pins.has(id)) pins.delete(id);
+    else pins.add(id);
+    writePins(pins);
+    renderSessionList();
+    return;
+  }
+  const rename = event.target.closest("[data-rename-id]");
+  if (rename) {
+    event.stopPropagation();
+    const id = rename.dataset.renameId;
+    const meta = metaSessions.find((m) => m.id === id);
+    if (!meta) return;
+    const next = window.prompt("Rename session", meta.title || "");
+    if (next === null) return;
+    const title = next.trim();
+    if (!title) return;
+    meta.title = title;
+    const s = sessions.get(id);
+    if (s) s.title = title;
+    try {
+      const map = JSON.parse(localStorage.getItem("aether-session-titles") || "{}");
+      map[id] = title;
+      localStorage.setItem("aether-session-titles", JSON.stringify(map));
+    } catch {
+      /* ignore */
+    }
+    renderSessionList();
+    if (id === activeId) renderTopbar();
+    return;
+  }
+  const fork = event.target.closest("[data-fork-id]");
+  if (fork) {
+    event.stopPropagation();
+    const id = fork.dataset.forkId;
+    if (id !== activeId) switchSession(id).then(() => forkSession()).catch(() => {});
+    else forkSession();
+    return;
+  }
   const del = event.target.closest("[data-delete-id]");
   if (del) {
     event.stopPropagation();
@@ -3317,6 +3817,8 @@ el.prompt.addEventListener("input", () => {
   autoResize();
   menuIndex = 0;
   showCommandMenu();
+  const s = activeSession();
+  if (s) saveDraft(s.id, el.prompt.value);
 });
 
 el.prompt.addEventListener("keydown", (event) => {
@@ -3424,6 +3926,34 @@ el.messages.addEventListener(
   true
 );
 
+el.messages.addEventListener("click", async (event) => {
+  const copyTool = event.target.closest("[data-copy-tool]");
+  if (copyTool) {
+    const pre = copyTool.closest("div")?.parentElement?.querySelector(".tool-pre") || copyTool.closest("div")?.querySelector(".tool-pre");
+    const text = pre?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(text);
+      copyTool.textContent = "Copied";
+      setTimeout(() => (copyTool.textContent = "Copy"), 1200);
+    } catch {
+      toast("Clipboard unavailable", true);
+    }
+    return;
+  }
+  const copyMsg = event.target.closest("[data-copy-msg]");
+  if (copyMsg) {
+    const msg = copyMsg.closest(".msg");
+    const text = msg?.querySelector(".md")?.textContent || msg?.querySelector(".bubble-user")?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(text);
+      copyMsg.textContent = "Copied";
+      setTimeout(() => (copyMsg.textContent = "Copy"), 1200);
+    } catch {
+      toast("Clipboard unavailable", true);
+    }
+  }
+});
+
 el.modelSelect.addEventListener("change", () => changeConfig("model", el.modelSelect.value));
 el.effortSelect.addEventListener("change", () => changeConfig("reasoning_effort", el.effortSelect.value));
 el.presetRow?.addEventListener("click", (event) => {
@@ -3433,8 +3963,9 @@ el.presetRow?.addEventListener("click", (event) => {
 });
 
 el.themeToggle.addEventListener("click", () => {
-  const current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
-  setTheme(current === "dark" ? "light" : "dark");
+  const current = document.documentElement.dataset.theme || "aether-dark";
+  const isLight = current === "aether-light" || current === "light";
+  setTheme(isLight ? "aether-dark" : "aether-light");
 });
 
 el.accentRow.addEventListener("click", (event) => {
@@ -3460,9 +3991,12 @@ document.addEventListener("keydown", (event) => {
     closeWorkspaceModal();
     return;
   }
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
     event.preventDefault();
-    el.prompt.focus();
+    togglePalette();
+  } else if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    focusComposer();
   } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
     event.preventDefault();
     createSession();
@@ -3484,6 +4018,7 @@ function readLocal(key, fallback) {
 }
 
 async function startApp() {
+  window.__aetherLoggedOut = false;
   applyUserUi();
   connectEvents();
   let state = null;
@@ -3509,6 +4044,7 @@ async function startApp() {
       }
     }
   }
+  await initFeatureData();
 
   const wanted = readLocal("aether-active", "");
   const existing = metaSessions.find((m) => m.id === wanted) || metaSessions[0];
@@ -3527,9 +4063,10 @@ async function startApp() {
 }
 
 async function boot() {
-  setTheme(readLocal("aether-theme", "light"));
-  setAccent(readLocal("aether-accent", "aurora"));
+  setTheme(readLocal("aether-theme", "aether-dark"));
+  setAccent(readLocal("aether-accent", "iris"));
   setPanelHidden(readLocal("aether-panel-hidden", "0") === "1");
+  initFeatureUi();
 
   let status = null;
   try {
@@ -3541,6 +4078,7 @@ async function boot() {
     authState.multiUser = Boolean(status.multiUser);
     authState.needsSetup = Boolean(status.needsSetup);
     authState.user = status.user || null;
+    authState.system = status.system || null;
     if (authState.multiUser && !status.authenticated) {
       showAuthScreen();
       return;
@@ -3552,6 +4090,3201 @@ async function boot() {
     authState = { multiUser: false, user: { id: "local", username: "local", role: "admin" }, needsSetup: false };
   }
   await startApp();
+}
+
+// ===========================================================================
+// Option C feature layer: shell/navigation, settings, notifications, palette,
+// global search, overview, files/editor, changes view, tasks, usage, terminal,
+// and extended admin views.
+// ===========================================================================
+
+const ui = {
+  sessionSearch: $("#session-search"),
+  jumpLatest: $("#jump-latest"),
+  settingsModal: $("#settings-modal"),
+  settingsClose: $("#settings-close"),
+  paletteOverlay: $("#palette-overlay"),
+  paletteInput: $("#palette-input"),
+  paletteList: $("#palette-list"),
+  searchInput: $("#global-search-input"),
+  searchResults: $("#global-search-results"),
+  notifBadge: $("#notif-badge"),
+  mobileBackdrop: $("#mobile-backdrop"),
+  filesRoot: $("#files-root"),
+  filesProjectSelect: $("#files-project-select"),
+  tasksRoot: $("#tasks-root"),
+  usageRoot: $("#usage-root"),
+  changesViewRoot: $("#changes-view-root"),
+  overviewRoot: $("#overview-root"),
+  notificationsRoot: $("#notifications-root"),
+  terminalRoot: $("#terminal-root"),
+  terminalStatus: $("#terminal-status"),
+};
+if (ui.sessionSearch) el.sessionSearch = ui.sessionSearch;
+
+const THEME_LABELS = {
+  "aether-dark": "Aether Dark",
+  "aether-light": "Aether Light",
+  midnight: "Midnight",
+  graphite: "Graphite",
+  emerald: "Emerald",
+  nord: "Nord",
+  "high-contrast": "High Contrast",
+};
+const VIEW_NAMES = ["chat", "overview", "files", "changes", "tasks", "usage", "terminal", "notifications"];
+let currentView = "chat";
+
+// ---- Settings (server persisted via /api/settings) -------------------------
+const SETTINGS_DEFAULTS = {
+  theme: "aether-dark",
+  accent: "iris",
+  density: "comfortable",
+  fontSize: 13,
+  sidebarWidth: 264,
+  inspectorWidth: 312,
+  bottomPanelHeight: 220,
+  wordWrap: true,
+  reduceMotion: false,
+  notificationsDesktop: false,
+};
+const settingsState = { loaded: false, ready: false, data: { ...SETTINGS_DEFAULTS }, serverAvailable: true, error: "" };
+let settingsSaveTimer = null;
+
+function setSettingsSaveState(text) {
+  const node = $("#settings-save-state");
+  if (node) node.textContent = text;
+}
+
+function applySettingsToDom() {
+  const d = settingsState.data;
+  settingsState.applying = true;
+  try {
+    setTheme(d.theme || "aether-dark");
+    setAccent(d.accent || "iris");
+  } finally {
+    settingsState.applying = false;
+  }
+  document.documentElement.dataset.density = d.density || "comfortable";
+  const fs = Math.max(11, Math.min(18, Number(d.fontSize) || 13));
+  document.documentElement.style.setProperty("--font-ui", `${fs}px`);
+  document.documentElement.style.setProperty("--editor-font-size", `${fs}px`);
+  document.documentElement.style.setProperty("--sidebar-w", `${Math.max(180, Math.min(420, Number(d.sidebarWidth) || 264))}px`);
+  document.documentElement.style.setProperty("--inspector-w", `${Math.max(220, Math.min(560, Number(d.inspectorWidth) || 312))}px`);
+  document.documentElement.dataset.reduceMotion = d.reduceMotion ? "1" : "0";
+  const ta = $("#editor-textarea");
+  if (ta) ta.classList.toggle("wrap", Boolean(d.wordWrap));
+}
+
+function syncSettingsControls() {
+  const d = settingsState.data;
+  const setVal = (id, val) => {
+    const n = $(id);
+    if (n && "value" in n) n.value = val;
+  };
+  const setCheck = (id, val) => {
+    const n = $(id);
+    if (n) n.checked = Boolean(val);
+  };
+  setVal("#settings-theme", d.theme || "aether-dark");
+  setVal("#settings-accent", d.accent || "iris");
+  setVal("#settings-density", d.density || "comfortable");
+  setVal("#settings-font-size", d.fontSize || 13);
+  setVal("#settings-sidebar-width", d.sidebarWidth || 264);
+  setVal("#settings-inspector-width", d.inspectorWidth || 312);
+  setVal("#settings-bottom-height", d.bottomPanelHeight || 220);
+  setCheck("#settings-word-wrap", d.wordWrap);
+  setCheck("#settings-reduce-motion", d.reduceMotion);
+  setCheck("#settings-desktop-notif", d.notificationsDesktop);
+  const themeTop = $("#theme-select-top");
+  if (themeTop) themeTop.value = d.theme || "aether-dark";
+  if (typeof Notification !== "undefined") {
+    const perm = $("#settings-notif-perm");
+    if (perm) perm.textContent = `Browser permission: ${Notification.permission}. Desktop notifications only fire while Aether is open in this browser.`;
+  }
+}
+
+function persistPreference(patch) {
+  if (!patch || typeof patch !== "object") return;
+  Object.assign(settingsState.data, patch);
+  applySettingsToDom();
+  syncSettingsControls();
+  if (!settingsState.ready) return;
+  clearTimeout(settingsSaveTimer);
+  settingsSaveTimer = setTimeout(() => {
+    saveSettings().catch(() => {});
+  }, 350);
+}
+
+async function saveSettings() {
+  try {
+    const data = await api("/api/settings", { method: "PUT", body: JSON.stringify(settingsState.data) });
+    if (data && data.settings && typeof data.settings === "object") {
+      const merged = { ...settingsState.data };
+      for (const key of Object.keys(SETTINGS_DEFAULTS)) {
+        if (data.settings[key] !== undefined) merged[key] = data.settings[key];
+      }
+      settingsState.data = merged;
+      applySettingsToDom();
+      syncSettingsControls();
+    }
+    settingsState.serverAvailable = true;
+    setSettingsSaveState("Saved");
+  } catch (err) {
+    settingsState.serverAvailable = false;
+    setSettingsSaveState("Server save failed — preferences kept locally for this browser");
+  }
+}
+
+async function loadSettings() {
+  try {
+    const data = await api("/api/settings");
+    const s = data && data.settings ? data.settings : {};
+    settingsState.data = { ...SETTINGS_DEFAULTS, ...s };
+    settingsState.serverAvailable = true;
+    settingsState.error = "";
+  } catch (err) {
+    settingsState.serverAvailable = false;
+    settingsState.error = err.message || "Settings endpoint unavailable";
+    // keep local defaults; do not invent server values
+  }
+  settingsState.loaded = true;
+  applySettingsToDom();
+  syncSettingsControls();
+  settingsState.ready = true;
+  setSettingsSaveState(settingsState.serverAvailable ? "" : "Settings endpoint unavailable — using local preferences");
+  updateSettingsAccountUi();
+}
+
+function updateSettingsAccountUi() {
+  const user = authState.user;
+  const acc = $("#settings-account-text");
+  if (acc) {
+    acc.textContent = user ? `${user.username} · ${user.role}${isMultiUser() ? "" : " (local mode)"}` : "Not signed in";
+  }
+  const mfaStatus = $("#settings-mfa-status");
+  const setupBtn = $("#mfa-setup-btn");
+  const disableBox = $("#mfa-disable-box");
+  const enabled = Boolean(user?.mfaEnabled);
+  if (mfaStatus) {
+    mfaStatus.textContent = !isMultiUser()
+      ? "Not available in local (single-user) mode."
+      : enabled
+        ? "Enabled for this account."
+        : "Not enabled. Add a TOTP authenticator app for two-step sign-in.";
+  }
+  if (setupBtn) setupBtn.classList.toggle("hidden", enabled || !isMultiUser());
+  if (disableBox) disableBox.classList.toggle("hidden", !enabled);
+  if (setupBtn && !isMultiUser()) setupBtn.disabled = true;
+}
+
+function openSettingsModal(tab) {
+  const modal = ui.settingsModal;
+  if (!modal) return;
+  openModalFocus(modal, $("#settings-close") || modal);
+  modal.classList.remove("hidden");
+  syncSettingsControls();
+  updateSettingsAccountUi();
+  setSettingsTab(tab || "appearance");
+  clearMfaMessages();
+}
+
+function closeSettingsModal() {
+  const modal = ui.settingsModal;
+  if (!modal || modal.classList.contains("hidden")) return;
+  modal.classList.add("hidden");
+  restoreModalFocus();
+}
+
+function setSettingsTab(tab) {
+  const tabSafe = ["appearance", "layout", "editor", "notifications", "shortcuts", "account"].includes(tab) ? tab : "appearance";
+  document.querySelectorAll(".settings-nav [data-settings-tab]").forEach((b) => b.classList.toggle("active", b.dataset.settingsTab === tabSafe));
+  document.querySelectorAll(".settings-section").forEach((s) => s.classList.toggle("active", s.id === `settings-section-${tabSafe}`));
+}
+
+function clearMfaMessages() {
+  const ok = $("#settings-mfa-success");
+  const err = $("#settings-mfa-error");
+  if (ok) { ok.textContent = ""; ok.classList.add("hidden"); }
+  if (err) { err.textContent = ""; err.classList.add("hidden"); }
+}
+
+function showMfaMessage(text, isError) {
+  const ok = $("#settings-mfa-success");
+  const err = $("#settings-mfa-error");
+  if (isError) {
+    if (ok) { ok.textContent = ""; ok.classList.add("hidden"); }
+    if (err) { err.textContent = text; err.classList.remove("hidden"); }
+  } else {
+    if (err) { err.textContent = ""; err.classList.add("hidden"); }
+    if (ok) { ok.textContent = text; ok.classList.remove("hidden"); }
+  }
+}
+
+let pendingMfaSecret = "";
+async function startMfaSetup() {
+  clearMfaMessages();
+  try {
+    const data = await api("/api/auth/mfa/setup", { method: "POST", body: "{}" });
+    pendingMfaSecret = data.secret || "";
+    const box = $("#mfa-setup-box");
+    if (box) box.classList.remove("hidden");
+    const sec = $("#mfa-secret");
+    if (sec) sec.textContent = data.secret || "";
+    const uri = $("#mfa-uri");
+    if (uri) uri.textContent = data.otpauthUri || "";
+    const code = $("#mfa-code");
+    if (code) { code.value = ""; code.focus(); }
+  } catch (err) {
+    showMfaMessage(err.status === 404 ? "MFA setup endpoint is not available on this server yet." : err.message || "Could not start MFA setup", true);
+  }
+}
+
+async function enableMfa() {
+  clearMfaMessages();
+  const code = ($("#mfa-code")?.value || "").trim();
+  if (!/^\d{6}$/.test(code)) {
+    showMfaMessage("Enter the 6-digit code from your authenticator app.", true);
+    return;
+  }
+  const btn = $("#mfa-enable-btn");
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api("/api/auth/mfa/enable", { method: "POST", body: JSON.stringify({ secret: pendingMfaSecret, code }) });
+    if (data.user) authState.user = data.user;
+    pendingMfaSecret = "";
+    $("#mfa-setup-box")?.classList.add("hidden");
+    showMfaMessage("MFA enabled. You will be asked for a code at next sign-in.", false);
+    updateSettingsAccountUi();
+    toast("Two-factor authentication enabled");
+  } catch (err) {
+    showMfaMessage(err.message || "Could not enable MFA", true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function disableMfa() {
+  clearMfaMessages();
+  const password = $("#mfa-disable-password")?.value || "";
+  const code = ($("#mfa-disable-code")?.value || "").trim();
+  if (!password || !/^\d{6}$/.test(code)) {
+    showMfaMessage("Enter your current password and 6-digit code.", true);
+    return;
+  }
+  const btn = $("#mfa-disable-btn");
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api("/api/auth/mfa/disable", { method: "POST", body: JSON.stringify({ password, code }) });
+    if (data.user) authState.user = data.user;
+    const p = $("#mfa-disable-password");
+    const c = $("#mfa-disable-code");
+    if (p) p.value = "";
+    if (c) c.value = "";
+    showMfaMessage("MFA disabled for this account.", false);
+    updateSettingsAccountUi();
+    toast("Two-factor authentication disabled");
+  } catch (err) {
+    showMfaMessage(err.message || "Could not disable MFA", true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+// ---- Focus / modal helpers -------------------------------------------------
+const modalFocusStack = [];
+function openModalFocus(modal, focusTarget) {
+  const prev = document.activeElement;
+  modalFocusStack.push({ modal, prev });
+  setTimeout(() => {
+    try {
+      (focusTarget || modal.querySelector("input, button, select, textarea, [tabindex]") || modal).focus();
+    } catch {
+      /* ignore */
+    }
+  }, 30);
+}
+function restoreModalFocus() {
+  const entry = modalFocusStack.pop();
+  if (entry?.prev && typeof entry.prev.focus === "function") {
+    try { entry.prev.focus(); } catch { /* ignore */ }
+  }
+}
+function topVisibleModal() {
+  const order = ["#palette-overlay", "#settings-modal", "#admin-modal", "#changes-modal", "#workspace-modal"];
+  for (const sel of order) {
+    const node = $(sel);
+    if (node && !node.classList.contains("hidden")) return node;
+  }
+  return null;
+}
+function trapFocusKeydown(event) {
+  if (event.key !== "Tab") return;
+  const modal = topVisibleModal();
+  if (!modal) return;
+  const focusables = [...modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    .filter((n) => n.offsetParent !== null || n === document.activeElement);
+  if (!focusables.length) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (event.shiftKey) {
+    if (document.activeElement === first || !modal.contains(document.activeElement)) {
+      event.preventDefault();
+      last.focus();
+    }
+  } else if (document.activeElement === last || !modal.contains(document.activeElement)) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+// ---- Chrome sync -----------------------------------------------------------
+function deriveAgentActivity(s) {
+  if (!s) return "idle";
+  if (s.busy) {
+    const last = s.items[s.items.length - 1];
+    if (last) {
+      if (last.type === "notice" && /retry/i.test(last.title || "")) return "retrying…";
+      if (last.type === "tool") {
+        const st = last.status || "pending";
+        if (st === "pending" || st === "in_progress") {
+          const kind = String(last.kind || "tool").toLowerCase();
+          if (kind.includes("read")) return "reading files…";
+          if (kind.includes("edit") || kind.includes("write")) return "editing files…";
+          if (kind.includes("execute") || kind.includes("bash") || kind.includes("shell")) return "executing command…";
+          if (kind.includes("search")) return "searching…";
+          return "running tool…";
+        }
+      }
+      if (last.type === "thought" && last.live) return "thinking…";
+      if (last.type === "assistant" && last.live) return "writing…";
+    }
+    return "working…";
+  }
+  if (s.stopReason === "cancelled") return "cancelled";
+  if (s.stopReason === "failure") return "failed";
+  return "idle";
+}
+
+function updateJumpLatest() {
+  const btn = ui.jumpLatest;
+  if (!btn || !el.chat) return;
+  const s = activeSession();
+  const dist = el.chat.scrollHeight - el.chat.scrollTop - el.chat.clientHeight;
+  const show = Boolean(s && s.items.length > 0 && dist > 180);
+  btn.classList.toggle("hidden", !show);
+}
+
+function runningSessionCount() {
+  let n = 0;
+  for (const s of sessions.values()) if (s.busy) n++;
+  return n;
+}
+
+function updateChrome() {
+  const proj = projects.find((p) => p.id === activeProjectId) || null;
+  const pname = $("#topbar-project-name");
+  if (pname) pname.textContent = proj ? proj.name || `${proj.owner}/${proj.repo}` : "No project";
+  const sbtn = $("#topbar-session-btn");
+  const s = activeSession();
+  if (sbtn) sbtn.textContent = s && s.title ? `· ${s.title}` : "";
+  const branch = $("#topbar-branch");
+  if (branch) {
+    if (proj && proj.defaultBranch) {
+      branch.textContent = `⎇ ${proj.defaultBranch}`;
+      branch.title = "Project default branch";
+      branch.classList.remove("hidden");
+    } else {
+      branch.classList.add("hidden");
+    }
+  }
+  const agentCount = $("#agent-count");
+  if (agentCount) {
+    const n = runningSessionCount();
+    agentCount.textContent = `${n} running`;
+    const chip = $("#agent-chip");
+    if (chip) chip.classList.toggle("busy", n > 0);
+  }
+  const uname = authState.user?.username || "local";
+  const tname = $("#topbar-username");
+  if (tname) tname.textContent = uname;
+  const tavatar = $("#topbar-avatar");
+  if (tavatar) tavatar.textContent = uname.slice(0, 1).toUpperCase();
+  const sbw = $("#sb-workspace");
+  if (sbw) sbw.textContent = currentWorkspacePath() || "no workspace";
+  const sbs = $("#sb-session");
+  if (sbs) sbs.textContent = s ? `${s.id.slice(-10)}` : "";
+  const adminNav = $("#admin-nav");
+  if (adminNav) adminNav.classList.toggle("hidden", !isAdmin());
+  const navNotif = $("#nav-notif-count");
+  if (navNotif) {
+    const n = notifState.unreadCount || 0;
+    navNotif.textContent = n ? String(n) : "";
+    navNotif.classList.toggle("hidden", !n);
+  }
+  const navReview = $("#nav-review-count");
+  if (navReview) {
+    const pending = (changesViewState.list || []).filter((c) => c.status === "pending").length;
+    navReview.textContent = pending ? String(pending) : "";
+    navReview.classList.toggle("hidden", !pending);
+    navReview.classList.toggle("alert", pending > 0);
+  }
+  const navChanges = $("#nav-changes-count");
+  if (navChanges) {
+    const n = localDiffInfo.files || 0;
+    navChanges.textContent = n ? String(n) : "";
+    navChanges.classList.toggle("hidden", !n);
+  }
+  const banner = $("#overview-announcement");
+  if (banner) {
+    const msg = authState.system?.announcement || "";
+    banner.textContent = msg;
+    banner.classList.toggle("hidden", !msg);
+  }
+}
+
+// ---- Drafts ----------------------------------------------------------------
+function draftKey(id) { return `aether-draft:${id}`; }
+function saveDraft(id, value) {
+  if (!id) return;
+  try {
+    if (value) localStorage.setItem(draftKey(id), value);
+    else localStorage.removeItem(draftKey(id));
+  } catch { /* ignore */ }
+}
+function clearDraft(id) {
+  if (!id) return;
+  try { localStorage.removeItem(draftKey(id)); } catch { /* ignore */ }
+}
+function restoreDraft(id) {
+  if (!id || !el.prompt) return;
+  if (el.prompt.value.trim()) return;
+  try {
+    const draft = localStorage.getItem(draftKey(id));
+    if (draft) {
+      el.prompt.value = draft;
+      autoResize();
+    }
+  } catch { /* ignore */ }
+}
+
+// ---- Navigation ------------------------------------------------------------
+function closeMobileSidebar() {
+  document.body.classList.remove("sidebar-open");
+  ui.mobileBackdrop?.classList.remove("show");
+}
+function switchView(name) {
+  if (!VIEW_NAMES.includes(name)) name = "chat";
+  currentView = name;
+  for (const v of VIEW_NAMES) {
+    const node = $(`#view-${v}`);
+    if (node) node.classList.toggle("active", v === name);
+  }
+  document.querySelectorAll(".nav-item[data-view]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === name);
+    if (b.dataset.view === name) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+  closeMobileSidebar();
+  try {
+    if (name === "overview") renderOverview();
+    else if (name === "files") ensureFilesLoaded();
+    else if (name === "changes") loadChangesView();
+    else if (name === "tasks") loadTasks();
+    else if (name === "usage") loadUsage();
+    else if (name === "notifications") loadNotifications();
+    else if (name === "terminal") loadRuntimeStatus();
+    else if (name === "chat") {
+      syncMessages(true);
+      scrollToBottom();
+    }
+  } catch { /* views handle their own errors */ }
+}
+
+function focusComposer() {
+  switchView("chat");
+  setTimeout(() => el.prompt?.focus(), 20);
+}
+
+// ---- Notifications ---------------------------------------------------------
+const notifState = { list: [], unreadCount: 0, loading: false, error: "", loaded: false };
+let notifLoadPromise = null;
+
+async function loadNotifications() {
+  notifState.loading = true;
+  if (currentView === "notifications") renderNotifications();
+  try {
+    const data = await api("/api/notifications?limit=100");
+    notifState.list = Array.isArray(data.notifications) ? data.notifications : [];
+    notifState.unreadCount = Number(data.unreadCount) || notifState.list.filter((n) => !n.read).length;
+    notifState.error = "";
+    notifState.loaded = true;
+  } catch (err) {
+    notifState.error = err.status === 404 ? "Notifications API is not available on this server yet." : err.message || "Could not load notifications";
+    notifState.loaded = true;
+  } finally {
+    notifState.loading = false;
+    updateNotifBadge();
+    updateChrome();
+    if (currentView === "notifications") renderNotifications();
+  }
+}
+
+function updateNotifBadge() {
+  const n = notifState.unreadCount || 0;
+  if (ui.notifBadge) {
+    ui.notifBadge.textContent = n > 99 ? "99+" : String(n);
+    ui.notifBadge.classList.toggle("hidden", !n);
+  }
+  const nav = $("#nav-notif-count");
+  if (nav) {
+    nav.textContent = n ? String(n) : "";
+    nav.classList.toggle("hidden", !n);
+  }
+}
+
+function notifIcon(level) {
+  if (level === "success") return "✓";
+  if (level === "warning") return "!";
+  if (level === "error") return "✕";
+  return "i";
+}
+
+function renderNotifications() {
+  const root = ui.notificationsRoot;
+  if (!root) return;
+  const head = `<div class="view-page-head">
+    <div><h1>Notifications</h1><p>Real events from your workspace, reviews, tasks and security activity.</p></div>
+    <div class="row" style="margin-left:auto">
+      <button id="notif-refresh-btn" class="btn-ghost btn-sm" type="button">Refresh</button>
+      <button id="notif-read-all-btn" class="btn-ghost btn-sm" type="button" ${notifState.unreadCount ? "" : "disabled"}>Mark all read</button>
+    </div>
+  </div>`;
+  if (notifState.loading && !notifState.loaded) {
+    root.innerHTML = head + `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+    return;
+  }
+  if (notifState.error) {
+    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">Notifications unavailable</div><div>${escapeHtml(notifState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-notif-retry="1">Retry</button></div></div>`;
+    return;
+  }
+  if (!notifState.list.length) {
+    root.innerHTML = head + `<div class="empty-state-sm"><div class="state-title">No notifications yet</div>Review approvals, task assignments, agent events and security alerts will appear here.</div>`;
+    return;
+  }
+  const items = notifState.list.slice(0, 200).map((n) => {
+    const level = ["success", "warning", "error", "info"].includes(n.level) ? n.level : "info";
+    return `<div class="notif-item ${n.read ? "" : "unread"}" data-notif-id="${escapeHtml(n.id)}" role="button" tabindex="0">
+      <span class="notif-icon ${level}" aria-hidden="true">${notifIcon(level)}</span>
+      <div class="notif-body">
+        <div class="notif-title">${escapeHtml(n.title || "Notification")}</div>
+        ${n.body ? `<div class="notif-text">${escapeHtml(n.body)}</div>` : ""}
+        <div class="notif-meta"><span>${escapeHtml(formatTimestamp(n.createdAt))}</span><span>${escapeHtml(n.type || "")}</span>${n.link ? `<span>→ ${escapeHtml(n.link)}</span>` : ""}</div>
+      </div>
+      <div class="notif-actions">
+        ${n.read ? "" : `<button class="btn-ghost btn-sm" type="button" data-notif-read="${escapeHtml(n.id)}">Mark read</button>`}
+      </div>
+    </div>`;
+  }).join("");
+  root.innerHTML = head + `<div class="notif-list">${items}</div>`;
+}
+
+async function markNotificationRead(id) {
+  const item = notifState.list.find((n) => n.id === id);
+  if (!item || item.read) return;
+  try {
+    const data = await api(`/api/notifications/${encodeURIComponent(id)}/read`, { method: "POST", body: "{}" });
+    if (data.notification) Object.assign(item, data.notification);
+    else item.read = true;
+    notifState.unreadCount = Math.max(0, (notifState.unreadCount || 1) - 1);
+    notifState.list = notifState.list.filter((n) => {
+      if (n.id !== id) return true;
+      return true;
+    });
+    updateNotifBadge();
+    updateChrome();
+    if (currentView === "notifications") renderNotifications();
+  } catch (err) {
+    toast(err.message || "Could not mark notification read", true);
+  }
+}
+
+async function markAllNotificationsRead() {
+  if (!notifState.unreadCount) return;
+  try {
+    await api("/api/notifications/read-all", { method: "POST", body: "{}" });
+    for (const n of notifState.list) n.read = true;
+    notifState.unreadCount = 0;
+    updateNotifBadge();
+    updateChrome();
+    if (currentView === "notifications") renderNotifications();
+    toast("All notifications marked read");
+  } catch (err) {
+    toast(err.message || "Could not mark all read", true);
+  }
+}
+
+function handleNotificationNavigation(link, id) {
+  if (id) markNotificationRead(id).catch(() => {});
+  if (!link) return;
+  const l = String(link);
+  if (l === "changes") {
+    if (isAdmin()) { switchView("chat"); openAdminModal(); setAdminTab("changes"); }
+    else switchView("changes");
+  } else if (l === "tasks") switchView("tasks");
+  else if (l === "usage") switchView("usage");
+  else if (l.startsWith("review:")) {
+    const crId = l.slice("review:".length);
+    switchView("chat");
+    if (isAdmin()) {
+      openAdminModal();
+      setAdminTab("changes").then(() => {
+        selectedChangeId = crId;
+        renderAdminChanges();
+        loadChangeDetail(crId).catch(() => {});
+      }).catch(() => {});
+    } else {
+      selectedCrViewId = crId;
+      switchView("changes");
+    }
+  } else if (l === "overview") switchView("overview");
+  else if (l === "notifications") switchView("notifications");
+  else if (l === "terminal") switchView("terminal");
+  else if (l.startsWith("project:")) {
+    const pid = l.slice("project:".length);
+    switchView("chat");
+    openProject(pid);
+  }
+}
+
+function onNotificationEvent(n) {
+  if (!n || !n.id) return;
+  if (!notifState.list.some((x) => x.id === n.id)) {
+    notifState.list.unshift(n);
+    if (!n.read) notifState.unreadCount = (notifState.unreadCount || 0) + 1;
+    updateNotifBadge();
+    updateChrome();
+    if (currentView === "notifications") renderNotifications();
+    toast(`${n.title || "Notification"}${n.body ? ` — ${n.body}` : ""}`, n.level === "error");
+    if (settingsState.data.notificationsDesktop && typeof Notification !== "undefined" && Notification.permission === "granted") {
+      try {
+        new Notification(n.title || "Aether notification", { body: n.body || "" });
+      } catch { /* ignore */ }
+    }
+  }
+}
+
+function onChangeRequestUpdated() {
+  if (currentView === "changes") loadChangesView();
+  if (currentView === "overview") refreshOverviewIfVisible();
+  if (adminOpen && adminTab === "changes") loadAdminChanges().catch(() => {});
+  loadChangeRequestSummary();
+}
+
+function onTaskUpdatedEvent() {
+  if (currentView === "tasks") loadTasks();
+}
+
+// ---- Change request summary (nav count + changes view) ---------------------
+const changesViewState = { list: [], loading: false, error: "", loaded: false, selectedId: null, filter: "", status: "" };
+let selectedCrViewId = null;
+const localDiffInfo = { files: 0 };
+
+async function loadChangeRequestSummary() {
+  try {
+    const list = await api("/api/change-requests");
+    changesViewState.list = Array.isArray(list) ? list : [];
+    changesViewState.loaded = true;
+    changesViewState.error = "";
+    updateChrome();
+    if (currentView === "changes") renderChangesView();
+  } catch (err) {
+    changesViewState.error = err.message || "Could not load change requests";
+    changesViewState.loaded = true;
+    if (currentView === "changes") renderChangesView();
+  }
+}
+
+// ---- Global search ---------------------------------------------------------
+const searchState = { q: "", results: [], index: -1, timer: null, sourcesLoaded: false, data: { changeRequests: [], tasks: [], users: [] } };
+
+async function ensureSearchSources() {
+  if (searchState.sourcesLoaded) return;
+  const jobs = [
+    api("/api/change-requests").then((list) => { searchState.data.changeRequests = Array.isArray(list) ? list : []; }).catch(() => {}),
+    api("/api/tasks").then((list) => { searchState.data.tasks = Array.isArray(list) ? list : []; }).catch(() => {}),
+  ];
+  if (isAdmin()) jobs.push(api("/api/users").then((list) => { searchState.data.users = Array.isArray(list) ? list : []; }).catch(() => {}));
+  await Promise.allSettled(jobs);
+  searchState.sourcesLoaded = true;
+}
+
+function clearSearchResults() {
+  if (ui.searchResults) ui.searchResults.classList.add("hidden");
+  ui.searchResults && (ui.searchResults.innerHTML = "");
+  searchState.results = [];
+  searchState.index = -1;
+}
+
+function collectSearchResults(qRaw) {
+  const q = qRaw.trim().toLowerCase();
+  if (!q) return [];
+  const results = [];
+  const push = (group, label, sub, action) => results.push({ group, label, sub, action });
+  for (const v of VIEW_NAMES) {
+    const label = v.charAt(0).toUpperCase() + v.slice(1);
+    if (`${label} open view`.toLowerCase().includes(q)) push("Views", label, "Open view", () => switchView(v));
+  }
+  if ("settings open settings".includes(q)) push("Views", "Settings", "Open settings", () => openSettingsModal());
+  for (const m of metaSessions) {
+    if (`${m.title || ""} ${m.id}`.toLowerCase().includes(q)) push("Sessions", m.title || "Session", m.id.slice(-10), () => { switchView("chat"); switchSession(m.id); });
+  }
+  for (const p of projects) {
+    if (`${p.name || ""} ${p.owner || ""}/${p.repo || ""}`.toLowerCase().includes(q)) push("Projects", p.name || `${p.owner}/${p.repo}`, `${p.owner}/${p.repo}`, () => { openProject(p.id); switchView("chat"); });
+  }
+  for (const cr of searchState.data.changeRequests) {
+    if (`${cr.message || ""} ${cr.status || ""} ${cr.username || ""}`.toLowerCase().includes(q)) {
+      push("Change Requests", cr.message || "(no message)", `${cr.status} · ${cr.username || ""}`, () => {
+        selectedCrViewId = cr.id;
+        switchView("changes");
+      });
+    }
+  }
+  for (const t of searchState.data.tasks) {
+    if (`${t.title || ""} ${t.status || ""} ${t.priority || ""}`.toLowerCase().includes(q)) {
+      push("Tasks", t.title || "Task", `${t.status} · ${t.priority || ""}`, () => {
+        selectedTaskId = t.id;
+        switchView("tasks");
+      });
+    }
+  }
+  if (isAdmin()) {
+    for (const u of searchState.data.users) {
+      if (`${u.username || ""} ${u.role || ""}`.toLowerCase().includes(q)) {
+        push("Users", u.username, `${u.role}${u.active ? "" : " · inactive"}`, () => {
+          adminUiState.users.q = u.username;
+          switchView("chat");
+          openAdminModal();
+          setAdminTab("users");
+        });
+      }
+    }
+  }
+  return results.slice(0, 40);
+}
+
+function renderSearchResults() {
+  const box = ui.searchResults;
+  if (!box) return;
+  const list = searchState.results;
+  if (!searchState.q.trim()) {
+    clearSearchResults();
+    return;
+  }
+  if (!list.length) {
+    box.innerHTML = `<div class="search-group-label">No results</div><div class="muted small" style="padding:6px 8px">Nothing matches “${escapeHtml(searchState.q)}”.</div>`;
+    box.classList.remove("hidden");
+    return;
+  }
+  let html = "";
+  let lastGroup = "";
+  list.forEach((r, i) => {
+    if (r.group !== lastGroup) {
+      html += `<div class="search-group-label">${escapeHtml(r.group)}</div>`;
+      lastGroup = r.group;
+    }
+    html += `<button type="button" class="search-result ${i === searchState.index ? "selected" : ""}" data-search-index="${i}" role="option">
+      <span class="truncate">${escapeHtml(r.label)}</span><span class="sr-sub">${escapeHtml(r.sub || "")}</span>
+    </button>`;
+  });
+  box.innerHTML = html;
+  box.classList.remove("hidden");
+}
+
+function onSearchInput() {
+  searchState.q = ui.searchInput?.value || "";
+  searchState.index = -1;
+  clearTimeout(searchState.timer);
+  searchState.timer = setTimeout(async () => {
+    await ensureSearchSources();
+    searchState.results = collectSearchResults(searchState.q);
+    renderSearchResults();
+  }, 180);
+}
+
+function runSearchResult(index) {
+  const r = searchState.results[index];
+  if (!r) return;
+  clearSearchResults();
+  if (ui.searchInput) {
+    ui.searchInput.value = "";
+    ui.searchInput.blur();
+  }
+  searchState.q = "";
+  try { r.action(); } catch { /* ignore */ }
+}
+
+// ---- Command palette -------------------------------------------------------
+const paletteState = { open: false, items: [], index: 0, query: "" };
+
+function paletteRecentGet() {
+  try {
+    const arr = JSON.parse(localStorage.getItem("aether-palette-recent") || "[]");
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+function paletteRemember(id) {
+  try {
+    const arr = paletteRecentGet().filter((x) => x !== id);
+    arr.unshift(id);
+    localStorage.setItem("aether-palette-recent", JSON.stringify(arr.slice(0, 5)));
+  } catch { /* ignore */ }
+}
+
+function buildPaletteCommands() {
+  const cmds = [];
+  const add = (id, group, label, sub, hint, run, visible = true) => {
+    if (visible) cmds.push({ id, group, label, sub, hint, run });
+  };
+  add("new-session", "Actions", "New session", "Start a fresh agent session", "Ctrl N", () => createSession());
+  add("focus-composer", "Actions", "Focus composer", "Jump to the message input", "Alt K", () => focusComposer());
+  add("open-settings", "Actions", "Open settings", "Appearance, layout, MFA", "", () => openSettingsModal());
+  add("toggle-sidebar", "Layout", "Toggle sidebar", "Collapse or expand navigation", "", () => { document.body.classList.toggle("sidebar-collapsed"); });
+  add("toggle-inspector", "Layout", "Toggle inspector", "Show or hide the right panel", "", () => setPanelHidden(!document.body.classList.contains("panel-hidden")));
+  add("toggle-focus-mode", "Layout", "Toggle distraction-free mode", "Hide chrome around chat", "", () => document.body.classList.toggle("distraction-free"));
+  add("open-workspace", "Actions", "Open workspace…", "Local folder or clone", "", () => openWorkspaceModal(), isAdmin());
+  add("workspace-changes", "Actions", "Workspace changes…", "Review diff and submit", "", () => { if (activeProjectId) openChangesModal(); else toast("Select a project first", true); }, Boolean(activeProjectId));
+  add("open-admin", "Admin", "Open admin panel", "Users, projects, reviews…", "", () => openAdminModal(), isAdmin());
+  for (const tab of ["users", "projects", "changes", "audit", "security", "github", "usage", "system", "settings"]) {
+    add(`admin-${tab}`, "Admin", `Admin · ${tab}`, "Open admin tab", "", () => { openAdminModal(); setAdminTab(tab); }, isAdmin());
+  }
+  for (const v of VIEW_NAMES) {
+    add(`view-${v}`, "Navigate", `Go to ${v.charAt(0).toUpperCase() + v.slice(1)}`, "Switch view", "", () => switchView(v));
+  }
+  for (const [theme, label] of Object.entries(THEME_LABELS)) {
+    add(`theme-${theme}`, "Theme", `Theme: ${label}`, "Change theme", "", () => { setTheme(theme); toast(`Theme: ${label}`); });
+  }
+  for (const m of [...metaSessions].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 30)) {
+    add(`session-${m.id}`, "Sessions", `Switch session: ${m.title || "Session"}`, m.id.slice(-10), "", () => { switchView("chat"); switchSession(m.id); });
+  }
+  for (const p of projects) {
+    add(`project-${p.id}`, "Projects", `Open project: ${p.name || `${p.owner}/${p.repo}`}`, `${p.owner}/${p.repo}`, "", () => { openProject(p.id); switchView("chat"); });
+  }
+  const s = activeSession();
+  for (const c of s?.commands || []) {
+    add(`slash-${c.name}`, "Slash Commands", `/${c.name}`, c.description || "Insert slash command", "", () => { switchView("chat"); el.prompt.value = `/${c.name} `; autoResize(); el.prompt.focus(); });
+  }
+  return cmds;
+}
+
+function fuzzyScore(text, query) {
+  const t = String(text).toLowerCase();
+  const q = String(query).toLowerCase().trim();
+  if (!q) return 1;
+  if (t === q) return 1000;
+  if (t.startsWith(q)) return 800;
+  if (t.includes(q)) return 500;
+  // subsequence match
+  let ti = 0;
+  let score = 0;
+  for (const ch of q) {
+    const idx = t.indexOf(ch, ti);
+    if (idx === -1) return 0;
+    score += idx === ti ? 2 : 1;
+    ti = idx + 1;
+  }
+  return score;
+}
+
+function renderPalette() {
+  const listEl = ui.paletteList;
+  if (!listEl) return;
+  const all = buildPaletteCommands();
+  const q = paletteState.query;
+  let items;
+  if (!q.trim()) {
+    const recent = paletteRecentGet();
+    const recentItems = recent.map((id) => all.find((c) => c.id === id)).filter(Boolean).slice(0, 5);
+    const rest = all.filter((c) => !recentItems.includes(c));
+    items = [...recentItems.map((c) => ({ ...c, group: "Recent" })), ...rest];
+  } else {
+    items = all
+      .map((c) => ({ ...c, _score: Math.max(fuzzyScore(c.label, q), fuzzyScore(`${c.group} ${c.label} ${c.sub || ""}`, q) * 0.6) }))
+      .filter((c) => c._score > 0)
+      .sort((a, b) => b._score - a._score);
+  }
+  paletteState.items = items;
+  if (paletteState.index >= items.length) paletteState.index = Math.max(0, items.length - 1);
+  if (!items.length) {
+    listEl.innerHTML = `<div class="muted small" style="padding:14px 10px">No commands match “${escapeHtml(q)}”.</div>`;
+    return;
+  }
+  let html = "";
+  let lastGroup = "";
+  items.forEach((c, i) => {
+    if (c.group !== lastGroup) {
+      html += `<div class="palette-group-label">${escapeHtml(c.group)}</div>`;
+      lastGroup = c.group;
+    }
+    html += `<button type="button" class="palette-item ${i === paletteState.index ? "selected" : ""}" data-palette-index="${i}" role="option" aria-selected="${i === paletteState.index}">
+      <span class="pi-label">${escapeHtml(c.label)}</span>
+      ${c.sub ? `<span class="pi-sub">${escapeHtml(c.sub)}</span>` : ""}
+      ${c.hint ? `<kbd class="pi-key">${escapeHtml(c.hint)}</kbd>` : ""}
+    </button>`;
+  });
+  listEl.innerHTML = html;
+  listEl.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
+}
+
+function openPalette() {
+  if (!ui.paletteOverlay) return;
+  paletteState.open = true;
+  paletteState.query = "";
+  paletteState.index = 0;
+  ui.paletteOverlay.classList.remove("hidden");
+  if (ui.paletteInput) {
+    ui.paletteInput.value = "";
+    setTimeout(() => ui.paletteInput.focus(), 20);
+  }
+  openModalFocus(ui.paletteOverlay, ui.paletteInput);
+  renderPalette();
+}
+
+function closePalette() {
+  if (!ui.paletteOverlay || ui.paletteOverlay.classList.contains("hidden")) return;
+  paletteState.open = false;
+  ui.paletteOverlay.classList.add("hidden");
+  restoreModalFocus();
+}
+
+function togglePalette() {
+  if (paletteState.open) closePalette();
+  else openPalette();
+}
+
+function runPaletteItem(index) {
+  const item = paletteState.items[index];
+  if (!item) return;
+  paletteRemember(item.id);
+  closePalette();
+  try {
+    item.run();
+  } catch (err) {
+    toast(err?.message || "Command failed", true);
+  }
+}
+
+// ---- Overview dashboard ----------------------------------------------------
+const overviewState = { loading: false, data: null, errors: {}, loadedAt: 0 };
+
+async function refreshOverviewIfVisible() {
+  if (currentView === "overview") renderOverview();
+}
+
+async function fetchOverviewData() {
+  const jobs = {
+    changes: api("/api/change-requests").then((x) => (Array.isArray(x) ? x : [])),
+    tasks: api("/api/tasks").then((x) => (Array.isArray(x) ? x : [])),
+    usage: api("/api/usage/me").then((x) => x || null),
+  };
+  if (isAdmin()) {
+    jobs.users = api("/api/users").then((x) => (Array.isArray(x) ? x : []));
+    jobs.audit = api("/api/audit?limit=12").then((x) => (Array.isArray(x) ? x : []));
+    jobs.metrics = api("/api/system/metrics").then((x) => x || null);
+    jobs.security = api("/api/security/events?limit=8").then((x) => (Array.isArray(x) ? x : []));
+    jobs.github = api("/api/github/status").then((x) => x || null);
+  }
+  const keys = Object.keys(jobs);
+  const settled = await Promise.allSettled(keys.map((k) => jobs[k]));
+  const data = {};
+  const errors = {};
+  settled.forEach((res, i) => {
+    const key = keys[i];
+    if (res.status === "fulfilled") data[key] = res.value;
+    else errors[key] = res.reason?.status === 404 ? "Endpoint not available on this server yet." : res.reason?.message || "Request failed";
+  });
+  return { data, errors };
+}
+
+function fmtUsd(v) {
+  if (v == null || Number.isNaN(Number(v))) return "—";
+  return `$${Number(v) < 0.01 && Number(v) > 0 ? Number(v).toFixed(4) : Number(v).toFixed(2)}`;
+}
+
+function overviewUsageBars(usage) {
+  if (!usage || !Array.isArray(usage.byDay) || !usage.byDay.length) return `<div class="muted small">No usage recorded this month.</div>`;
+  const days = usage.byDay.slice(-14);
+  const max = Math.max(1, ...days.map((d) => (d.inputTokens || 0) + (d.outputTokens || 0) + (d.cachedReadTokens || 0) + (d.cachedWriteTokens || 0)));
+  return `<div class="bar-chart" role="img" aria-label="Daily token usage">${days.map((d) => {
+    const total = (d.inputTokens || 0) + (d.outputTokens || 0) + (d.cachedReadTokens || 0) + (d.cachedWriteTokens || 0);
+    const pct = Math.max(2, Math.round((total / max) * 100));
+    const label = String(d.date || "").slice(-2);
+    return `<div class="bar-col" title="${escapeHtml(d.date || "")}: ${escapeHtml(formatNumber(total))} tokens"><div class="bar" style="height:${pct}%"></div><span class="bar-label">${escapeHtml(label)}</span></div>`;
+  }).join("")}</div>`;
+}
+
+async function renderOverview() {
+  const root = ui.overviewRoot;
+  if (!root) return;
+  if (overviewState.loading) return;
+  const headHtml = () => `<div class="view-page-head">
+      <div><h1>Overview</h1><p>${isAdmin() ? "Workspace activity, reviews, security and system health from live APIs." : "Your projects, sessions, tasks and AI usage."}</p></div>
+      <div class="row" style="margin-left:auto"><button class="btn-ghost btn-sm" type="button" id="overview-refresh-btn">Refresh</button></div>
+    </div>
+    <div id="overview-announcement" class="announcement-banner hidden"></div>`;
+  if (overviewState.loading && !overviewState.data) {
+    root.innerHTML = headHtml() + `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+    return;
+  }
+  overviewState.loading = true;
+  if (!overviewState.data) root.innerHTML = headHtml() + `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+  try {
+    const { data, errors } = await fetchOverviewData();
+    overviewState.data = data;
+    overviewState.errors = errors;
+    overviewState.loadedAt = Date.now();
+  } catch (err) {
+    overviewState.errors = { all: err.message || "Could not load overview" };
+  } finally {
+    overviewState.loading = false;
+  }
+  const data = overviewState.data || {};
+  const errors = overviewState.errors || {};
+  const running = runningSessionCount();
+  const pendingReviews = (data.changes || []).filter((c) => c.status === "pending").length;
+  const activeTasks = (data.tasks || []).filter((t) => t.status !== "done" && t.status !== "cancelled").length;
+
+  const kpis = [];
+  if (isAdmin()) {
+    const users = data.users || [];
+    kpis.push(["Users", String(users.length), `${users.filter((u) => u.active !== false).length} active`, !errors.users]);
+    kpis.push(["Projects", String(projects.length), `${projects.filter((p) => p.workspace?.exists).length} with workspace`, true]);
+    kpis.push(["Pending reviews", String(pendingReviews), `${(data.changes || []).length} total change requests`, !errors.changes]);
+    kpis.push(["Running agents", String(running), `${sessions.size} sessions loaded`, true]);
+    kpis.push(["Active tasks", String(activeTasks), `${(data.tasks || []).length} total`, !errors.tasks]);
+  } else {
+    kpis.push(["Assigned projects", String(projects.length), `${projects.filter((p) => p.workspace?.exists).length} with workspace`, true]);
+    kpis.push(["My change requests", String((data.changes || []).length), `${pendingReviews} pending review`, !errors.changes]);
+    kpis.push(["Assigned tasks", String((data.tasks || []).length), `${activeTasks} open`, !errors.tasks]);
+    kpis.push(["Running agents", String(running), `${sessions.size} sessions loaded`, true]);
+  }
+  const usage = data.usage;
+  if (usage?.totals) {
+    kpis.push(["Tokens this month", formatNumber(usage.totals.totalTokens || 0), `${usage.totals.requests || 0} requests`, true]);
+  }
+  const kpiHtml = `<div class="kpi-strip">${kpis.map(([label, value, sub, ok]) => `<div class="kpi"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-value">${escapeHtml(value)}</div><div class="kpi-sub">${ok ? escapeHtml(sub) : "unavailable"}</div></div>`).join("")}</div>`;
+
+  const quickActions = `<div class="quick-actions">
+      <button class="quick-action" type="button" data-overview-action="new-session">+ New session</button>
+      ${isAdmin() ? `<button class="quick-action" type="button" data-overview-action="new-project">+ Add project</button>` : ""}
+      <button class="quick-action" type="button" data-overview-action="changes">Open changes</button>
+      <button class="quick-action" type="button" data-overview-action="tasks">Tasks board</button>
+      <button class="quick-action" type="button" data-overview-action="usage">AI usage</button>
+      <button class="quick-action" type="button" data-overview-action="settings">Settings</button>
+    </div>`;
+
+  const recentSessions = [...metaSessions].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 6);
+  const sessionsHtml = recentSessions.length
+    ? `<div class="timeline">${recentSessions.map((m) => {
+        const st = sessions.get(m.id);
+        return `<button class="list-item-row" type="button" data-overview-session="${escapeHtml(m.id)}">
+          <span class="timeline-dot ${st?.busy ? "ok" : ""}"></span>
+          <span class="timeline-body"><span>${escapeHtml(m.title || "Session")}</span><span class="timeline-time">${escapeHtml(formatTimestamp(m.updatedAt || m.createdAt))}${m.projectId ? ` · ${escapeHtml(projectLabelSafe(m.projectId))}` : ""}</span></span>
+        </button>`;
+      }).join("")}</div>`
+    : `<div class="empty-state-sm">No sessions yet. Start a new session to see activity here.</div>`;
+
+  const tasksHtml = errors.tasks
+    ? `<div class="unavailable-state"><div class="state-title">Tasks unavailable</div>${escapeHtml(errors.tasks)}</div>`
+    : (data.tasks || []).filter((t) => t.status !== "done" && t.status !== "cancelled").slice(0, 6).length
+      ? `<div class="timeline">${(data.tasks || []).filter((t) => t.status !== "done" && t.status !== "cancelled").slice(0, 6).map((t) => `<button class="list-item-row" type="button" data-overview-task="${escapeHtml(t.id)}">
+          <span class="timeline-dot ${t.priority === "urgent" || t.priority === "high" ? "err" : "warn"}"></span>
+          <span class="timeline-body"><span>${escapeHtml(t.title)}</span><span class="timeline-time">${escapeHtml(t.status)} · ${escapeHtml(t.priority || "")}${t.assigneeUsername ? ` · ${escapeHtml(t.assigneeUsername)}` : ""}</span></span>
+        </button>`).join("")}</div>`
+      : `<div class="empty-state-sm">No open tasks.</div>`;
+
+  const changesHtml = errors.changes
+    ? `<div class="unavailable-state"><div class="state-title">Change requests unavailable</div>${escapeHtml(errors.changes)}</div>`
+    : (data.changes || []).length
+      ? `<div class="timeline">${(data.changes || []).slice(0, 6).map((c) => `<button class="list-item-row" type="button" data-overview-change="${escapeHtml(c.id)}">
+          <span class="timeline-dot ${c.status === "pushed" ? "ok" : c.status === "rejected" || c.status === "push_failed" ? "err" : "warn"}"></span>
+          <span class="timeline-body"><span>${escapeHtml(c.message || "(no message)")}</span><span class="timeline-time">${escapeHtml(c.status)} · ${escapeHtml(c.username || "")} · ${escapeHtml(formatTimestamp(c.updatedAt || c.createdAt))}</span></span>
+        </button>`).join("")}</div>`
+      : `<div class="empty-state-sm">No change requests yet.</div>`;
+
+  const usageHtml = errors.usage
+    ? `<div class="unavailable-state"><div class="state-title">Usage unavailable</div>${escapeHtml(errors.usage)}</div>`
+    : usage
+      ? `<div class="row-wrap" style="margin-bottom:8px"><span class="badge">${escapeHtml(usage.month || "")}</span><span class="muted small">${escapeHtml(formatNumber(usage.totals?.totalTokens || 0))} tokens · ${escapeHtml(String(usage.totals?.requests || 0))} requests${usage.totals?.costUsd != null ? ` · ${escapeHtml(fmtUsd(usage.totals.costUsd))}` : ""}</span></div>${overviewUsageBars(usage)}`
+      : `<div class="empty-state-sm">No usage data.</div>`;
+
+  let adminPanels = "";
+  if (isAdmin()) {
+    const m = data.metrics;
+    const metricsHtml = errors.metrics
+      ? `<div class="unavailable-state"><div class="state-title">System metrics unavailable</div>${escapeHtml(errors.metrics)}</div>`
+      : m
+        ? `<div class="system-grid">
+            <div class="system-card"><div class="system-kv"><span>Host</span><span>${escapeHtml(m.hostname || "")}</span></div><div class="system-kv"><span>Platform</span><span>${escapeHtml(m.platform || "")} ${escapeHtml(m.release || "")}</span></div><div class="system-kv"><span>Uptime</span><span>${escapeHtml(formatUptime(m.uptimeSec))}</span></div><div class="system-kv"><span>Node</span><span>${escapeHtml(m.nodeVersion || "")}</span></div></div>
+            <div class="system-card"><div class="system-kv"><span>CPU</span><span>${m.cpu?.usagePct != null ? `${escapeHtml(String(Math.round(m.cpu.usagePct)))}%` : "measuring…"}</span></div><div class="meter ${m.cpu?.usagePct >= 85 ? "err" : m.cpu?.usagePct >= 65 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.cpu?.usagePct) || 0))}%"></span></div><div class="system-kv"><span>Cores / load</span><span>${escapeHtml(String(m.cpu?.cores ?? ""))} · ${escapeHtml(String(m.cpu?.load1 ?? ""))}</span></div></div>
+            <div class="system-card"><div class="system-kv"><span>Memory</span><span>${escapeHtml(String(Math.round(m.memory?.usedPct || 0)))}%</span></div><div class="meter ${m.memory?.usedPct >= 85 ? "err" : m.memory?.usedPct >= 70 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.memory?.usedPct) || 0))}%"></span></div><div class="system-kv"><span>Used / total</span><span>${escapeHtml(formatBytes(m.memory?.used))} / ${escapeHtml(formatBytes(m.memory?.total))}</span></div></div>
+            ${m.disk ? `<div class="system-card"><div class="system-kv"><span>Disk (${escapeHtml(m.disk.path || "")})</span><span>${escapeHtml(String(Math.round(m.disk.usedPct || 0)))}%</span></div><div class="meter ${m.disk.usedPct >= 85 ? "err" : m.disk.usedPct >= 70 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.disk.usedPct) || 0))}%"></span></div><div class="system-kv"><span>Used / total</span><span>${escapeHtml(formatBytes(m.disk.used))} / ${escapeHtml(formatBytes(m.disk.total))}</span></div></div>` : ""}
+          </div>`
+        : `<div class="empty-state-sm">No metrics reported.</div>`;
+    const activity = errors.audit
+      ? `<div class="unavailable-state"><div class="state-title">Audit unavailable</div>${escapeHtml(errors.audit)}</div>`
+      : (data.audit || []).length
+        ? `<div class="timeline">${(data.audit || []).slice(0, 10).map((e) => `<div class="timeline-item"><span class="timeline-dot ${String(e.action || "").includes("failed") || String(e.action || "").includes("reject") ? "err" : "ok"}"></span><div class="timeline-body"><span>${escapeHtml(e.action || "")} · ${escapeHtml(e.actorUsername || "")}</span><span class="timeline-time">${escapeHtml(formatTimestamp(e.at))}${e.targetId ? ` · ${escapeHtml(String(e.targetId).slice(0, 18))}` : ""}</span></div></div>`).join("")}</div>`
+        : `<div class="empty-state-sm">No audit activity.</div>`;
+    const sec = errors.security
+      ? `<div class="unavailable-state"><div class="state-title">Security events unavailable</div>${escapeHtml(errors.security)}</div>`
+      : (data.security || []).length
+        ? `<div class="timeline">${(data.security || []).slice(0, 8).map((e) => `<div class="timeline-item"><span class="timeline-dot ${e.severity === "critical" ? "err" : e.severity === "warning" ? "warn" : ""}"></span><div class="timeline-body"><span>${escapeHtml(e.type || "")} · ${escapeHtml(e.username || "—")}</span><span class="timeline-time">${escapeHtml(formatTimestamp(e.at))}</span></div></div>`).join("")}</div>`
+        : `<div class="empty-state-sm">No security events recorded.</div>`;
+    const gh = errors.github
+      ? `<div class="unavailable-state"><div class="state-title">GitHub status unavailable</div>${escapeHtml(errors.github)}</div>`
+      : data.github
+        ? `<div class="system-kv"><span>Auth mode</span><span>${escapeHtml(data.github.authMode || "none")}</span></div><div class="system-kv"><span>Configured</span><span>${data.github.configured ? "yes" : "no"}</span></div><div class="system-kv"><span>Webhook</span><span>${data.github.webhookConfigured ? "configured" : "not configured"}</span></div><div class="muted small" style="margin-top:6px">${escapeHtml(data.github.message || "")}</div>`
+        : `<div class="empty-state-sm">No GitHub status.</div>`;
+    adminPanels = `<div class="card"><div class="overview-panel-head"><h2>System health</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="system">Details</button></div>${metricsHtml}</div>
+      <div class="card"><div class="overview-panel-head"><h2>Recent audit activity</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="audit">Audit log</button></div>${activity}</div>
+      <div class="card"><div class="overview-panel-head"><h2>Security events</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="security">Security Center</button></div>${sec}</div>
+      <div class="card"><div class="overview-panel-head"><h2>GitHub integration</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="github">GitHub</button></div>${gh}</div>`;
+  } else {
+    const feedback = (data.changes || []).filter((c) => c.reviewComment || c.status === "rejected" || c.status === "approved").slice(0, 5);
+    adminPanels = `<div class="card"><div class="overview-panel-head"><h2>Recent review feedback</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="changes">All changes</button></div>${feedback.length ? `<div class="timeline">${feedback.map((c) => `<button class="list-item-row" type="button" data-overview-change="${escapeHtml(c.id)}"><span class="timeline-dot ${c.status === "rejected" || c.status === "push_failed" ? "err" : "ok"}"></span><span class="timeline-body"><span>${escapeHtml(c.message || "(no message)")} · ${escapeHtml(c.status)}</span><span class="timeline-time">${escapeHtml(c.reviewComment || "")}</span></span></button>`).join("")}</div>` : `<div class="empty-state-sm">No review feedback yet.</div>`}</div>
+      <div class="card"><div class="overview-panel-head"><h2>Recent workspaces</h2></div>${projects.length ? `<div class="timeline">${projects.slice(0, 6).map((p) => `<button class="list-item-row" type="button" data-overview-project="${escapeHtml(p.id)}"><span class="timeline-dot ${p.workspace?.exists ? "ok" : ""}"></span><span class="timeline-body"><span>${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</span><span class="timeline-time">${p.workspace?.exists ? "workspace ready" : "workspace not created"} · ${escapeHtml(p.owner || "")}/${escapeHtml(p.repo || "")}</span></span></button>`).join("")}</div>` : `<div class="empty-state-sm">No projects assigned.</div>`}</div>`;
+  }
+
+  root.innerHTML = `${headHtml()}
+    ${kpiHtml}
+    <div style="height:16px"></div>
+    <div class="overview-grid">
+      <div class="overview-col">
+        <div class="card"><div class="overview-panel-head"><h2>Quick actions</h2></div>${quickActions}</div>
+        <div class="card"><div class="overview-panel-head"><h2>Continue a session</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="new-session">New session</button></div>${sessionsHtml}</div>
+        <div class="card"><div class="overview-panel-head"><h2>Change requests</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="changes">Open changes</button></div>${changesHtml}</div>
+      </div>
+      <div class="overview-col">
+        <div class="card"><div class="overview-panel-head"><h2>AI usage</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="usage">Usage</button></div>${usageHtml}</div>
+        <div class="card"><div class="overview-panel-head"><h2>Open tasks</h2><button class="btn-ghost btn-sm" type="button" data-overview-action="tasks">Tasks board</button></div>${tasksHtml}</div>
+        ${adminPanels}
+      </div>
+    </div>`;
+  updateChrome();
+}
+
+function formatUptime(sec) {
+  const n = Number(sec) || 0;
+  const d = Math.floor(n / 86400);
+  const h = Math.floor((n % 86400) / 3600);
+  const m = Math.floor((n % 3600) / 60);
+  if (d) return `${d}d ${h}h ${m}m`;
+  if (h) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
+// ---- Files / Editor view ---------------------------------------------------
+const filesState = {
+  projectId: null,
+  dirs: new Map(),
+  expanded: new Set(),
+  tabs: [],
+  activePath: null,
+  filter: "",
+  editorError: "",
+  lastProjectId: null,
+};
+
+function filesProject() {
+  return projects.find((p) => p.id === filesState.projectId) || null;
+}
+
+function syncFilesProjectSelect() {
+  const sel = ui.filesProjectSelect;
+  if (!sel) return;
+  const opts = projects.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</option>`).join("");
+  if (!opts) {
+    sel.innerHTML = `<option value="">No projects</option>`;
+    sel.disabled = true;
+    return;
+  }
+  sel.disabled = false;
+  sel.innerHTML = opts;
+  if (!filesState.projectId || !projects.some((p) => p.id === filesState.projectId)) {
+    filesState.projectId = activeProjectId && projects.some((p) => p.id === activeProjectId) ? activeProjectId : projects[0].id;
+  }
+  sel.value = filesState.projectId;
+}
+
+function ensureFilesLoaded() {
+  syncFilesProjectSelect();
+  const root = ui.filesRoot;
+  if (!root) return;
+  if (!projects.length) {
+    root.innerHTML = `<div class="editor-state" style="grid-column:1/-1"><div class="state-title">No projects available</div><div>${isAdmin() ? "Add a project from Administration → Projects to browse workspace files." : "Ask an administrator to assign you a project."}</div></div>`;
+    return;
+  }
+  if (filesState.projectId !== filesState.lastProjectId) {
+    filesState.lastProjectId = filesState.projectId;
+    filesState.dirs = new Map();
+    filesState.expanded = new Set();
+    filesState.tabs = [];
+    filesState.activePath = null;
+    filesState.editorError = "";
+    filesState.filter = "";
+  }
+  renderFiles();
+  if (!filesState.dirs.has("")) loadFilesDir("");
+}
+
+async function loadFilesDir(path, force = false) {
+  const projectId = filesState.projectId;
+  const key = path || "";
+  if (!projectId) return;
+  if (!force && filesState.dirs.has(key)) {
+    const existing = filesState.dirs.get(key);
+    if (!existing.error && !existing.loading) return;
+  }
+  filesState.dirs.set(key, { loading: true, entries: [] });
+  if (filesState.projectId === projectId && key === "") renderFiles();
+  try {
+    const q = key ? `?path=${encodeURIComponent(key)}` : "";
+    const data = await api(`/api/projects/${encodeURIComponent(projectId)}/workspace/files${q}`);
+    if (filesState.projectId !== projectId) return;
+    filesState.dirs.set(key, { entries: Array.isArray(data.entries) ? data.entries : [], truncated: Boolean(data.truncated), allowedPaths: data.allowedPaths || [] });
+  } catch (err) {
+    if (filesState.projectId !== projectId) return;
+    filesState.dirs.set(key, {
+      error: err.status === 404 ? "Workspace file API is not available on this server yet." : err.message || "Could not list files",
+      status: err.status,
+      entries: [],
+    });
+  }
+  renderFiles();
+}
+
+function fileIconSvg() {
+  return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>`;
+}
+
+function treeEntriesMatch(entry, q) {
+  if (!q) return true;
+  if (String(entry.name || "").toLowerCase().includes(q)) return true;
+  if (entry.type === "dir") {
+    const children = filesState.dirs.get(entry.path);
+    if (children?.entries?.some((c) => treeEntriesMatch(c, q))) return true;
+  }
+  return false;
+}
+
+function fileTreeHtml(dirPath, depth = 0) {
+  const key = dirPath || "";
+  const dir = filesState.dirs.get(key);
+  const q = filesState.filter.trim().toLowerCase();
+  if (!dir) return "";
+  if (dir.loading) return `<div class="muted small" style="padding:6px 10px">Loading…</div>`;
+  if (dir.error) {
+    return `<div class="unavailable-state" style="margin:6px"><div class="state-title">Files unavailable</div><div>${escapeHtml(dir.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-ft-retry="${escapeHtml(key)}">Retry</button></div></div>`;
+  }
+  let entries = dir.entries || [];
+  if (q) entries = entries.filter((e) => treeEntriesMatch(e, q));
+  if (!entries.length) {
+    return depth === 0 ? `<div class="file-tree-empty">${q ? "No files match the filter." : "This workspace is empty."}</div>` : "";
+  }
+  let html = "";
+  for (const entry of entries) {
+    const safePath = escapeHtml(entry.path);
+    if (entry.type === "dir") {
+      const open = filesState.expanded.has(entry.path) || Boolean(q && treeEntriesMatch(entry, q));
+      const children = filesState.dirs.get(entry.path);
+      const canWrite = entry.writable !== false;
+      html += `<button class="ft-node dir" type="button" data-ft-dir="${safePath}" style="padding-left:${5 + depth * 10}px" aria-expanded="${open}">
+        <span class="ft-caret">${open ? "▾" : "▸"}</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3L8 4.5h4.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z"/></svg>
+        <span class="ft-name">${escapeHtml(entry.name)}</span>
+        ${canWrite ? "" : `<span class="ft-lock" title="Writable paths are restricted for this directory">lock</span>`}
+      </button>`;
+      if (open && children) html += `<div class="ft-children">${fileTreeHtml(entry.path, depth + 1)}</div>`;
+    } else {
+      const active = entry.path === filesState.activePath ? " active" : "";
+      const lock = entry.writable === false ? `<span class="ft-lock" title="Read-only for your permissions">RO</span>` : "";
+      html += `<button class="ft-node${active}" type="button" data-ft-file="${safePath}" style="padding-left:${18 + depth * 10}px" title="${safePath}">
+        ${fileIconSvg(entry.name)}
+        <span class="ft-name">${escapeHtml(entry.name)}</span>
+        ${lock}
+      </button>`;
+    }
+  }
+  return html;
+}
+
+function activeFileTab() {
+  return filesState.tabs.find((t) => t.path === filesState.activePath) || null;
+}
+
+function renderFiles() {
+  const root = ui.filesRoot;
+  if (!root) return;
+  if (!filesState.projectId) {
+    ensureFilesLoaded();
+    return;
+  }
+  const proj = filesProject();
+  const treeHtml = `<div class="file-tree-pane">
+      <div class="file-tree-head">
+        <div class="row">
+          <input id="file-tree-filter" class="input" type="search" placeholder="Filter files…" aria-label="Filter workspace files" value="${escapeHtml(filesState.filter)}" autocomplete="off" />
+          <button class="icon-btn icon-btn-sm" type="button" data-editor-action="refresh-tree" title="Refresh file tree" aria-label="Refresh file tree">R</button>
+        </div>
+        <div class="row">
+          <button class="btn-ghost btn-sm" type="button" data-editor-action="new-file" title="Create a new file in the workspace">+ New file</button>
+          <span class="muted small truncate" style="margin-left:auto" title="${escapeHtml(proj?.workspace?.path || "")}">${escapeHtml(proj ? proj.name || `${proj.owner}/${proj.repo}` : "")}</span>
+        </div>
+      </div>
+      <div class="file-tree" id="file-tree-body">${fileTreeHtml("")}</div>
+    </div>`;
+  const tabsHtml = filesState.tabs.length
+    ? filesState.tabs.map((t) => {
+        const name = t.path.split("/").pop();
+        return `<button class="editor-tab ${t.path === filesState.activePath ? "active" : ""}" type="button" data-tab-path="${escapeHtml(t.path)}" title="${escapeHtml(t.path)}">
+          ${t.dirty ? `<span class="dirty-dot" title="Unsaved changes"></span>` : ""}
+          <span class="truncate">${escapeHtml(name)}</span>
+          <span class="tab-close" data-tab-close="${escapeHtml(t.path)}" role="button" aria-label="Close ${escapeHtml(name)}">x</span>
+        </button>`;
+      }).join("")
+    : `<span class="muted small" style="padding:8px 10px">No open files</span>`;
+  const tab = activeFileTab();
+  let editorBody = "";
+  let breadcrumb = "";
+  let statusHtml = "";
+  if (filesState.editorError) {
+    editorBody = `<div class="editor-state"><div class="state-title" style="color:var(--err)">Could not open file</div><div>${escapeHtml(filesState.editorError)}</div></div>`;
+  } else if (!tab) {
+    editorBody = `<div class="editor-state"><div class="state-title">Select a file to edit</div><div>Files are loaded from your permission-scoped workspace. Saving is enforced by the server ACL.</div></div>`;
+  } else if (tab.loading) {
+    editorBody = `<div class="editor-state"><div class="skeleton skeleton-row" style="width:60%"></div><div class="skeleton skeleton-row" style="width:80%"></div><div class="skeleton skeleton-row" style="width:50%"></div></div>`;
+  } else if (tab.binary) {
+    editorBody = `<div class="editor-state"><div class="state-title">Binary file</div><div>This file cannot be shown as text. Size: ${escapeHtml(formatBytes(tab.size))}.</div></div>`;
+  } else if (tab.error) {
+    editorBody = `<div class="editor-state"><div class="state-title" style="color:var(--err)">Could not open file</div><div>${escapeHtml(tab.error)}</div></div>`;
+  } else {
+    const lineCount = Math.max(1, String(tab.content || "").split("\n").length);
+    const numbers = Array.from({ length: lineCount }, (_, i) => String(i + 1)).join("\n");
+    editorBody = `<div class="editor-gutter" id="editor-gutter" aria-hidden="true">${numbers}</div>
+      <textarea id="editor-textarea" class="editor-textarea ${settingsState.data.wordWrap ? "wrap" : ""}" spellcheck="false" wrap="${settingsState.data.wordWrap ? "soft" : "off"}" ${tab.writable ? "" : "readonly"} aria-label="File editor: ${escapeHtml(tab.path)}">${escapeHtml(tab.content || "")}</textarea>`;
+    breadcrumb = tab.path.split("/").map((part, i, arr) => (i === arr.length - 1 ? `<b>${escapeHtml(part)}</b>` : escapeHtml(part))).join(" / ");
+    statusHtml = `<span>${tab.dirty ? `<span class="dirty">● Unsaved changes</span>` : `<span class="saved">Saved</span>`}</span>
+      <span>${escapeHtml(tab.writable ? "Read & Write" : "Read only (permission restricted)")}</span>
+      <span>${tab.size != null ? escapeHtml(formatBytes(tab.size)) : ""}</span>`;
+  }
+  const toolbar = `<div class="editor-toolbar">
+      <span class="editor-breadcrumb">${breadcrumb || "Workspace editor"}</span>
+      ${tab ? `<button class="btn-ghost btn-sm" type="button" data-editor-action="save" ${tab.writable && tab.dirty && !tab.binary ? "" : "disabled"} title="Save (Ctrl S)">Save</button>
+      <button class="btn-ghost btn-sm" type="button" data-editor-action="revert" ${tab.binary ? "disabled" : ""} title="Restore from project base snapshot (discards your changes to this file)">Revert</button>
+      <button class="btn-ghost btn-sm danger" type="button" data-editor-action="delete-file" ${tab.writable ? "" : "disabled"} title="Delete this workspace file">Delete</button>` : ""}
+      <button class="btn-ghost btn-sm" type="button" data-editor-action="open-changes" title="Open workspace diff">View diff</button>
+    </div>`;
+  root.innerHTML = `${treeHtml}
+    <div class="editor-pane">
+      <div class="editor-tabs" role="tablist" aria-label="Open files">${tabsHtml}</div>
+      ${toolbar}
+      <div class="editor-body" id="editor-body">${editorBody}</div>
+      <div class="editor-status" id="editor-status">${statusHtml || `<span>${escapeHtml(proj?.workspace?.path || "Workspace files")}</span>`}</div>
+    </div>`;
+  const ta = $("#editor-textarea");
+  if (ta) {
+    ta.addEventListener("input", onEditorInput);
+    ta.addEventListener("scroll", () => {
+      const g = $("#editor-gutter");
+      if (g) g.scrollTop = ta.scrollTop;
+    });
+    ta.addEventListener("keydown", (event) => {
+      if (event.key === "Tab" && !event.shiftKey && !ta.readOnly) {
+        event.preventDefault();
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        ta.value = ta.value.slice(0, start) + "  " + ta.value.slice(end);
+        ta.selectionStart = ta.selectionEnd = start + 2;
+        onEditorInput({ target: ta });
+      }
+    });
+  }
+}
+
+function onEditorInput(event) {
+  const ta = event.target;
+  const tab = activeFileTab();
+  if (!tab) return;
+  tab.content = ta.value;
+  tab.dirty = tab.content !== tab.original;
+  const lines = String(ta.value).split("\n").length;
+  const chars = String(ta.value).length;
+  const cur = ta.value.slice(0, ta.selectionStart).split("\n");
+  const lineNo = cur.length;
+  const col = cur[cur.length - 1].length + 1;
+  const g = $("#editor-gutter");
+  if (g) {
+    if (g.textContent.split("\n").length !== lines) g.textContent = Array.from({ length: lines }, (_, i) => String(i + 1)).join("\n");
+    g.scrollTop = ta.scrollTop;
+  }
+  const status = $("#editor-status");
+  if (status) {
+    const writable = tab.writable ? "Read & Write" : "Read only (permission restricted)";
+    status.innerHTML = `<span>${tab.dirty ? `<span class="dirty">● Unsaved changes</span>` : `<span class="saved">Saved</span>`}</span><span>${escapeHtml(writable)}</span><span>${escapeHtml(formatBytes(new Blob([ta.value]).size))}</span><span>Ln ${lineNo}, Col ${col} · ${lines} lines · ${chars} chars</span>`;
+  }
+  const tabEl = [...document.querySelectorAll(".editor-tab")].find((n) => n.dataset.tabPath === tab.path);
+  if (tabEl) {
+    let dot = tabEl.querySelector(".dirty-dot");
+    if (tab.dirty && !dot) {
+      dot = document.createElement("span");
+      dot.className = "dirty-dot";
+      dot.title = "Unsaved changes";
+      tabEl.insertBefore(dot, tabEl.firstChild);
+    } else if (!tab.dirty && dot) dot.remove();
+  }
+  const saveBtn = document.querySelector('[data-editor-action="save"]');
+  if (saveBtn) saveBtn.disabled = !(tab.writable && tab.dirty && !tab.binary);
+}
+
+async function openFileTab(path) {
+  const projectId = filesState.projectId;
+  if (!projectId || !path) return;
+  filesState.editorError = "";
+  let tab = filesState.tabs.find((t) => t.path === path);
+  if (!tab) {
+    tab = { path, content: "", original: "", writable: false, binary: false, size: 0, modifiedAt: 0, dirty: false, loading: true, error: "" };
+    filesState.tabs.push(tab);
+  }
+  filesState.activePath = path;
+  if (tab._loaded) { renderFiles(); return; }
+  tab.loading = true;
+  tab.error = "";
+  renderFiles();
+  try {
+    const data = await api(`/api/projects/${encodeURIComponent(projectId)}/workspace/file?path=${encodeURIComponent(path)}`);
+    if (filesState.projectId !== projectId) return;
+    tab.loading = false;
+    tab._loaded = true;
+    tab.writable = Boolean(data.writable);
+    tab.binary = Boolean(data.binary);
+    tab.size = data.size || 0;
+    tab.modifiedAt = data.modifiedAt || 0;
+    tab.content = data.content ?? "";
+    tab.original = tab.content;
+    tab.dirty = false;
+    tab.error = "";
+  } catch (err) {
+    if (filesState.projectId !== projectId) return;
+    tab.loading = false;
+    if (err.status === 413) tab.error = "File is too large to open (limit 1 MiB).";
+    else if (err.status === 404) tab.error = "File not found in workspace.";
+    else tab.error = err.status === 403 ? "You do not have permission to read this file." : err.message || "Could not read file";
+    tab.binary = false;
+  }
+  if (filesState.activePath === path) renderFiles();
+}
+
+async function saveActiveFile() {
+  const tab = activeFileTab();
+  const projectId = filesState.projectId;
+  if (!tab || !projectId || tab.binary || !tab.writable || tab.saving) return;
+  tab.saving = true;
+  try {
+    const data = await api(`/api/projects/${encodeURIComponent(projectId)}/workspace/file`, {
+      method: "PUT",
+      body: JSON.stringify({ path: tab.path, content: tab.content }),
+    });
+    tab.original = tab.content;
+    tab.dirty = false;
+    if (data.file) {
+      tab.size = data.file.size ?? tab.size;
+      tab.modifiedAt = data.file.modifiedAt ?? tab.modifiedAt;
+    }
+    toast(`Saved ${tab.path}`);
+    const dir = tab.path.includes("/") ? tab.path.slice(0, tab.path.lastIndexOf("/")) : "";
+    await loadFilesDir(dir, true);
+    renderFiles();
+  } catch (err) {
+    const msg = err.status === 403 ? "Write denied: this path is outside your allowed write paths." : err.message || "Save failed";
+    toast(msg, true);
+  } finally {
+    tab.saving = false;
+  }
+}
+
+async function revertActiveFile() {
+  const tab = activeFileTab();
+  const projectId = filesState.projectId;
+  if (!tab || !projectId) return;
+  if (!window.confirm(`Revert ${tab.path}?\n\nThis restores the project base snapshot, or deletes the workspace file if the file is new. Your workspace changes/unsaved edits to this file will be lost.`)) return;
+  try {
+    const data = await api(`/api/projects/${encodeURIComponent(projectId)}/workspace/file/revert`, {
+      method: "POST",
+      body: JSON.stringify({ path: tab.path }),
+    });
+    if (data.deleted) {
+      toast(`Reverted (deleted) ${tab.path}`);
+      filesState.tabs = filesState.tabs.filter((t) => t.path !== tab.path);
+      if (filesState.activePath === tab.path) filesState.activePath = filesState.tabs[0]?.path || null;
+    } else {
+      toast(`Reverted ${tab.path}`);
+      const fresh = await api(`/api/projects/${encodeURIComponent(projectId)}/workspace/file?path=${encodeURIComponent(tab.path)}`);
+      tab.content = fresh.content ?? "";
+      tab.original = tab.content;
+      tab.writable = Boolean(fresh.writable);
+      tab.binary = Boolean(fresh.binary);
+      tab.size = fresh.size || 0;
+      tab.dirty = false;
+      tab._loaded = true;
+    }
+    await loadFilesDir("", true);
+    renderFiles();
+  } catch (err) {
+    toast(err.message || "Revert failed", true);
+  }
+}
+
+async function deleteActiveFile() {
+  const tab = activeFileTab();
+  const projectId = filesState.projectId;
+  if (!tab || !projectId) return;
+  if (!window.confirm(`Delete ${tab.path} from your workspace?\n\nThis deletes the workspace file only. The project base snapshot is kept, and the deletion appears as a change.`)) return;
+  try {
+    await api(`/api/projects/${encodeURIComponent(projectId)}/workspace/file?path=${encodeURIComponent(tab.path)}`, { method: "DELETE" });
+    toast(`Deleted ${tab.path}`);
+    filesState.tabs = filesState.tabs.filter((t) => t.path !== tab.path);
+    if (filesState.activePath === tab.path) filesState.activePath = filesState.tabs[0]?.path || null;
+    const dir = tab.path.includes("/") ? tab.path.slice(0, tab.path.lastIndexOf("/")) : "";
+    await loadFilesDir(dir, true);
+    renderFiles();
+  } catch (err) {
+    toast(err.message || "Delete failed", true);
+  }
+}
+
+async function newWorkspaceFile() {
+  const projectId = filesState.projectId;
+  if (!projectId) return;
+  const path = window.prompt("New file path (relative to workspace, e.g. src/new-file.js):", "");
+  if (path === null) return;
+  const clean = path.trim().replace(/^\/+/, "");
+  if (!clean) return;
+  try {
+    await api(`/api/projects/${encodeURIComponent(projectId)}/workspace/file`, {
+      method: "PUT",
+      body: JSON.stringify({ path: clean, content: "" }),
+    });
+    toast(`Created ${clean}`);
+    const dir = clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/")) : "";
+    await loadFilesDir("", true);
+    if (dir) {
+      filesState.expanded.add(dir);
+      await loadFilesDir(dir, true);
+    }
+    await openFileTab(clean);
+  } catch (err) {
+    toast(err.status === 403 ? "Write denied: this path is outside your allowed write paths." : err.message || "Could not create file", true);
+  }
+}
+
+function filesDirty() {
+  return filesState.tabs.some((t) => t.dirty);
+}
+
+// ---- Changes view ----------------------------------------------------------
+const changesViewDetail = { id: null, data: null, error: "", loading: false };
+
+async function loadChangesView() {
+  changesViewState.loading = true;
+  if (!changesViewState.loaded) renderChangesView();
+  try {
+    const list = await api("/api/change-requests");
+    changesViewState.list = Array.isArray(list) ? list : [];
+    changesViewState.error = "";
+    changesViewState.loaded = true;
+  } catch (err) {
+    changesViewState.error = err.message || "Could not load change requests";
+    changesViewState.loaded = true;
+  } finally {
+    changesViewState.loading = false;
+    if (currentView === "changes") renderChangesView();
+    updateChrome();
+  }
+  if (selectedCrViewId) loadChangeViewDetail(selectedCrViewId).catch(() => {});
+}
+
+async function loadChangeViewDetail(id) {
+  selectedCrViewId = id;
+  changesViewDetail.id = id;
+  changesViewDetail.loading = true;
+  changesViewDetail.error = "";
+  if (currentView === "changes") renderChangesView();
+  try {
+    const data = await api(`/api/change-requests/${encodeURIComponent(id)}`);
+    if (selectedCrViewId !== id) return;
+    changesViewDetail.data = data;
+  } catch (err) {
+    if (selectedCrViewId !== id) return;
+    changesViewDetail.error = err.message || "Could not load change request";
+    changesViewDetail.data = null;
+  } finally {
+    changesViewDetail.loading = false;
+    if (currentView === "changes") renderChangesView();
+  }
+}
+
+function renderChangesView() {
+  const root = ui.changesViewRoot;
+  if (!root) return;
+  const head = `<div class="view-page-head">
+    <div><h1>Changes &amp; Reviews</h1><p>${isAdmin() ? "Review and push workspace change requests." : "Track your submitted change requests and review feedback."}</p></div>
+    <div class="row" style="margin-left:auto">
+      <button class="btn-ghost btn-sm" type="button" data-changes-action="refresh">Refresh</button>
+      ${activeProjectId ? `<button class="btn-primary btn-sm" type="button" data-changes-action="open-workspace-changes">Workspace changes</button>` : ""}
+    </div>
+  </div>`;
+  if (changesViewState.loading && !changesViewState.loaded) {
+    root.innerHTML = head + `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+    return;
+  }
+  if (changesViewState.error) {
+    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">Change requests unavailable</div><div>${escapeHtml(changesViewState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-changes-action="refresh">Retry</button></div></div>`;
+    return;
+  }
+  const q = (changesViewState.filter || "").trim().toLowerCase();
+  const list = (changesViewState.list || []).filter((c) => {
+    if (changesViewState.status && c.status !== changesViewState.status) return false;
+    if (!q) return true;
+    return `${c.message || ""} ${c.username || ""} ${c.status || ""} ${projectLabelSafe(c.projectId)}`.toLowerCase().includes(q);
+  });
+  const listHtml = list.length
+    ? list.map((c) => `<button type="button" class="cr-item ${c.id === selectedCrViewId ? "active" : ""}" data-cr-view-id="${escapeHtml(c.id)}">
+        <div class="cr-item-top"><span class="cr-item-title">${escapeHtml(c.message || "(no message)")}</span><span class="badge badge-${escapeHtml(c.status)}">${escapeHtml(c.status)}</span></div>
+        <div class="cr-item-sub">${escapeHtml(c.username || "")} · ${escapeHtml(projectLabelSafe(c.projectId))} · +${c.additions || 0} −${c.deletions || 0} · ${escapeHtml(formatTimestamp(c.updatedAt || c.createdAt))}</div>
+      </button>`).join("")
+    : `<div class="empty-state-sm">${(changesViewState.list || []).length ? "No change requests match the filter." : "No change requests yet."}</div>`;
+  let detailHtml = `<div class="card muted small">Select a change request to view files, review feedback and push status.</div>`;
+  const d = changesViewDetail;
+  if (d.loading && selectedCrViewId) detailHtml = `<div class="card"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>`;
+  else if (d.error && selectedCrViewId) detailHtml = `<div class="unavailable-state"><div class="state-title">Could not load change request</div>${escapeHtml(d.error)}</div>`;
+  else if (d.data && d.data.id === selectedCrViewId) {
+    const cr = d.data;
+    const files = Array.isArray(cr.files) ? cr.files : [];
+    const pushed = cr.pushed;
+    detailHtml = `<div class="card cr-detail">
+      <div class="section-head" style="flex-wrap:wrap">
+        <h2>${escapeHtml(cr.message || "(no message)")}</h2>
+        <span class="badge badge-${escapeHtml(cr.status)}">${escapeHtml(cr.status)}</span>
+        ${isAdmin() ? `<button class="btn-ghost btn-sm" type="button" data-changes-action="review-admin" data-cr-id="${escapeHtml(cr.id)}" style="margin-left:auto">Open in review panel</button>` : ""}
+      </div>
+      <div class="muted small">By ${escapeHtml(cr.username || "")} · ${escapeHtml(projectLabelSafe(cr.projectId))} · ${escapeHtml(formatTimestamp(cr.createdAt))} · ${files.length} file${files.length === 1 ? "" : "s"} · +${cr.additions || 0} −${cr.deletions || 0}</div>
+      ${cr.reviewComment ? `<div class="change-review-note" style="margin-top:10px"><strong>Review comment:</strong> ${escapeHtml(cr.reviewComment)}</div>` : ""}
+      ${pushed ? `<div class="change-pushed" style="margin-top:10px">Pushed branch <code>${escapeHtml(pushed.branch || "")}</code> · commit <code>${escapeHtml(String(pushed.commitSha || "").slice(0, 12))}</code>${pushed.prUrl ? ` · <a href="${escapeHtml(pushed.prUrl)}" target="_blank" rel="noopener noreferrer">Pull request</a>` : ""}${cr.prMerged ? ` · <span class="badge badge-ok">merged</span>` : cr.prState ? ` · <span class="badge badge-info">PR ${escapeHtml(cr.prState)}</span>` : ""}</div>` : ""}
+      ${cr.pushError ? `<div class="ws-status error" style="margin-top:10px">Push error: ${escapeHtml(cr.pushError)}</div>` : ""}
+      <div style="margin-top:12px">${files.length ? files.map((f) => `<div class="change-detail-file">
+          <div class="change-detail-file-head"><span class="badge badge-${escapeHtml(f.status)}">${escapeHtml(f.status)}</span><span class="cf-path">${escapeHtml(f.path)}</span><span class="cf-stats">${f.binary ? "binary" : `+${f.additions || 0} −${f.deletions || 0}`}</span></div>
+          ${f.binary ? `<div class="muted small" style="padding:8px 10px">Binary file — diff not shown.</div>` : renderPatchHtml(f.patch)}
+        </div>`).join("") : `<div class="muted small">No files in this change request.</div>`}</div>
+    </div>`;
+  }
+  root.innerHTML = `${head}
+    <div class="table-toolbar">
+      <input id="changes-view-filter" class="input input-sm" type="search" placeholder="Filter change requests…" value="${escapeHtml(changesViewState.filter || "")}" aria-label="Filter change requests" autocomplete="off" />
+      <select id="changes-view-status" class="input input-sm" aria-label="Filter by status" style="width:auto">
+        <option value="">All statuses</option>
+        ${["pending", "approved", "rejected", "pushed", "push_failed"].map((s) => `<option value="${s}" ${changesViewState.status === s ? "selected" : ""}>${s}</option>`).join("")}
+      </select>
+      <span class="muted small">${list.length} of ${(changesViewState.list || []).length}</span>
+    </div>
+    <div class="changes-view-layout">
+      <div class="cr-list">${listHtml}</div>
+      <div>${detailHtml}</div>
+    </div>`;
+}
+
+// ---- Tasks view ------------------------------------------------------------
+const TASK_STATUSES = ["backlog", "todo", "in_progress", "review", "done", "cancelled"];
+const TASK_PRIORITIES = ["low", "medium", "high", "urgent"];
+const tasksState = {
+  list: [],
+  loading: false,
+  error: "",
+  loaded: false,
+  filters: { q: "", projectId: "", assigneeId: "", status: "" },
+  users: [],
+  usersLoaded: false,
+  mode: "board",
+  formOpen: false,
+  saving: false,
+  statusMessage: "",
+};
+let selectedTaskId = null;
+
+async function loadTasks() {
+  tasksState.loading = true;
+  if (!tasksState.loaded) renderTasks();
+  const params = new URLSearchParams();
+  if (tasksState.filters.projectId) params.set("projectId", tasksState.filters.projectId);
+  if (tasksState.filters.assigneeId) params.set("assigneeId", tasksState.filters.assigneeId);
+  if (tasksState.filters.status) params.set("status", tasksState.filters.status);
+  try {
+    const list = await api(`/api/tasks${params.toString() ? `?${params}` : ""}`);
+    tasksState.list = Array.isArray(list) ? list : [];
+    tasksState.error = "";
+    tasksState.loaded = true;
+  } catch (err) {
+    tasksState.error = err.status === 404 ? "Tasks API is not available on this server yet." : err.message || "Could not load tasks";
+    tasksState.loaded = true;
+  } finally {
+    tasksState.loading = false;
+    if (isAdmin() && !tasksState.usersLoaded) {
+      try {
+        const users = await api("/api/users");
+        tasksState.users = Array.isArray(users) ? users : [];
+        tasksState.usersLoaded = true;
+      } catch { /* assignment list optional */ }
+    }
+    if (currentView === "tasks") renderTasks();
+  }
+}
+
+function taskMatchesFilters(t) {
+  const f = tasksState.filters;
+  if (f.q.trim()) {
+    const hay = `${t.title || ""} ${t.description || ""} ${(t.labels || []).join(" ")} ${t.assigneeUsername || ""} ${t.projectName || ""}`.toLowerCase();
+    if (!hay.includes(f.q.trim().toLowerCase())) return false;
+  }
+  if (f.projectId && t.projectId !== f.projectId) return false;
+  if (f.assigneeId && t.assigneeId !== f.assigneeId) return false;
+  if (f.status && t.status !== f.status) return false;
+  return true;
+}
+
+function formatDue(ms) {
+  if (!ms) return "";
+  try {
+    return new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" });
+  } catch {
+    return "";
+  }
+}
+
+function toLocalInputValue(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function taskCardHtml(t) {
+  const labels = Array.isArray(t.labels) ? t.labels : [];
+  const selected = t.id === selectedTaskId ? " selected" : "";
+  return `<button type="button" class="task-card${selected}" data-task-id="${escapeHtml(t.id)}">
+    <span class="task-title">${escapeHtml(t.title || "(untitled)")}</span>
+    <span class="task-meta">
+      <span class="badge badge-${escapeHtml(t.priority || "medium")}">${escapeHtml(t.priority || "medium")}</span>
+      ${t.projectName ? `<span class="truncate" title="${escapeHtml(t.projectName)}">${escapeHtml(t.projectName)}</span>` : ""}
+      ${t.assigneeUsername ? `<span>@${escapeHtml(t.assigneeUsername)}</span>` : `<span>unassigned</span>`}
+      ${t.dueDate ? `<span>due ${escapeHtml(formatDue(t.dueDate))}</span>` : ""}
+    </span>
+    ${labels.length ? `<span class="task-labels">${labels.slice(0, 4).map((l) => `<span class="task-label">${escapeHtml(l)}</span>`).join("")}</span>` : ""}
+    ${t.aiTokenBudget ? `<span class="task-meta">AI budget ${escapeHtml(formatNumber(t.aiTokenBudget))} tokens</span>` : ""}
+  </button>`;
+}
+
+function taskFormHtml(task, isCreate) {
+  const t = task || {};
+  const isAdminUser = isAdmin();
+  const canEditAll = isAdminUser;
+  const canStatus = isAdminUser || (authState.user && t.assigneeId === authState.user.id);
+  const projectsOpts = projects.map((p) => `<option value="${escapeHtml(p.id)}" ${t.projectId === p.id ? "selected" : ""}>${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</option>`).join("");
+  const usersOpts = `<option value="">Unassigned</option>${tasksState.users.map((u) => `<option value="${escapeHtml(u.id)}" ${t.assigneeId === u.id ? "selected" : ""}>${escapeHtml(u.username)} (${escapeHtml(u.role)})</option>`).join("")}`;
+  const dis = canEditAll ? "" : "disabled";
+  return `<div class="card task-detail" id="task-detail">
+    <div class="overview-panel-head"><h2>${isCreate ? "New task" : "Task details"}</h2>${isCreate ? `<button class="btn-ghost btn-sm" type="button" data-task-action="cancel-form">Cancel</button>` : ""}</div>
+    ${tasksState.statusMessage ? `<div class="ws-status error" style="margin-bottom:10px">${escapeHtml(tasksState.statusMessage)}</div>` : ""}
+    ${!canEditAll && !isCreate ? `<div class="muted small" style="margin-bottom:10px">${canStatus ? "You can update the status of tasks assigned to you." : "Only administrators can edit this task."}</div>` : ""}
+    <div class="task-form-grid">
+      <div class="field full"><label for="task-title">Title</label><input id="task-title" class="input" type="text" maxlength="160" value="${escapeHtml(t.title || "")}" ${isCreate ? "" : dis} /></div>
+      <div class="field full"><label for="task-description">Description</label><textarea id="task-description" class="input" rows="3" maxlength="5000" ${isCreate ? "" : dis}>${escapeHtml(t.description || "")}</textarea></div>
+      <div class="field"><label for="task-project">Project</label><select id="task-project" class="input" ${isCreate ? "" : dis}>${projectsOpts || `<option value="">No projects</option>`}</select></div>
+      <div class="field"><label for="task-assignee">Assignee</label><select id="task-assignee" class="input" ${isCreate ? "" : dis}>${usersOpts}</select></div>
+      <div class="field"><label for="task-status">Status</label><select id="task-status" class="input" ${isCreate ? "" : canStatus ? "" : "disabled"}>${TASK_STATUSES.map((s) => `<option value="${s}" ${((t.status || (isCreate ? "todo" : "")) === s) ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+      <div class="field"><label for="task-priority">Priority</label><select id="task-priority" class="input" ${isCreate ? "" : dis}>${TASK_PRIORITIES.map((p) => `<option value="${p}" ${((t.priority || (isCreate ? "medium" : "")) === p) ? "selected" : ""}>${p}</option>`).join("")}</select></div>
+      <div class="field"><label for="task-due">Due date</label><input id="task-due" class="input" type="datetime-local" value="${escapeHtml(toLocalInputValue(t.dueDate))}" ${isCreate ? "" : dis} /></div>
+      <div class="field"><label for="task-budget">AI token budget (optional)</label><input id="task-budget" class="input" type="number" min="1" step="1" value="${t.aiTokenBudget != null ? escapeHtml(String(t.aiTokenBudget)) : ""}" ${isCreate ? "" : dis} /></div>
+      <div class="field full"><label for="task-labels">Labels (comma separated, max 20)</label><input id="task-labels" class="input" type="text" value="${escapeHtml((t.labels || []).join(", "))}" ${isCreate ? "" : dis} /></div>
+    </div>
+    <div class="admin-actions-row" style="margin-top:12px">
+      ${isCreate
+        ? `<button class="btn-primary" type="button" data-task-action="create" ${tasksState.saving ? "disabled" : ""}>Create task</button>`
+        : `${canStatus ? `<button class="btn-primary" type="button" data-task-action="save" data-task-id="${escapeHtml(t.id)}" ${tasksState.saving ? "disabled" : ""}>Save</button>` : ""}
+           ${isAdminUser ? `<button class="btn-ghost btn-sm danger" type="button" data-task-action="delete" data-task-id="${escapeHtml(t.id)}">Delete</button>` : ""}
+           <button class="btn-ghost btn-sm" type="button" data-task-action="close-detail">Close</button>`}
+    </div>
+  </div>`;
+}
+
+function readTaskForm() {
+  const title = ($("#task-title")?.value || "").trim();
+  const description = $("#task-description")?.value || "";
+  const projectId = $("#task-project")?.value || "";
+  const assigneeId = $("#task-assignee")?.value || null;
+  const status = $("#task-status")?.value || "todo";
+  const priority = $("#task-priority")?.value || "medium";
+  const dueRaw = $("#task-due")?.value || "";
+  const dueDate = dueRaw ? new Date(dueRaw).getTime() : null;
+  const budgetRaw = $("#task-budget")?.value;
+  const aiTokenBudget = budgetRaw ? Number(budgetRaw) : null;
+  const labels = ($("#task-labels")?.value || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20);
+  return { title, description, projectId, assigneeId, status, priority, dueDate, aiTokenBudget, labels };
+}
+
+function renderTasks() {
+  const root = ui.tasksRoot;
+  if (!root) return;
+  const head = `<div class="view-page-head">
+    <div><h1>Tasks</h1><p>${isAdmin() ? "Create, assign and track work across projects." : "Tasks assigned to you. Move a task's status as you work on it."}</p></div>
+    <div class="row" style="margin-left:auto">
+      <button class="btn-ghost btn-sm" type="button" data-task-action="toggle-mode">${tasksState.mode === "board" ? "List view" : "Board view"}</button>
+      <button class="btn-ghost btn-sm" type="button" data-task-action="refresh">Refresh</button>
+      ${isAdmin() ? `<button class="btn-primary btn-sm" type="button" data-task-action="new">+ New task</button>` : ""}
+    </div>
+  </div>`;
+  const toolbar = `<div class="task-toolbar">
+      <input id="task-filter-q" class="input input-sm" type="search" placeholder="Search tasks…" value="${escapeHtml(tasksState.filters.q)}" aria-label="Search tasks" autocomplete="off" />
+      <select id="task-filter-project" class="input input-sm" aria-label="Filter by project">
+        <option value="">All projects</option>
+        ${projects.map((p) => `<option value="${escapeHtml(p.id)}" ${tasksState.filters.projectId === p.id ? "selected" : ""}>${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</option>`).join("")}
+      </select>
+      <select id="task-filter-status" class="input input-sm" aria-label="Filter by status">
+        <option value="">All statuses</option>
+        ${TASK_STATUSES.map((s) => `<option value="${s}" ${tasksState.filters.status === s ? "selected" : ""}>${s}</option>`).join("")}
+      </select>
+      ${isAdmin() ? `<select id="task-filter-assignee" class="input input-sm" aria-label="Filter by assignee">
+        <option value="">All assignees</option>
+        ${tasksState.users.map((u) => `<option value="${escapeHtml(u.id)}" ${tasksState.filters.assigneeId === u.id ? "selected" : ""}>${escapeHtml(u.username)}</option>`).join("")}
+      </select>` : ""}
+      <span class="muted small">${tasksState.list.length} task${tasksState.list.length === 1 ? "" : "s"}</span>
+    </div>`;
+  if (tasksState.loading && !tasksState.loaded) {
+    root.innerHTML = head + toolbar + `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+    return;
+  }
+  if (tasksState.error) {
+    root.innerHTML = head + toolbar + `<div class="unavailable-state"><div class="state-title">Tasks unavailable</div><div>${escapeHtml(tasksState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-task-action="refresh">Retry</button></div></div>`;
+    return;
+  }
+  const list = tasksState.list.filter(taskMatchesFilters);
+  let bodyHtml = "";
+  if (!tasksState.list.length) {
+    bodyHtml = `<div class="empty-state-sm"><div class="state-title">No tasks yet</div>${isAdmin() ? "Create the first task to start tracking work." : "No tasks are assigned to you yet."}</div>`;
+  } else if (!list.length) {
+    bodyHtml = `<div class="empty-state-sm">No tasks match the current filters.</div>`;
+  } else if (tasksState.mode === "board") {
+    bodyHtml = `<div class="task-board">${TASK_STATUSES.map((status) => {
+      const col = list.filter((t) => (t.status || "todo") === status);
+      return `<div class="task-col" data-task-col="${status}">
+        <div class="task-col-head"><span>${status.replace("_", " ")}</span><span class="count">${col.length}</span></div>
+        ${col.map(taskCardHtml).join("")}
+      </div>`;
+    }).join("")}</div>`;
+  } else {
+    bodyHtml = `<div class="card" style="padding:0;overflow:hidden"><div class="tasks-list-view">
+      <div class="task-row head"><span>Task</span><span>Status</span><span>Project</span><span>Assignee</span><span>Priority</span></div>
+      ${list.map((t) => `<button type="button" class="task-row" data-task-id="${escapeHtml(t.id)}" style="border-left:0;border-right:0;border-top:0;background:transparent;text-align:left;color:var(--text);cursor:pointer">
+        <span class="truncate">${escapeHtml(t.title || "(untitled)")}</span>
+        <span><span class="badge badge-${escapeHtml(t.status)}">${escapeHtml(t.status || "")}</span></span>
+        <span class="truncate">${escapeHtml(t.projectName || "—")}</span>
+        <span>${escapeHtml(t.assigneeUsername || "—")}</span>
+        <span><span class="badge badge-${escapeHtml(t.priority || "medium")}">${escapeHtml(t.priority || "")}</span></span>
+      </button>`).join("")}
+    </div></div>`;
+  }
+  let detailHtml = "";
+  if (tasksState.formOpen) {
+    detailHtml = taskFormHtml(null, true);
+  } else if (selectedTaskId) {
+    const task = tasksState.list.find((t) => t.id === selectedTaskId);
+    if (task) detailHtml = taskFormHtml(task, false);
+  }
+  root.innerHTML = head + toolbar + bodyHtml + detailHtml;
+}
+
+async function createTaskFromForm() {
+  const payload = readTaskForm();
+  if (!payload.title) {
+    tasksState.statusMessage = "Title is required.";
+    renderTasks();
+    return;
+  }
+  if (!payload.projectId) {
+    tasksState.statusMessage = "Project is required.";
+    renderTasks();
+    return;
+  }
+  tasksState.saving = true;
+  tasksState.statusMessage = "";
+  try {
+    await api("/api/tasks", { method: "POST", body: JSON.stringify(payload) });
+    tasksState.saving = false;
+    tasksState.formOpen = false;
+    toast("Task created");
+    await loadTasks();
+  } catch (err) {
+    tasksState.saving = false;
+    tasksState.statusMessage = err.message || "Could not create task";
+    renderTasks();
+  }
+}
+
+async function saveTaskFromForm(id) {
+  const payload = readTaskForm();
+  const task = tasksState.list.find((t) => t.id === id);
+  if (!task) return;
+  if (!isAdmin()) {
+    try {
+      tasksState.saving = true;
+      await api(`/api/tasks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status: payload.status }) });
+      tasksState.saving = false;
+      tasksState.statusMessage = "";
+      toast("Task updated");
+      await loadTasks();
+    } catch (err) {
+      tasksState.saving = false;
+      tasksState.statusMessage = err.message || "Could not update task";
+      renderTasks();
+    }
+    return;
+  }
+  if (!payload.title) {
+    tasksState.statusMessage = "Title is required.";
+    renderTasks();
+    return;
+  }
+  tasksState.saving = true;
+  tasksState.statusMessage = "";
+  try {
+    await api(`/api/tasks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) });
+    tasksState.saving = false;
+    toast("Task updated");
+    await loadTasks();
+  } catch (err) {
+    tasksState.saving = false;
+    tasksState.statusMessage = err.message || "Could not update task";
+    renderTasks();
+  }
+}
+
+async function deleteTask(id) {
+  if (!window.confirm("Delete this task? This cannot be undone.")) return;
+  try {
+    await api(`/api/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
+    toast("Task deleted");
+    if (selectedTaskId === id) selectedTaskId = null;
+    await loadTasks();
+  } catch (err) {
+    tasksState.statusMessage = err.message || "Could not delete task";
+    renderTasks();
+  }
+}
+
+// ---- Usage view ------------------------------------------------------------
+function currentMonth() {
+  const d = new Date();
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+const usageState = { month: currentMonth(), data: null, adminData: null, adminError: "", loading: false, error: "", loadedKey: "" };
+
+function usageBarsHtml(byDay) {
+  if (!Array.isArray(byDay) || !byDay.length) return `<div class="empty-state-sm">No usage recorded for this month.</div>`;
+  const days = byDay.slice(-31);
+  const totalOf = (d) => (d.inputTokens || 0) + (d.outputTokens || 0) + (d.cachedReadTokens || 0) + (d.cachedWriteTokens || 0);
+  const max = Math.max(1, ...days.map(totalOf));
+  return `<div class="bar-chart" role="img" aria-label="Daily token usage">${days.map((d) => {
+    const total = totalOf(d);
+    const pct = Math.max(2, Math.round((total / max) * 100));
+    return `<div class="bar-col" title="${escapeHtml(d.date || "")}: ${escapeHtml(formatNumber(total))} tokens"><div class="bar" style="height:${pct}%"></div><span class="bar-label">${escapeHtml(String(d.date || "").slice(-2))}</span></div>`;
+  }).join("")}</div>`;
+}
+
+function usageModelBarsHtml(byModel) {
+  if (!Array.isArray(byModel) || !byModel.length) return `<div class="empty-state-sm">No model usage recorded.</div>`;
+  const totalOf = (m) => (m.inputTokens || 0) + (m.outputTokens || 0) + (m.cachedReadTokens || 0) + (m.cachedWriteTokens || 0);
+  const max = Math.max(1, ...byModel.map(totalOf));
+  return `<div class="hbar-list">${byModel.map((m) => {
+    const total = totalOf(m);
+    return `<div class="hbar-row"><span class="truncate" title="${escapeHtml(m.model || "")}">${escapeHtml(m.model || "(unknown)")}</span><div class="hbar-track"><div class="hbar-fill" style="width:${Math.max(2, Math.round((total / max) * 100))}%"></div></div><span class="muted small">${escapeHtml(formatNumber(total))}${m.costUsd != null ? ` · ${escapeHtml(fmtUsd(m.costUsd))}` : ""}</span></div>`;
+  }).join("")}</div>`;
+}
+
+function usageLimitsHtml(limits, pricing, totals) {
+  const lim = limits || {};
+  const rows = [];
+  if (lim.aiMonthlyTokenLimit != null) {
+    const used = totals?.totalTokens || 0;
+    const pct = Math.min(100, (used / lim.aiMonthlyTokenLimit) * 100);
+    rows.push(`<div class="limit-row"><div class="limit-head"><span>Monthly token budget</span><span class="limit-val">${escapeHtml(formatNumber(used))} / ${escapeHtml(formatNumber(lim.aiMonthlyTokenLimit))}${lim.tokensRemaining != null ? ` · ${escapeHtml(formatNumber(lim.tokensRemaining))} left` : ""}</span></div><div class="meter ${lim.exceeded && lim.reason === "tokens" ? "err" : pct >= 85 ? "warn" : ""}"><span style="width:${pct}%"></span></div></div>`);
+  }
+  if (lim.aiMonthlyCostLimit != null) {
+    const used = totals?.costUsd;
+    const pct = used != null ? Math.min(100, (used / lim.aiMonthlyCostLimit) * 100) : 0;
+    rows.push(`<div class="limit-row"><div class="limit-head"><span>Monthly cost budget</span><span class="limit-val">${used != null ? `${escapeHtml(fmtUsd(used))} / ${escapeHtml(fmtUsd(lim.aiMonthlyCostLimit))}` : `limit ${escapeHtml(fmtUsd(lim.aiMonthlyCostLimit))} · cost unavailable`}${lim.costRemaining != null ? ` · ${escapeHtml(fmtUsd(lim.costRemaining))} left` : ""}</span></div><div class="meter ${lim.exceeded && lim.reason === "cost" ? "err" : pct >= 85 ? "warn" : ""}"><span style="width:${pct}%"></span></div></div>`);
+  }
+  if (!rows.length) rows.push(`<div class="muted small">No monthly limits are configured for this account.</div>`);
+  if (lim.exceeded) rows.push(`<div class="ws-status error" style="margin-top:8px">Budget exceeded (${escapeHtml(lim.reason || "limit")}). New prompts will be rejected until the limit increases or the month resets.</div>`);
+  if (pricing && pricing.configured === false) rows.push(`<div class="muted small" style="margin-top:8px">Cost estimates are hidden because model pricing is not configured on the server (AETHER_MODEL_PRICES). Token usage is real.</div>`);
+  return rows.join("");
+}
+
+async function loadUsage() {
+  const monthInput = $("#usage-month");
+  if (monthInput && /^\d{4}-\d{2}$/.test(monthInput.value)) usageState.month = monthInput.value;
+  const key = `${usageState.month}|${isAdmin() ? "admin" : "me"}`;
+  usageState.loading = true;
+  if (!usageState.data || usageState.loadedKey !== key) renderUsage();
+  const jobs = [api(`/api/usage/me?month=${encodeURIComponent(usageState.month)}`)];
+  if (isAdmin()) jobs.push(api(`/api/usage?month=${encodeURIComponent(usageState.month)}`));
+  const settled = await Promise.allSettled(jobs);
+  const meRes = settled[0];
+  if (meRes.status === "fulfilled") {
+    usageState.data = meRes.value || null;
+    usageState.error = "";
+  } else {
+    usageState.error = meRes.reason?.status === 404 ? "Usage API is not available on this server yet." : meRes.reason?.message || "Could not load usage";
+  }
+  if (isAdmin() && settled[1]) {
+    if (settled[1].status === "fulfilled") {
+      usageState.adminData = settled[1].value || null;
+      usageState.adminError = "";
+    } else {
+      usageState.adminData = null;
+      usageState.adminError = settled[1].reason?.status === 404 ? "Admin usage API is not available on this server yet." : settled[1].reason?.message || "Could not load team usage";
+    }
+  }
+  usageState.loading = false;
+  usageState.loadedKey = key;
+  if (currentView === "usage") renderUsage();
+}
+
+function usageTotalsKpis(totals, pricing) {
+  const t = totals || {};
+  const kpis = [
+    ["Input tokens", formatNumber(t.inputTokens || 0)],
+    ["Output tokens", formatNumber(t.outputTokens || 0)],
+    ["Cached read", formatNumber(t.cachedReadTokens || 0)],
+    ["Cached write", formatNumber(t.cachedWriteTokens || 0)],
+    ["Total tokens", formatNumber(t.totalTokens || 0)],
+    ["Requests", String(t.requests || 0)],
+  ];
+  if (t.costUsd != null) kpis.push(["Estimated cost", fmtUsd(t.costUsd)]);
+  else kpis.push(["Estimated cost", "—"]);
+  return `<div class="kpi-strip">${kpis.map(([l, v]) => `<div class="kpi"><div class="kpi-label">${escapeHtml(l)}</div><div class="kpi-value">${escapeHtml(v)}</div>${l === "Estimated cost" && t.costUsd == null ? `<div class="kpi-sub">${pricing?.configured === false ? "pricing not configured" : "no priced usage"}</div>` : ""}</div>`).join("")}</div>`;
+}
+
+function renderUsage() {
+  const root = ui.usageRoot;
+  if (!root) return;
+  const head = `<div class="view-page-head">
+    <div><h1>AI Usage</h1><p>Real token usage recorded from Jcode sessions. Costs are only shown when the server has pricing configured.</p></div>
+    <div class="row" style="margin-left:auto">
+      <input id="usage-month" class="input input-sm" type="month" value="${escapeHtml(usageState.month)}" aria-label="Month" />
+      <button class="btn-ghost btn-sm" type="button" id="usage-refresh-btn">Refresh</button>
+    </div>
+  </div>`;
+  if (usageState.loading && !usageState.data) {
+    root.innerHTML = head + `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+    return;
+  }
+  if (usageState.error) {
+    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">Usage unavailable</div><div>${escapeHtml(usageState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" id="usage-retry-btn">Retry</button></div></div>`;
+    return;
+  }
+  const data = usageState.data;
+  if (!data) {
+    root.innerHTML = head + `<div class="empty-state-sm">No usage data.</div>`;
+    return;
+  }
+  const totals = data.totals || {};
+  const pricing = data.pricing || {};
+  let html = `${head}
+    ${usageTotalsKpis(totals, pricing)}
+    <div style="height:16px"></div>
+    <div class="usage-grid">
+      <div class="card"><div class="card-title">By model</div>${usageModelBarsHtml(data.byModel)}</div>
+      <div class="card"><div class="card-title">By day</div>${usageBarsHtml(data.byDay)}</div>
+      <div class="card usage-full"><div class="card-title">Limits &amp; pricing</div>${usageLimitsHtml(data.limit, pricing, totals)}</div>`;
+  if (isAdmin()) {
+    if (usageState.adminError) {
+      html += `<div class="card usage-full"><div class="card-title">Team usage</div><div class="unavailable-state"><div class="state-title">Team usage unavailable</div>${escapeHtml(usageState.adminError)}</div></div>`;
+    } else if (usageState.adminData) {
+      const users = Array.isArray(usageState.adminData.users) ? usageState.adminData.users : [];
+      html += `<div class="card usage-full"><div class="card-title">Team usage · ${escapeHtml(usageState.adminData.month || usageState.month)}</div>
+        <div class="data-table-wrap"><table class="data-table"><thead><tr><th>User</th><th>Role</th><th class="num">Input</th><th class="num">Output</th><th class="num">Cached</th><th class="num">Total</th><th class="num">Requests</th><th class="num">Cost</th><th>Limits</th></tr></thead><tbody>
+        ${users.length ? users.map((u) => `<tr>
+          <td class="cell-main">${escapeHtml(u.username || u.userId || "")}</td>
+          <td><span class="badge badge-${escapeHtml(u.role || "developer")}">${escapeHtml(u.role || "")}</span></td>
+          <td class="num">${escapeHtml(formatNumber(u.inputTokens || 0))}</td>
+          <td class="num">${escapeHtml(formatNumber(u.outputTokens || 0))}</td>
+          <td class="num">${escapeHtml(formatNumber((u.cachedReadTokens || 0) + (u.cachedWriteTokens || 0)))}</td>
+          <td class="num">${escapeHtml(formatNumber(u.totalTokens || 0))}</td>
+          <td class="num">${escapeHtml(String(u.requests || 0))}</td>
+          <td class="num">${u.costUsd != null ? escapeHtml(fmtUsd(u.costUsd)) : "—"}</td>
+          <td>${u.limit?.aiMonthlyTokenLimit != null ? `tokens ${escapeHtml(formatNumber(u.limit.aiMonthlyTokenLimit))}` : ""}${u.limit?.aiMonthlyCostLimit != null ? ` ${u.limit.aiMonthlyTokenLimit != null ? "·" : ""} cost ${escapeHtml(fmtUsd(u.limit.aiMonthlyCostLimit))}` : ""}${u.limit?.exceeded ? ` <span class="badge badge-err">exceeded</span>` : ""}</td>
+        </tr>`).join("") : `<tr><td colspan="9" class="muted">No usage recorded for this month.</td></tr>`}
+        </tbody></table></div></div>`;
+    }
+  }
+  html += `</div>`;
+  root.innerHTML = html;
+}
+
+// ---- Terminal view (sandboxed command console, only when runtime available) --
+const terminalState = { status: null, error: "", loading: false, entries: [], history: [], historyIndex: -1, busy: false, projectId: null };
+
+async function loadRuntimeStatus() {
+  terminalState.loading = true;
+  if (!terminalState.status) renderTerminal();
+  try {
+    const data = await api("/api/runtime/status");
+    terminalState.status = data?.terminal || null;
+    terminalState.error = "";
+    if (terminalState.status && !terminalState.projectId) {
+      terminalState.projectId = activeProjectId || projects[0]?.id || null;
+    }
+  } catch (err) {
+    terminalState.error = err.status === 404 ? "Runtime status API is not available on this server yet. The terminal stays disabled." : err.message || "Could not load runtime status";
+  } finally {
+    terminalState.loading = false;
+    if (currentView === "terminal") renderTerminal();
+  }
+}
+
+function terminalEntryHtml(e) {
+  if (e.pending) return `<div class="terminal-entry"><div class="terminal-cmd">${escapeHtml(e.command)}</div><div class="terminal-meta">running…</div></div>`;
+  if (e.error) return `<div class="terminal-entry"><div class="terminal-cmd">${escapeHtml(e.command)}</div><div class="terminal-out err">${escapeHtml(e.error)}</div></div>`;
+  const meta = `${e.exitCode != null ? `exit ${e.exitCode}` : ""}${e.signal ? ` · signal ${e.signal}` : ""}${e.timedOut ? " · timed out" : ""}${e.truncated ? " · output truncated" : ""}${e.durationMs != null ? ` · ${e.durationMs} ms` : ""}${e.provider ? ` · ${e.provider}` : ""}`;
+  return `<div class="terminal-entry">
+    <div class="terminal-cmd">${escapeHtml(e.command)}</div>
+    <div class="terminal-meta">${escapeHtml(meta)}</div>
+    ${e.stdout ? `<div class="terminal-out">${escapeHtml(e.stdout)}</div>` : ""}
+    ${e.stderr ? `<div class="terminal-out err">${escapeHtml(e.stderr)}</div>` : ""}
+  </div>`;
+}
+
+function renderTerminal() {
+  const root = ui.terminalRoot;
+  if (!root) return;
+  const setStatusBadge = (text, cls) => {
+    if (!ui.terminalStatus) return;
+    ui.terminalStatus.textContent = text;
+    ui.terminalStatus.className = `badge ${cls || ""}`;
+  };
+  if (terminalState.loading && !terminalState.status) {
+    setStatusBadge("checking…", "");
+    root.innerHTML = `<div class="editor-state"><div class="skeleton skeleton-row" style="width:50%"></div></div>`;
+    return;
+  }
+  if (terminalState.error) {
+    setStatusBadge("unavailable", "badge-err");
+    root.innerHTML = `<div class="editor-state"><div class="state-title">Terminal unavailable</div><div>${escapeHtml(terminalState.error)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-terminal-action="refresh">Retry status</button></div></div>`;
+    return;
+  }
+  const t = terminalState.status;
+  if (!t || !t.available) {
+    setStatusBadge("disabled", "badge-warn");
+    const reason = t?.reason || "The sandboxed terminal runtime is not available on this server.";
+    root.innerHTML = `<div class="editor-state">
+      <div class="state-title">Sandboxed terminal is not available</div>
+      <div style="max-width:520px">${escapeHtml(reason)}</div>
+      ${t ? `<div class="muted small">Configured: ${escapeHtml(String(Boolean(t.configured)))} · Provider: ${escapeHtml(t.provider || "none")} · Workspace access: ${escapeHtml(t.workspaceAccess || "n/a")}</div>` : ""}
+      <div class="muted small">No host shell is exposed here. A command console activates only when the server reports <code>terminal.available</code>.</div>
+      <div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-terminal-action="refresh">Re-check status</button></div>
+    </div>`;
+    return;
+  }
+  setStatusBadge("available", "badge-ok");
+  const projOptions = projects.map((p) => `<option value="${escapeHtml(p.id)}" ${terminalState.projectId === p.id ? "selected" : ""}>${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</option>`).join("");
+  const limits = t.limits || {};
+  root.innerHTML = `
+    <div class="view-page-head" style="padding:8px 14px;margin:0;border-bottom:1px solid #23232b;background:var(--bg-panel)">
+      <span class="muted small">Provider: ${escapeHtml(t.provider || "container")} · Image: <code>${escapeHtml(t.image || "")}</code> · Network: ${escapeHtml(t.network || "")} · ${escapeHtml(t.workspaceAccess || "")}${limits.timeoutMs ? ` · timeout ${Math.round(limits.timeoutMs / 1000)}s` : ""}${limits.outputBytes ? ` · output cap ${escapeHtml(formatBytes(limits.outputBytes))}` : ""}</span>
+      <select id="terminal-project" class="input input-sm" aria-label="Terminal project" style="width:auto;margin-left:auto">${projOptions || `<option value="">No project</option>`}</select>
+    </div>
+    <div class="terminal-log" id="terminal-log" role="log" aria-live="polite">${terminalState.entries.length ? terminalState.entries.map(terminalEntryHtml).join("") : `<span class="muted small">No commands yet. Runs inside an isolated container against your workspace; default workspace access is read-only.</span>`}</div>
+    <div class="terminal-input-row">
+      <span class="prompt-char" aria-hidden="true">$</span>
+      <input id="terminal-input" type="text" placeholder="${terminalState.projectId ? "Enter a command…" : "Select a project first"}" aria-label="Terminal command" autocomplete="off" spellcheck="false" ${terminalState.busy || !terminalState.projectId ? "disabled" : ""} />
+      <button class="btn-primary btn-sm" type="button" data-terminal-action="run" ${terminalState.busy || !terminalState.projectId ? "disabled" : ""}>${terminalState.busy ? "Running…" : "Run"}</button>
+    </div>`;
+  const log = $("#terminal-log");
+  if (log && terminalState.entries.length) log.scrollTop = log.scrollHeight;
+  const input = $("#terminal-input");
+  if (input) {
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        runTerminalCommand();
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        if (!terminalState.history.length) return;
+        terminalState.historyIndex = Math.min(terminalState.history.length - 1, terminalState.historyIndex + 1);
+        input.value = terminalState.history[terminalState.history.length - 1 - terminalState.historyIndex] || "";
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        terminalState.historyIndex = Math.max(-1, terminalState.historyIndex - 1);
+        input.value = terminalState.historyIndex < 0 ? "" : terminalState.history[terminalState.history.length - 1 - terminalState.historyIndex] || "";
+      }
+    });
+  }
+}
+
+async function runTerminalCommand() {
+  if (terminalState.busy) return;
+  const input = $("#terminal-input");
+  const command = (input?.value || "").trim();
+  if (!command) return;
+  const t = terminalState.status;
+  if (!t?.available) return;
+  const projectId = terminalState.projectId;
+  if (!projectId) {
+    toast("Select a project first", true);
+    return;
+  }
+  terminalState.history.push(command);
+  terminalState.historyIndex = -1;
+  terminalState.busy = true;
+  const pending = { command, pending: true };
+  terminalState.entries.push(pending);
+  renderTerminal();
+  try {
+    const data = await api(`/api/projects/${encodeURIComponent(projectId)}/terminal/exec`, {
+      method: "POST",
+      body: JSON.stringify({ command }),
+    });
+    const idx = terminalState.entries.indexOf(pending);
+    const entry = { command, stdout: data.stdout || "", stderr: data.stderr || "", exitCode: data.exitCode, signal: data.signal, timedOut: data.timedOut, truncated: data.truncated, durationMs: data.durationMs, provider: data.provider };
+    if (idx >= 0) terminalState.entries[idx] = entry;
+    else terminalState.entries.push(entry);
+  } catch (err) {
+    const idx = terminalState.entries.indexOf(pending);
+    const entry = { command, error: err.message || "Execution failed" };
+    if (idx >= 0) terminalState.entries[idx] = entry;
+    else terminalState.entries.push(entry);
+  } finally {
+    terminalState.busy = false;
+    if (currentView === "terminal") renderTerminal();
+  }
+}
+
+// ---- Admin: Security / GitHub / Usage / System / System settings ------------
+const adminSecurityState = { events: [], sessions: [], eventsError: "", sessionsError: "", loading: false, filterType: "", filterSeverity: "", q: "", expanded: null };
+
+async function loadAdminSecurity() {
+  const root = $("#admin-security");
+  if (!root) return;
+  adminSecurityState.loading = true;
+  root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+  const params = new URLSearchParams();
+  params.set("limit", "200");
+  if (adminSecurityState.filterType) params.set("type", adminSecurityState.filterType);
+  const [ev, sess] = await Promise.allSettled([
+    api(`/api/security/events?${params.toString()}`),
+    api("/api/security/sessions"),
+  ]);
+  if (ev.status === "fulfilled") {
+    adminSecurityState.events = Array.isArray(ev.value) ? ev.value : [];
+    adminSecurityState.eventsError = "";
+  } else {
+    adminSecurityState.events = [];
+    adminSecurityState.eventsError = ev.reason?.status === 404 ? "Security events API is not available on this server yet." : ev.reason?.message || "Could not load security events";
+  }
+  if (sess.status === "fulfilled") {
+    adminSecurityState.sessions = Array.isArray(sess.value?.sessions) ? sess.value.sessions : [];
+    adminSecurityState.sessionsError = "";
+  } else {
+    adminSecurityState.sessions = [];
+    adminSecurityState.sessionsError = sess.reason?.status === 404 ? "Security sessions API is not available on this server yet." : sess.reason?.message || "Could not load active sessions";
+  }
+  adminSecurityState.loading = false;
+  renderAdminSecurity();
+}
+
+function renderAdminSecurity() {
+  const root = $("#admin-security");
+  if (!root) return;
+  const st = adminSecurityState;
+  const q = st.q.trim().toLowerCase();
+  const events = st.events.filter((e) => {
+    if (st.filterSeverity && e.severity !== st.filterSeverity) return false;
+    if (st.filterType && !String(e.type || "").startsWith(st.filterType)) return false;
+    if (q && !`${e.type || ""} ${e.username || ""} ${e.ip || ""} ${e.detail || ""}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const eventHtml = st.eventsError
+    ? `<div class="unavailable-state"><div class="state-title">Security events unavailable</div><div>${escapeHtml(st.eventsError)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-action="security-refresh">Retry</button></div></div>`
+    : events.length
+      ? `<div class="sec-event-list">${events.slice(0, 200).map((e, i) => `<div>
+          <div class="sec-event" data-sec-idx="${i}" role="button" tabindex="0">
+            <span class="audit-time">${escapeHtml(formatTimestamp(e.at))}</span>
+            <span class="sec-sev ${escapeHtml(e.severity || "info")}">${escapeHtml(e.severity || "info")}</span>
+            <span class="truncate"><strong>${escapeHtml(e.type || "")}</strong> · ${escapeHtml(e.username || "—")}</span>
+            <span class="truncate muted">${escapeHtml(e.detail || e.ip || "")}</span>
+          </div>
+          ${st.expanded === i ? `<div class="card" style="margin:4px 0 8px">
+            <div class="system-kv"><span>Event</span><span>${escapeHtml(e.type || "")}</span></div>
+            <div class="system-kv"><span>Actor</span><span>${escapeHtml(e.username || "—")}${e.userId ? ` · ${escapeHtml(e.userId)}` : ""}</span></div>
+            <div class="system-kv"><span>Severity</span><span>${escapeHtml(e.severity || "info")}</span></div>
+            <div class="system-kv"><span>IP</span><span>${escapeHtml(e.ip || "—")}</span></div>
+            <div class="system-kv"><span>User agent</span><span>${escapeHtml(e.userAgent || "—")}</span></div>
+            <div class="system-kv"><span>Timestamp</span><span>${escapeHtml(formatTimestamp(e.at))} (${escapeHtml(String(e.at || ""))})</span></div>
+            <div class="system-kv"><span>Detail</span><span>${escapeHtml(e.detail || "—")}</span></div>
+            <div class="system-kv"><span>Event ID</span><span>${escapeHtml(e.id || "—")}</span></div>
+          </div>` : ""}
+        </div>`).join("")}</div>`
+      : `<div class="empty-state-sm">No security events match the filters.</div>`;
+  const sessionsHtml = st.sessionsError
+    ? `<div class="unavailable-state"><div class="state-title">Active sessions unavailable</div><div>${escapeHtml(st.sessionsError)}</div></div>`
+    : st.sessions.length
+      ? `<div class="data-table-wrap"><table class="data-table"><thead><tr><th>User</th><th>Role</th><th>IP</th><th>Created</th><th>Last seen</th><th>Expires</th><th></th></tr></thead><tbody>
+        ${st.sessions.map((s) => `<tr>
+          <td class="cell-main">${escapeHtml(s.username || s.userId || "")}${s.current ? ` <span class="badge badge-info">this session</span>` : ""}</td>
+          <td>${escapeHtml(s.role || "")}</td>
+          <td class="mono small">${escapeHtml(s.ip || "—")}</td>
+          <td class="small">${escapeHtml(formatTimestamp(s.createdAt))}</td>
+          <td class="small">${escapeHtml(formatTimestamp(s.lastSeenAt))}</td>
+          <td class="small">${escapeHtml(formatTimestamp(s.expiresAt))}</td>
+          <td class="cell-actions"><button class="btn-ghost btn-sm danger" type="button" data-revoke-session="${escapeHtml(s.id)}">Revoke</button></td>
+        </tr>`).join("")}
+        </tbody></table></div>`
+      : `<div class="empty-state-sm">No active sessions reported.</div>`;
+  const mfa = authState.user?.mfaEnabled ? `<span class="badge badge-ok">MFA enabled</span>` : `<span class="badge badge-warn">MFA not enabled</span>`;
+  root.innerHTML = `
+    <div class="card" style="margin-bottom:12px"><div class="row-wrap"><span class="muted small">Your account:</span> <strong>${escapeHtml(authState.user?.username || "local")}</strong> ${mfa} <span class="muted small">Manage MFA in Settings → Account &amp; Security.</span><button class="btn-ghost btn-sm" type="button" data-admin-action="security-refresh" style="margin-left:auto">Refresh</button></div></div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="overview-panel-head"><h2>Security events</h2><span class="muted small">${events.length} of ${st.events.length}</span></div>
+      <div class="table-toolbar">
+        <input id="sec-filter-q" class="ws-input" type="search" placeholder="Search type, user, IP, detail…" value="${escapeHtml(st.q)}" aria-label="Search security events" autocomplete="off" />
+        <select id="sec-filter-type" class="ws-input" aria-label="Filter event type" style="width:auto">
+          <option value="">All types</option>
+          ${["auth.login", "auth.login.failed", "auth.login.mfa", "auth.mfa", "security.session", "workspace.", "change.", "permission."].map((t) => `<option value="${t}" ${st.filterType === t ? "selected" : ""}>${t}</option>`).join("")}
+        </select>
+        <select id="sec-filter-severity" class="ws-input" aria-label="Filter severity" style="width:auto">
+          <option value="">All severities</option>
+          ${["info", "warning", "critical"].map((s) => `<option value="${s}" ${st.filterSeverity === s ? "selected" : ""}>${s}</option>`).join("")}
+        </select>
+        <span class="muted small">Failed logins are authentication failures, not confirmed attacks.</span>
+      </div>
+      ${eventHtml}
+    </div>
+    <div class="card">
+      <div class="overview-panel-head"><h2>Active sessions</h2><span class="muted small">${st.sessions.length}</span></div>
+      ${sessionsHtml}
+    </div>`;
+}
+
+const adminGithubState = { status: null, statusError: "", projects: [], projectId: null, branches: null, branchesError: "", pulls: null, pullsError: "", loading: false };
+
+async function loadAdminGithub() {
+  const root = $("#admin-github");
+  if (!root) return;
+  adminGithubState.loading = true;
+  root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+  const [st, projs] = await Promise.allSettled([api("/api/github/status"), api("/api/projects")]);
+  if (st.status === "fulfilled") { adminGithubState.status = st.value || null; adminGithubState.statusError = ""; }
+  else { adminGithubState.status = null; adminGithubState.statusError = st.reason?.status === 404 ? "GitHub status API is not available on this server yet." : st.reason?.message || "Could not load GitHub status"; }
+  if (projs.status === "fulfilled") adminGithubState.projects = Array.isArray(projs.value) ? projs.value : [];
+  if (!adminGithubState.projectId || !adminGithubState.projects.some((p) => p.id === adminGithubState.projectId)) {
+    adminGithubState.projectId = adminGithubState.projects[0]?.id || null;
+  }
+  adminGithubState.loading = false;
+  renderAdminGithub();
+  if (adminGithubState.projectId) loadAdminGithubProject(adminGithubState.projectId);
+}
+
+async function loadAdminGithubProject(projectId) {
+  adminGithubState.projectId = projectId;
+  adminGithubState.branches = null;
+  adminGithubState.pulls = null;
+  adminGithubState.branchesError = "";
+  adminGithubState.pullsError = "";
+  renderAdminGithub();
+  const [br, pr] = await Promise.allSettled([
+    api(`/api/projects/${encodeURIComponent(projectId)}/branches`),
+    api(`/api/projects/${encodeURIComponent(projectId)}/pulls?state=open`),
+  ]);
+  if (adminGithubState.projectId !== projectId) return;
+  if (br.status === "fulfilled") adminGithubState.branches = Array.isArray(br.value?.branches) ? br.value.branches : [];
+  else adminGithubState.branchesError = br.reason?.message || "Could not load branches";
+  if (pr.status === "fulfilled") adminGithubState.pulls = Array.isArray(pr.value?.pulls) ? pr.value.pulls : [];
+  else adminGithubState.pullsError = pr.reason?.message || "Could not load pull requests";
+  renderAdminGithub();
+}
+
+function renderAdminGithub() {
+  const root = $("#admin-github");
+  if (!root) return;
+  const st = adminGithubState;
+  const statusCard = st.statusError
+    ? `<div class="unavailable-state"><div class="state-title">GitHub status unavailable</div><div>${escapeHtml(st.statusError)}</div></div>`
+    : st.status
+      ? `<div class="system-grid">
+          <div class="system-card"><div class="system-kv"><span>Configured</span><span>${st.status.configured ? "yes" : "no"}</span></div><div class="system-kv"><span>Auth mode</span><span>${escapeHtml(st.status.authMode || "none")}</span></div><div class="system-kv"><span>API base</span><span>${escapeHtml(st.status.apiBase || "—")}</span></div></div>
+          <div class="system-card"><div class="system-kv"><span>GitHub App</span><span>${st.status.capabilities?.app ? "capable" : "not configured"}</span></div><div class="system-kv"><span>Webhook</span><span>${st.status.webhookConfigured ? "configured" : "not configured"}</span></div><div class="system-kv"><span>Branch protection API</span><span>${st.status.capabilities?.branchProtection ? "supported" : "not supported"}</span></div></div>
+          <div class="system-card"><div class="muted small">${escapeHtml(st.status.message || "")}</div></div>
+        </div>`
+      : `<div class="empty-state-sm">No GitHub status reported.</div>`;
+  const projectOpts = st.projects.map((p) => `<option value="${escapeHtml(p.id)}" ${st.projectId === p.id ? "selected" : ""}>${escapeHtml(p.name || `${p.owner}/${p.repo}`)}</option>`).join("");
+  const branchesHtml = !st.projectId
+    ? `<div class="empty-state-sm">Select a project to inspect branches.</div>`
+    : st.branchesError
+      ? `<div class="unavailable-state"><div class="state-title">Branches unavailable</div><div>${escapeHtml(st.branchesError)}</div></div>`
+      : st.branches == null
+        ? `<div class="skeleton skeleton-row"></div>`
+        : st.branches.length
+          ? `<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Branch</th><th>Commit</th><th>Protected</th></tr></thead><tbody>${st.branches.map((b) => `<tr><td class="cell-main">${escapeHtml(b.name)}</td><td class="mono small">${escapeHtml(String(b.sha || "").slice(0, 12))}</td><td>${b.protected ? `<span class="badge badge-ok">protected</span>` : `<span class="muted small">no</span>`}</td></tr>`).join("")}</tbody></table></div>`
+          : `<div class="empty-state-sm">No branches returned.</div>`;
+  const pullsHtml = !st.projectId
+    ? `<div class="empty-state-sm">Select a project to inspect pull requests.</div>`
+    : st.pullsError
+      ? `<div class="unavailable-state"><div class="state-title">Pull requests unavailable</div><div>${escapeHtml(st.pullsError)}</div></div>`
+      : st.pulls == null
+        ? `<div class="skeleton skeleton-row"></div>`
+        : st.pulls.length
+          ? `<div class="stack">${st.pulls.map((p) => `<div class="card" style="padding:10px">
+              <div class="row-wrap"><strong>#${escapeHtml(String(p.number))} ${escapeHtml(p.title || "")}</strong>${p.draft ? `<span class="badge">draft</span>` : ""}${p.merged ? `<span class="badge badge-ok">merged</span>` : `<span class="badge badge-info">${escapeHtml(p.state || "")}</span>`}</div>
+              <div class="muted small">${escapeHtml(p.headRef || "")} → ${escapeHtml(p.baseRef || "")} · ${escapeHtml(p.author || "")} · updated ${escapeHtml(formatTimestamp(p.updatedAt))}</div>
+              ${p.htmlUrl ? `<a href="${escapeHtml(p.htmlUrl)}" target="_blank" rel="noopener noreferrer" class="small">Open on GitHub</a>` : ""}
+            </div>`).join("")}</div>`
+          : `<div class="empty-state-sm">No open pull requests.</div>`;
+  root.innerHTML = `
+    <div class="card" style="margin-bottom:12px"><div class="overview-panel-head"><h2>GitHub integration status</h2><button class="btn-ghost btn-sm" type="button" data-admin-action="github-refresh">Refresh</button></div>${statusCard}
+      <div class="muted small" style="margin-top:8px">No merge or reopen actions are provided because no API exists for them. Pull requests are opened by the change-request push flow.</div>
+    </div>
+    <div class="github-grid">
+      <div class="card"><div class="overview-panel-head"><h2>Branches</h2><select id="github-project-select" class="ws-input" aria-label="Project" style="width:auto;margin-left:auto">${projectOpts || `<option value="">No projects</option>`}</select></div>${branchesHtml}</div>
+      <div class="card"><div class="overview-panel-head"><h2>Open pull requests</h2></div>${pullsHtml}</div>
+    </div>`;
+}
+
+const adminUsageState = { month: currentMonth(), data: null, error: "", loading: false };
+
+async function loadAdminUsage() {
+  const root = $("#admin-usage");
+  if (!root) return;
+  const monthInput = $("#admin-usage-month");
+  if (monthInput && /^\d{4}-\d{2}$/.test(monthInput.value)) adminUsageState.month = monthInput.value;
+  adminUsageState.loading = true;
+  if (!adminUsageState.data) root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+  try {
+    const data = await api(`/api/usage?month=${encodeURIComponent(adminUsageState.month)}`);
+    adminUsageState.data = data || null;
+    adminUsageState.error = "";
+  } catch (err) {
+    adminUsageState.data = null;
+    adminUsageState.error = err.status === 404 ? "Admin usage API is not available on this server yet." : err.message || "Could not load team usage";
+  } finally {
+    adminUsageState.loading = false;
+    renderAdminUsage();
+  }
+}
+
+function renderAdminUsage() {
+  const root = $("#admin-usage");
+  if (!root) return;
+  const head = `<div class="table-toolbar"><input id="admin-usage-month" class="ws-input" type="month" value="${escapeHtml(adminUsageState.month)}" aria-label="Usage month" style="width:auto" /><button class="btn-ghost btn-sm" type="button" data-admin-action="usage-refresh">Refresh</button></div>`;
+  if (adminUsageState.loading && !adminUsageState.data) {
+    root.innerHTML = head + `<div class="skeleton skeleton-row"></div>`;
+    return;
+  }
+  if (adminUsageState.error) {
+    root.innerHTML = head + `<div class="unavailable-state"><div class="state-title">Team usage unavailable</div><div>${escapeHtml(adminUsageState.error)}</div></div>`;
+    return;
+  }
+  const data = adminUsageState.data;
+  if (!data) { root.innerHTML = head + `<div class="empty-state-sm">No usage data.</div>`; return; }
+  const users = Array.isArray(data.users) ? data.users : [];
+  const totals = data.totals || {};
+  const pricing = data.pricing || {};
+  root.innerHTML = `${head}
+    <div class="row-wrap" style="margin-bottom:10px"><span class="badge">${escapeHtml(data.month || adminUsageState.month)}</span><span class="muted small">${escapeHtml(formatNumber(totals.totalTokens || 0))} tokens · ${escapeHtml(String(totals.requests || 0))} requests${totals.costUsd != null ? ` · ${escapeHtml(fmtUsd(totals.costUsd))}` : ""}</span>${pricing.configured ? `<span class="badge badge-ok">pricing configured</span>` : `<span class="badge badge-warn">pricing not configured</span>`}${Array.isArray(pricing.models) && pricing.models.length ? `<span class="muted small">models: ${escapeHtml(pricing.models.join(", "))}</span>` : ""}</div>
+    <div class="data-table-wrap"><table class="data-table"><thead><tr><th>User</th><th>Role</th><th class="num">Input</th><th class="num">Output</th><th class="num">Cached read</th><th class="num">Cached write</th><th class="num">Total</th><th class="num">Requests</th><th class="num">Cost</th><th>Budget status</th></tr></thead><tbody>
+    ${users.length ? users.map((u) => `<tr>
+      <td class="cell-main">${escapeHtml(u.username || u.userId || "")}</td>
+      <td><span class="badge badge-${escapeHtml(u.role || "developer")}">${escapeHtml(u.role || "")}</span></td>
+      <td class="num">${escapeHtml(formatNumber(u.inputTokens || 0))}</td>
+      <td class="num">${escapeHtml(formatNumber(u.outputTokens || 0))}</td>
+      <td class="num">${escapeHtml(formatNumber(u.cachedReadTokens || 0))}</td>
+      <td class="num">${escapeHtml(formatNumber(u.cachedWriteTokens || 0))}</td>
+      <td class="num">${escapeHtml(formatNumber(u.totalTokens || 0))}</td>
+      <td class="num">${escapeHtml(String(u.requests || 0))}</td>
+      <td class="num">${u.costUsd != null ? escapeHtml(fmtUsd(u.costUsd)) : "—"}</td>
+      <td>${u.limit?.aiMonthlyTokenLimit != null ? `tokens ${escapeHtml(formatNumber(u.limit.aiMonthlyTokenLimit))}` : ""}${u.limit?.aiMonthlyCostLimit != null ? ` ${u.limit?.aiMonthlyTokenLimit != null ? "·" : ""} cost ${escapeHtml(fmtUsd(u.limit.aiMonthlyCostLimit))}` : ""}${u.limit?.exceeded ? ` <span class="badge badge-err">exceeded (${escapeHtml(u.limit.reason || "")})</span>` : ""}${!u.limit?.aiMonthlyTokenLimit && !u.limit?.aiMonthlyCostLimit ? `<span class="muted small">unlimited</span>` : ""}</td>
+    </tr>`).join("") : `<tr><td colspan="10" class="muted">No usage recorded for this month.</td></tr>`}
+    </tbody></table></div>`;
+}
+
+function systemMetricsHtml(m) {
+  if (!m) return `<div class="empty-state-sm">No metrics reported.</div>`;
+  return `<div class="system-grid">
+    <div class="system-card"><div class="overview-panel-head"><h2>Host</h2></div>
+      <div class="system-kv"><span>Hostname</span><span>${escapeHtml(m.hostname || "")}</span></div>
+      <div class="system-kv"><span>Platform</span><span>${escapeHtml(m.platform || "")} ${escapeHtml(m.release || "")}</span></div>
+      <div class="system-kv"><span>Node</span><span>${escapeHtml(m.nodeVersion || "")}</span></div>
+      <div class="system-kv"><span>Uptime</span><span>${escapeHtml(formatUptime(m.uptimeSec))}</span></div>
+      <div class="system-kv"><span>Sampled</span><span>${escapeHtml(formatTimestamp(m.at))}</span></div>
+    </div>
+    <div class="system-card"><div class="overview-panel-head"><h2>CPU</h2></div>
+      <div class="system-kv"><span>Model</span><span class="truncate" title="${escapeHtml(m.cpu?.model || "")}">${escapeHtml(m.cpu?.model || "")}</span></div>
+      <div class="system-kv"><span>Usage</span><span>${m.cpu?.usagePct != null ? `${escapeHtml(String(Math.round(m.cpu.usagePct)))}%` : "measuring… (first sample)"}</span></div>
+      <div class="meter ${m.cpu?.usagePct >= 85 ? "err" : m.cpu?.usagePct >= 65 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.cpu?.usagePct) || 0))}%"></span></div>
+      <div class="system-kv"><span>Cores</span><span>${escapeHtml(String(m.cpu?.cores ?? ""))}</span></div>
+      <div class="system-kv"><span>Load 1 / 5 / 15</span><span>${escapeHtml(String(m.cpu?.load1 ?? ""))} / ${escapeHtml(String(m.cpu?.load5 ?? ""))} / ${escapeHtml(String(m.cpu?.load15 ?? ""))}</span></div>
+    </div>
+    <div class="system-card"><div class="overview-panel-head"><h2>Memory</h2></div>
+      <div class="system-kv"><span>Used</span><span>${escapeHtml(formatBytes(m.memory?.used))} / ${escapeHtml(formatBytes(m.memory?.total))}</span></div>
+      <div class="system-kv"><span>Used %</span><span>${escapeHtml(String(Math.round(m.memory?.usedPct || 0)))}%</span></div>
+      <div class="meter ${m.memory?.usedPct >= 85 ? "err" : m.memory?.usedPct >= 70 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.memory?.usedPct) || 0))}%"></span></div>
+      <div class="system-kv"><span>Free</span><span>${escapeHtml(formatBytes(m.memory?.free))}</span></div>
+    </div>
+    <div class="system-card"><div class="overview-panel-head"><h2>Process</h2></div>
+      <div class="system-kv"><span>PID</span><span>${escapeHtml(String(m.process?.pid ?? ""))}</span></div>
+      <div class="system-kv"><span>RSS</span><span>${escapeHtml(formatBytes(m.process?.rss))}</span></div>
+      <div class="system-kv"><span>Heap</span><span>${escapeHtml(formatBytes(m.process?.heapUsed))} / ${escapeHtml(formatBytes(m.process?.heapTotal))}</span></div>
+    </div>
+    <div class="system-card"><div class="overview-panel-head"><h2>Disk</h2></div>
+      ${m.disk ? `<div class="system-kv"><span>Path</span><span class="truncate" title="${escapeHtml(m.disk.path || "")}">${escapeHtml(m.disk.path || "")}</span></div>
+        <div class="system-kv"><span>Used / total</span><span>${escapeHtml(formatBytes(m.disk.used))} / ${escapeHtml(formatBytes(m.disk.total))}</span></div>
+        <div class="system-kv"><span>Used %</span><span>${escapeHtml(String(Math.round(m.disk.usedPct || 0)))}%</span></div>
+        <div class="meter ${m.disk.usedPct >= 85 ? "err" : m.disk.usedPct >= 70 ? "warn" : ""}"><span style="width:${Math.min(100, Math.max(0, Number(m.disk.usedPct) || 0))}%"></span></div>` : `<div class="muted small">Disk metrics are not available on this platform.</div>`}
+    </div>
+  </div>`;
+}
+
+async function loadAdminSystem() {
+  const root = $("#admin-system");
+  if (!root) return;
+  root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+  try {
+    const data = await api("/api/system/metrics");
+    root.innerHTML = `<div class="overview-panel-head"><h2>System metrics</h2><button class="btn-ghost btn-sm" type="button" data-admin-action="system-refresh">Refresh</button></div>${systemMetricsHtml(data)}`;
+  } catch (err) {
+    const msg = err.status === 404 ? "System metrics API is not available on this server yet." : err.message || "Could not load system metrics";
+    root.innerHTML = `<div class="unavailable-state"><div class="state-title">System metrics unavailable</div><div>${escapeHtml(msg)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-action="system-refresh">Retry</button></div></div>`;
+  }
+}
+
+async function loadAdminSystemSettings() {
+  const root = $("#admin-settings");
+  if (!root) return;
+  root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+  try {
+    const data = await api("/api/admin/settings");
+    const s = data?.settings || {};
+    root.innerHTML = `<div class="card">
+      <div class="overview-panel-head"><h2>System settings</h2><span class="muted small">${s.updatedAt ? `updated ${escapeHtml(formatTimestamp(s.updatedAt))}` : "not updated yet"}</span></div>
+      <div class="field" style="margin-bottom:12px"><label for="admin-announcement">Announcement banner (max 280 chars)</label>
+        <textarea id="admin-announcement" class="input" rows="2" maxlength="280" placeholder="Shown to all users on the sign-in screen and overview.">${escapeHtml(s.announcement || "")}</textarea>
+        <span class="field-hint">Visible publicly on the login screen. Do not include secrets.</span>
+      </div>
+      <div class="field" style="margin-bottom:12px;max-width:260px"><label for="admin-default-theme">Default theme for new users</label>
+        <select id="admin-default-theme" class="input">${Object.entries(THEME_LABELS).map(([v, l]) => `<option value="${v}" ${(s.defaultTheme || "aether-dark") === v ? "selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select>
+      </div>
+      <div class="admin-actions-row"><button id="admin-settings-save" class="btn-primary" type="button">Save system settings</button></div>
+      <div id="admin-settings-status" class="ws-status hidden" role="status" style="margin-top:10px"></div>
+      <div class="muted small" style="margin-top:10px">Global settings affect all users and are audited (<code>settings.system.update</code>).</div>
+    </div>`;
+  } catch (err) {
+    const msg = err.status === 404 ? "System settings API is not available on this server yet." : err.message || "Could not load system settings";
+    root.innerHTML = `<div class="unavailable-state"><div class="state-title">System settings unavailable</div><div>${escapeHtml(msg)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-action="system-settings-refresh">Retry</button></div></div>`;
+  }
+}
+
+async function saveAdminSystemSettings() {
+  const status = $("#admin-settings-status");
+  const announcement = $("#admin-announcement")?.value || "";
+  const defaultTheme = $("#admin-default-theme")?.value || "aether-dark";
+  if (announcement.length > 280) {
+    if (status) { status.textContent = "Announcement must be 280 characters or fewer."; status.className = "ws-status error"; status.classList.remove("hidden"); }
+    return;
+  }
+  const btn = $("#admin-settings-save");
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api("/api/admin/settings", { method: "PUT", body: JSON.stringify({ announcement, defaultTheme }) });
+    if (data?.settings) authState.system = { ...(authState.system || {}), announcement: data.settings.announcement, defaultTheme: data.settings.defaultTheme };
+    if (status) { status.textContent = "System settings saved."; status.className = "ws-status"; status.classList.remove("hidden"); }
+    toast("System settings saved");
+  } catch (err) {
+    if (status) { status.textContent = err.message || "Could not save system settings"; status.className = "ws-status error"; status.classList.remove("hidden"); }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+// ---- Feature state init / reset --------------------------------------------
+async function initFeatureData() {
+  await loadSettings();
+  await Promise.allSettled([loadChangeRequestSummary(), loadNotifications()]);
+  updateChrome();
+}
+
+function resetFeatureState() {
+  closePalette();
+  closeSettingsModal();
+  notifState.list = [];
+  notifState.unreadCount = 0;
+  notifState.loaded = false;
+  notifState.error = "";
+  changesViewState.list = [];
+  changesViewState.loaded = false;
+  changesViewState.error = "";
+  selectedCrViewId = null;
+  searchState.sourcesLoaded = false;
+  searchState.data = { changeRequests: [], tasks: [], users: [] };
+  clearSearchResults();
+  tasksState.list = [];
+  tasksState.loaded = false;
+  tasksState.error = "";
+  selectedTaskId = null;
+  filesState.projectId = null;
+  filesState.lastProjectId = null;
+  filesState.dirs = new Map();
+  filesState.tabs = [];
+  filesState.activePath = null;
+  usageState.data = null;
+  usageState.adminData = null;
+  usageState.loadedKey = "";
+  overviewState.data = null;
+  adminSecurityState.events = [];
+  adminSecurityState.sessions = [];
+  adminGithubState.status = null;
+  adminGithubState.projects = [];
+  adminUsageState.data = null;
+  terminalState.status = null;
+  terminalState.entries = [];
+  terminalState.error = "";
+  updateNotifBadge();
+  switchView("chat");
+}
+
+// ---- Feature event wiring --------------------------------------------------
+function initFeatureUi() {
+  document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+  document.querySelectorAll("[data-open-settings]").forEach((btn) => btn.addEventListener("click", () => openSettingsModal("appearance")));
+  $("#inspector-settings-btn")?.addEventListener("click", () => openSettingsModal("appearance"));
+  $("#topbar-user")?.addEventListener("click", () => openSettingsModal("account"));
+  $("#sb-shortcuts")?.addEventListener("click", () => openSettingsModal("shortcuts"));
+  document.querySelectorAll("[data-admin-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.dataset.adminTab;
+      closeMobileSidebar();
+      if (tab === "overview") {
+        switchView("overview");
+        return;
+      }
+      switchView("chat");
+      openAdminModal();
+      setAdminTab(tab).catch(() => {});
+    });
+  });
+  $("#notif-btn")?.addEventListener("click", () => switchView("notifications"));
+
+  for (const [id, tab] of [["#admin-tab-security", "security"], ["#admin-tab-github", "github"], ["#admin-tab-usage", "usage"], ["#admin-tab-system", "system"], ["#admin-tab-settings", "settings"]]) {
+    $(id)?.addEventListener("click", () => setAdminTab(tab).catch(() => {}));
+  }
+  const debounce = (fn, ms) => {
+    let t = null;
+    return (...args) => {
+      clearTimeout(t);
+      t = setTimeout(() => fn(...args), ms);
+    };
+  };
+  $("#admin-users-filter")?.addEventListener("input", (e) => { adminUiState.users.q = e.target.value; adminUiState.users.page = 1; renderAdminUsers(); });
+  $("#admin-users-role-filter")?.addEventListener("change", (e) => { adminUiState.users.role = e.target.value; adminUiState.users.page = 1; renderAdminUsers(); });
+  $("#admin-users-status-filter")?.addEventListener("change", (e) => { adminUiState.users.status = e.target.value; adminUiState.users.page = 1; renderAdminUsers(); });
+  el.adminUsers?.addEventListener("click", (event) => {
+    const sortBtn = event.target.closest("[data-user-sort]");
+    if (sortBtn) {
+      const key = sortBtn.dataset.userSort;
+      const st = adminUiState.users;
+      if (st.sortKey === key) st.sortDir *= -1;
+      else { st.sortKey = key; st.sortDir = 1; }
+      renderAdminUsers();
+      return;
+    }
+    const pageBtn = event.target.closest("[data-page-dir]");
+    if (pageBtn) {
+      adminUiState.users.page += Number(pageBtn.dataset.pageDir) || 0;
+      renderAdminUsers();
+    }
+  });
+  $("#admin-projects-filter")?.addEventListener("input", (e) => { adminUiState.projects.q = e.target.value; adminUiState.projects.page = 1; renderAdminProjects(); });
+  el.adminProjects?.addEventListener("click", (event) => {
+    const pageBtn = event.target.closest("[data-page-dir]");
+    if (pageBtn) {
+      adminUiState.projects.page += Number(pageBtn.dataset.pageDir) || 0;
+      renderAdminProjects();
+    }
+  });
+  $("#admin-changes-filter")?.addEventListener("input", (e) => { adminUiState.changes.q = e.target.value; adminUiState.changes.page = 1; renderAdminChanges(); });
+  $("#admin-changes-status-filter")?.addEventListener("change", (e) => { adminUiState.changes.status = e.target.value; adminUiState.changes.page = 1; renderAdminChanges(); });
+  el.adminChanges?.addEventListener("click", (event) => {
+    const pageBtn = event.target.closest("[data-page-dir]");
+    if (pageBtn) {
+      adminUiState.changes.page += Number(pageBtn.dataset.pageDir) || 0;
+      renderAdminChanges();
+    }
+  });
+  const reloadAudit = debounce(() => loadAdminAudit().catch(() => {}), 250);
+  $("#admin-audit-filter")?.addEventListener("input", (e) => { adminUiState.audit.q = e.target.value; adminUiState.audit.page = 1; reloadAudit(); });
+  $("#admin-audit-action-filter")?.addEventListener("input", (e) => { adminUiState.audit.action = e.target.value; adminUiState.audit.page = 1; reloadAudit(); });
+  $("#admin-audit-limit")?.addEventListener("change", (e) => { adminUiState.audit.limit = Number(e.target.value) || 200; adminUiState.audit.page = 1; loadAdminAudit().catch(() => {}); });
+  el.adminAudit?.addEventListener("click", (event) => {
+    const pageBtn = event.target.closest("[data-page-dir]");
+    if (pageBtn) {
+      adminUiState.audit.page += Number(pageBtn.dataset.pageDir) || 0;
+      loadAdminAudit().catch(() => {});
+    }
+  });
+
+  document.querySelector(".admin-card")?.addEventListener("click", async (event) => {
+    const act = event.target.closest("[data-admin-action]")?.dataset.adminAction;
+    if (act === "security-refresh") return loadAdminSecurity();
+    if (act === "github-refresh") return loadAdminGithub();
+    if (act === "usage-refresh") return loadAdminUsage();
+    if (act === "system-refresh") return loadAdminSystem();
+    if (act === "system-settings-refresh") return loadAdminSystemSettings();
+    if (event.target.closest("#admin-settings-save")) return saveAdminSystemSettings();
+    const secRow = event.target.closest("[data-sec-idx]");
+    if (secRow) {
+      const idx = Number(secRow.dataset.secIdx);
+      adminSecurityState.expanded = adminSecurityState.expanded === idx ? null : idx;
+      renderAdminSecurity();
+      return;
+    }
+    const revoke = event.target.closest("[data-revoke-session]");
+    if (revoke) {
+      const id = revoke.dataset.revokeSession;
+      if (!window.confirm("Revoke this session? The user will be signed out of that browser.")) return;
+      try {
+        await api(`/api/security/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+        toast("Session revoked");
+        await loadAdminSecurity();
+      } catch (err) {
+        toast(err.message || "Could not revoke session", true);
+      }
+    }
+  });
+  $("#admin-security")?.addEventListener("input", (event) => {
+    if (event.target.id === "sec-filter-q") {
+      adminSecurityState.q = event.target.value;
+      renderAdminSecurity();
+      const n = $("#sec-filter-q");
+      if (n) { n.focus(); try { n.setSelectionRange(n.value.length, n.value.length); } catch { /* ignore */ } }
+    }
+  });
+  $("#admin-security")?.addEventListener("change", (event) => {
+    if (event.target.id === "sec-filter-type") { adminSecurityState.filterType = event.target.value; loadAdminSecurity(); }
+    else if (event.target.id === "sec-filter-severity") { adminSecurityState.filterSeverity = event.target.value; renderAdminSecurity(); }
+  });
+  $("#admin-github")?.addEventListener("change", (event) => {
+    if (event.target.id === "github-project-select") loadAdminGithubProject(event.target.value);
+  });
+  $("#admin-usage")?.addEventListener("change", (event) => {
+    if (event.target.id === "admin-usage-month") loadAdminUsage();
+  });
+
+  // Settings modal
+  ui.settingsClose?.addEventListener("click", closeSettingsModal);
+  ui.settingsModal?.addEventListener("click", (event) => { if (event.target === ui.settingsModal) closeSettingsModal(); });
+  document.querySelectorAll(".settings-nav [data-settings-tab]").forEach((b) => b.addEventListener("click", () => setSettingsTab(b.dataset.settingsTab)));
+  $("#settings-theme")?.addEventListener("change", (e) => setTheme(e.target.value));
+  $("#settings-accent")?.addEventListener("change", (e) => setAccent(e.target.value));
+  $("#settings-density")?.addEventListener("change", (e) => persistPreference({ density: e.target.value }));
+  $("#settings-font-size")?.addEventListener("change", (e) => persistPreference({ fontSize: Math.max(11, Math.min(18, Number(e.target.value) || 13)) }));
+  $("#settings-sidebar-width")?.addEventListener("change", (e) => persistPreference({ sidebarWidth: Math.max(180, Math.min(420, Number(e.target.value) || 264)) }));
+  $("#settings-inspector-width")?.addEventListener("change", (e) => persistPreference({ inspectorWidth: Math.max(220, Math.min(560, Number(e.target.value) || 312)) }));
+  $("#settings-bottom-height")?.addEventListener("change", (e) => persistPreference({ bottomPanelHeight: Math.max(120, Math.min(500, Number(e.target.value) || 220)) }));
+  $("#settings-word-wrap")?.addEventListener("change", (e) => persistPreference({ wordWrap: e.target.checked }));
+  $("#settings-reduce-motion")?.addEventListener("change", (e) => persistPreference({ reduceMotion: e.target.checked }));
+  $("#settings-desktop-notif")?.addEventListener("change", async (e) => {
+    const want = e.target.checked;
+    if (want && typeof Notification !== "undefined" && Notification.permission === "default") {
+      try { await Notification.requestPermission(); } catch { /* ignore */ }
+    }
+    persistPreference({ notificationsDesktop: want && typeof Notification !== "undefined" && Notification.permission === "granted" });
+    syncSettingsControls();
+  });
+  $("#settings-logout-btn")?.addEventListener("click", () => { closeSettingsModal(); logout(); });
+  $("#mfa-setup-btn")?.addEventListener("click", startMfaSetup);
+  $("#mfa-enable-btn")?.addEventListener("click", enableMfa);
+  $("#mfa-setup-cancel")?.addEventListener("click", () => { $("#mfa-setup-box")?.classList.add("hidden"); pendingMfaSecret = ""; clearMfaMessages(); });
+  $("#mfa-disable-btn")?.addEventListener("click", disableMfa);
+  $("#theme-select-top")?.addEventListener("change", (e) => setTheme(e.target.value));
+  $("#palette-btn")?.addEventListener("click", openPalette);
+
+  // Auth extras
+  $("#auth-toggle-password")?.addEventListener("click", () => {
+    const input = el.authPassword;
+    const btn = $("#auth-toggle-password");
+    if (!input) return;
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    if (btn) {
+      btn.textContent = show ? "Hide" : "Show";
+      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      btn.setAttribute("aria-pressed", show ? "true" : "false");
+    }
+  });
+  $("#auth-back-btn")?.addEventListener("click", resetMfaStep);
+  $("#auth-mfa-code")?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") { event.preventDefault(); handleMfaSubmit(); }
+  });
+
+  // Chat extras
+  ui.jumpLatest?.addEventListener("click", () => { scrollToBottom(); updateJumpLatest(); });
+  el.chat?.addEventListener("scroll", updateJumpLatest, { passive: true });
+  $("#chat-fullscreen-btn")?.addEventListener("click", () => document.body.classList.toggle("distraction-free"));
+
+  // Chrome / mobile
+  $("#mobile-menu-btn")?.addEventListener("click", () => { document.body.classList.add("sidebar-open"); ui.mobileBackdrop?.classList.add("show"); });
+  $("#mobile-close-sidebar")?.addEventListener("click", closeMobileSidebar);
+  ui.mobileBackdrop?.addEventListener("click", () => { closeMobileSidebar(); $("#inspector")?.classList.remove("open"); });
+  $("#mobile-inspector-btn")?.addEventListener("click", () => $("#inspector")?.classList.toggle("open"));
+  $("#sidebar-toggle")?.addEventListener("click", () => document.body.classList.toggle("sidebar-collapsed"));
+
+  // Global search
+  ui.searchInput?.addEventListener("input", onSearchInput);
+  ui.searchInput?.addEventListener("focus", () => { if (ui.searchInput.value.trim()) onSearchInput(); });
+  ui.searchInput?.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (!searchState.results.length) return;
+      searchState.index = (searchState.index + 1) % searchState.results.length;
+      renderSearchResults();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!searchState.results.length) return;
+      searchState.index = (searchState.index - 1 + searchState.results.length) % searchState.results.length;
+      renderSearchResults();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (searchState.index >= 0) runSearchResult(searchState.index);
+      else if (searchState.results.length) runSearchResult(0);
+    } else if (event.key === "Escape") {
+      clearSearchResults();
+      ui.searchInput.blur();
+    }
+  });
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".topbar-search")) clearSearchResults();
+  });
+  ui.searchResults?.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-search-index]");
+    if (btn) runSearchResult(Number(btn.dataset.searchIndex));
+  });
+
+  // Palette
+  ui.paletteInput?.addEventListener("input", () => {
+    paletteState.query = ui.paletteInput.value || "";
+    paletteState.index = 0;
+    renderPalette();
+  });
+  ui.paletteInput?.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (!paletteState.items.length) return;
+      paletteState.index = (paletteState.index + 1) % paletteState.items.length;
+      renderPalette();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!paletteState.items.length) return;
+      paletteState.index = (paletteState.index - 1 + paletteState.items.length) % paletteState.items.length;
+      renderPalette();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      runPaletteItem(paletteState.index);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      closePalette();
+    }
+  });
+  ui.paletteList?.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-palette-index]");
+    if (btn) runPaletteItem(Number(btn.dataset.paletteIndex));
+  });
+  ui.paletteOverlay?.addEventListener("click", (event) => { if (event.target === ui.paletteOverlay) closePalette(); });
+
+  // Notifications view
+  ui.notificationsRoot?.addEventListener("click", (event) => {
+    if (event.target.closest("#notif-refresh-btn") || event.target.closest("[data-notif-retry]")) { loadNotifications(); return; }
+    if (event.target.closest("#notif-read-all-btn")) { markAllNotificationsRead(); return; }
+    const readBtn = event.target.closest("[data-notif-read]");
+    if (readBtn) { event.stopPropagation(); markNotificationRead(readBtn.dataset.notifRead); return; }
+    const item = event.target.closest("[data-notif-id]");
+    if (item) {
+      const n = notifState.list.find((x) => x.id === item.dataset.notifId);
+      if (n) handleNotificationNavigation(n.link, n.id);
+    }
+  });
+
+  // Overview view
+  ui.overviewRoot?.addEventListener("click", (event) => {
+    if (event.target.closest("#overview-refresh-btn")) { overviewState.data = null; renderOverview(); return; }
+    const actBtn = event.target.closest("[data-overview-action]");
+    if (actBtn) {
+      const act = actBtn.dataset.overviewAction;
+      if (act === "new-session") { switchView("chat"); createSession(); }
+      else if (act === "new-project") { openAdminModal(); setAdminTab("projects"); }
+      else if (act === "changes") { if (isAdmin()) { openAdminModal(); setAdminTab("changes"); } else switchView("changes"); }
+      else if (act === "tasks") switchView("tasks");
+      else if (act === "usage") switchView("usage");
+      else if (act === "settings") openSettingsModal();
+      else if (act === "system") { openAdminModal(); setAdminTab("system"); }
+      else if (act === "audit") { openAdminModal(); setAdminTab("audit"); }
+      else if (act === "security") { openAdminModal(); setAdminTab("security"); }
+      else if (act === "github") { openAdminModal(); setAdminTab("github"); }
+      return;
+    }
+    const sessBtn = event.target.closest("[data-overview-session]");
+    if (sessBtn) { switchView("chat"); switchSession(sessBtn.dataset.overviewSession); return; }
+    const taskBtn = event.target.closest("[data-overview-task]");
+    if (taskBtn) { selectedTaskId = taskBtn.dataset.overviewTask; switchView("tasks"); return; }
+    const changeBtn = event.target.closest("[data-overview-change]");
+    if (changeBtn) { selectedCrViewId = changeBtn.dataset.overviewChange; switchView("changes"); return; }
+    const projBtn = event.target.closest("[data-overview-project]");
+    if (projBtn) { openProject(projBtn.dataset.overviewProject); switchView("chat"); }
+  });
+
+  // Files view
+  ui.filesProjectSelect?.addEventListener("change", (e) => {
+    filesState.projectId = e.target.value || null;
+    filesState.lastProjectId = null;
+    ensureFilesLoaded();
+  });
+  $("#files-refresh")?.addEventListener("click", () => { if (filesState.projectId) { filesState.dirs = new Map(); loadFilesDir(""); renderFiles(); } });
+  $("#files-open-changes")?.addEventListener("click", () => { if (activeProjectId) openChangesModal(); else toast("Select a project first", true); });
+  ui.filesRoot?.addEventListener("click", async (event) => {
+    const retry = event.target.closest("[data-ft-retry]");
+    if (retry) { loadFilesDir(retry.dataset.ftRetry, true); return; }
+    const dirBtn = event.target.closest("[data-ft-dir]");
+    if (dirBtn) {
+      const path = dirBtn.dataset.ftDir;
+      if (filesState.expanded.has(path)) filesState.expanded.delete(path);
+      else {
+        filesState.expanded.add(path);
+        if (!filesState.dirs.has(path)) loadFilesDir(path);
+      }
+      renderFiles();
+      return;
+    }
+    const fileBtn = event.target.closest("[data-ft-file]");
+    if (fileBtn) { openFileTab(fileBtn.dataset.ftFile); return; }
+    const closeTab = event.target.closest("[data-tab-close]");
+    if (closeTab) {
+      event.stopPropagation();
+      const path = closeTab.dataset.tabClose;
+      const tab = filesState.tabs.find((t) => t.path === path);
+      if (tab?.dirty && !window.confirm(`Close ${path} without saving? Unsaved changes will be lost.`)) return;
+      filesState.tabs = filesState.tabs.filter((t) => t.path !== path);
+      if (filesState.activePath === path) filesState.activePath = filesState.tabs[0]?.path || null;
+      filesState.editorError = "";
+      renderFiles();
+      return;
+    }
+    const tabBtn = event.target.closest("[data-tab-path]");
+    if (tabBtn) {
+      filesState.activePath = tabBtn.dataset.tabPath;
+      filesState.editorError = "";
+      renderFiles();
+      return;
+    }
+    const actionBtn = event.target.closest("[data-editor-action]");
+    if (actionBtn) {
+      const act = actionBtn.dataset.editorAction;
+      if (act === "save") saveActiveFile();
+      else if (act === "revert") revertActiveFile();
+      else if (act === "delete-file") deleteActiveFile();
+      else if (act === "new-file") newWorkspaceFile();
+      else if (act === "refresh-tree" || act === "refresh") { filesState.dirs = new Map(); loadFilesDir(""); renderFiles(); }
+      else if (act === "open-changes") { if (activeProjectId) openChangesModal(); else toast("Select a project first", true); }
+    }
+  });
+  ui.filesRoot?.addEventListener("input", (event) => {
+    if (event.target.id === "file-tree-filter") {
+      filesState.filter = event.target.value || "";
+      const tree = $("#file-tree-body");
+      if (tree) tree.innerHTML = fileTreeHtml("");
+    }
+  });
+
+  // Changes view
+  ui.changesViewRoot?.addEventListener("click", (event) => {
+    const refresh = event.target.closest('[data-changes-action="refresh"]');
+    if (refresh) { loadChangesView(); return; }
+    const openWs = event.target.closest('[data-changes-action="open-workspace-changes"]');
+    if (openWs) { openChangesModal(); return; }
+    const review = event.target.closest('[data-changes-action="review-admin"]');
+    if (review) {
+      const id = review.dataset.crId;
+      openAdminModal();
+      setAdminTab("changes").then(() => {
+        selectedChangeId = id;
+        renderAdminChanges();
+        loadChangeDetail(id).catch(() => {});
+      }).catch(() => {});
+      return;
+    }
+    const item = event.target.closest("[data-cr-view-id]");
+    if (item) loadChangeViewDetail(item.dataset.crViewId);
+  });
+  ui.changesViewRoot?.addEventListener("input", (event) => {
+    if (event.target.id === "changes-view-filter") {
+      changesViewState.filter = event.target.value || "";
+      renderChangesView();
+      const input = $("#changes-view-filter");
+      if (input) { input.focus(); try { input.setSelectionRange(input.value.length, input.value.length); } catch { /* ignore */ } }
+    }
+  });
+  ui.changesViewRoot?.addEventListener("change", (event) => {
+    if (event.target.id === "changes-view-status") {
+      changesViewState.status = event.target.value || "";
+      renderChangesView();
+    }
+  });
+
+  // Tasks view
+  ui.tasksRoot?.addEventListener("click", (event) => {
+    const action = event.target.closest("[data-task-action]")?.dataset.taskAction;
+    if (action) {
+      if (action === "refresh") { tasksState.statusMessage = ""; loadTasks(); }
+      else if (action === "toggle-mode") { tasksState.mode = tasksState.mode === "board" ? "list" : "board"; renderTasks(); }
+      else if (action === "new") { tasksState.formOpen = true; tasksState.statusMessage = ""; selectedTaskId = null; renderTasks(); setTimeout(() => $("#task-title")?.focus(), 30); }
+      else if (action === "cancel-form") { tasksState.formOpen = false; tasksState.statusMessage = ""; renderTasks(); }
+      else if (action === "create") createTaskFromForm();
+      else if (action === "save") saveTaskFromForm(event.target.closest("[data-task-id]")?.dataset.taskId);
+      else if (action === "delete") deleteTask(event.target.closest("[data-task-id]")?.dataset.taskId);
+      else if (action === "close-detail") { selectedTaskId = null; tasksState.statusMessage = ""; renderTasks(); }
+      return;
+    }
+    const card = event.target.closest("[data-task-id]");
+    if (card && !event.target.closest("#task-detail")) {
+      selectedTaskId = card.dataset.taskId;
+      tasksState.formOpen = false;
+      tasksState.statusMessage = "";
+      renderTasks();
+    }
+  });
+  ui.tasksRoot?.addEventListener("input", (event) => {
+    if (event.target.id === "task-filter-q") {
+      tasksState.filters.q = event.target.value || "";
+      const pos = event.target.selectionStart;
+      renderTasks();
+      const input = $("#task-filter-q");
+      if (input) { input.focus(); try { input.setSelectionRange(pos, pos); } catch { /* ignore */ } }
+    }
+  });
+  ui.tasksRoot?.addEventListener("change", (event) => {
+    if (event.target.id === "task-filter-project") { tasksState.filters.projectId = event.target.value || ""; loadTasks(); }
+    else if (event.target.id === "task-filter-status") { tasksState.filters.status = event.target.value || ""; loadTasks(); }
+    else if (event.target.id === "task-filter-assignee") { tasksState.filters.assigneeId = event.target.value || ""; loadTasks(); }
+  });
+
+  // Usage view
+  ui.usageRoot?.addEventListener("click", (event) => {
+    if (event.target.closest("#usage-refresh-btn") || event.target.closest("#usage-retry-btn")) loadUsage();
+  });
+  ui.usageRoot?.addEventListener("change", (event) => {
+    if (event.target.id === "usage-month") { usageState.month = event.target.value || currentMonth(); loadUsage(); }
+  });
+
+  // Terminal view
+  ui.terminalRoot?.addEventListener("click", (event) => {
+    if (event.target.closest('[data-terminal-action="refresh"]')) { terminalState.status = null; loadRuntimeStatus(); return; }
+    if (event.target.closest('[data-terminal-action="run"]')) runTerminalCommand();
+  });
+  ui.terminalRoot?.addEventListener("change", (event) => {
+    if (event.target.id === "terminal-project") {
+      terminalState.projectId = event.target.value || null;
+      renderTerminal();
+    }
+  });
+  $("#terminal-clear")?.addEventListener("click", () => { terminalState.entries = []; if (currentView === "terminal") renderTerminal(); });
+
+  // Resize handles
+  const setupResize = (handleId, varName, min, max, key) => {
+    const handle = $(handleId);
+    if (!handle) return;
+    let startX = 0;
+    let startW = 0;
+    let dragging = false;
+    const isInspector = key === "inspectorWidth";
+    const onMove = (event) => {
+      if (!dragging) return;
+      const dx = event.clientX - startX;
+      const next = Math.max(min, Math.min(max, isInspector ? startW - dx : startW + dx));
+      document.documentElement.style.setProperty(varName, `${next}px`);
+      settingsState.data[key] = next;
+    };
+    const onUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      handle.classList.remove("dragging");
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      if (settingsState.ready) saveSettings().catch(() => {});
+      syncSettingsControls();
+    };
+    handle.addEventListener("pointerdown", (event) => {
+      if (window.innerWidth <= 1080) return;
+      dragging = true;
+      startX = event.clientX;
+      startW = Number(settingsState.data[key]) || (isInspector ? 312 : 264);
+      handle.classList.add("dragging");
+      document.addEventListener("pointermove", onMove);
+      document.addEventListener("pointerup", onUp);
+      event.preventDefault();
+    });
+  };
+  setupResize("#resize-sidebar", "--sidebar-w", 180, 420, "sidebarWidth");
+  setupResize("#resize-inspector", "--inspector-w", 220, 560, "inspectorWidth");
+
+  document.addEventListener("keydown", (event) => {
+    trapFocusKeydown(event);
+    if (event.defaultPrevented) return;
+    if (event.key === "Escape") {
+      if (paletteState.open) { event.preventDefault(); closePalette(); return; }
+      if (ui.settingsModal && !ui.settingsModal.classList.contains("hidden")) { event.preventDefault(); closeSettingsModal(); return; }
+      if (ui.searchResults && !ui.searchResults.classList.contains("hidden")) { clearSearchResults(); return; }
+    }
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
+      event.preventDefault();
+      ui.searchInput?.focus();
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "s") {
+      if (currentView === "files") {
+        event.preventDefault();
+        saveActiveFile();
+      }
+    }
+  });
+  window.addEventListener("beforeunload", (event) => {
+    if (filesDirty()) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  });
+  window.addEventListener("resize", debounce(() => {
+    if (window.innerWidth > 1080) $("#inspector")?.classList.remove("open");
+    if (window.innerWidth > 860) closeMobileSidebar();
+  }, 120));
 }
 
 boot();

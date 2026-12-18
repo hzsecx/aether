@@ -22,6 +22,12 @@ Aether uses that as its backend boundary. It never imports Jcode internals and n
 
 ## Features
 
+- **Enterprise workspace UI (Option C)**: dark-first 7-theme design system (`aether-dark`, light, midnight, graphite, emerald, nord, high-contrast), 48px top bar, navigation sidebar, resizable panels, responsive drawers and mobile layouts, keyboard-accessible modals and reduced-motion support.
+- **Overview, files, editor and terminal console**: real-data dashboard, ACL-aware workspace file tree, text editor with line numbers (save/revert/delete), diff-aware changes view, and an optional sandboxed command console. The console runs one-off Docker/Podman commands with only the workspace mounted, no network by default, read-only workspace by default and CPU/memory/PID/time limits; it never opens a host shell and is disabled unless `AETHER_TERMINAL_RUNTIME` is configured.
+- **Tasks, usage and budgets**: kanban/list task board with assignment notifications, admin CRUD and assignee status updates; real token usage tracking from Jcode transcripts, estimated cost only when `AETHER_MODEL_PRICES` is configured, and monthly token/cost budgets enforced before prompts.
+- **Security and MFA**: TOTP two-step login (RFC 6238, replay-protected), authenticator setup/disable from Settings, security events, active web-session list with revoke, and admin MFA reset.
+- **GitHub App integration**: optional RS256 GitHub App installation tokens (PAT still supported), branch and pull-request listings, and signed pull-request webhooks that update change-request PR state and notify owners.
+- **Notifications, settings and command palette**: SSE live notifications with unread badge and mark-read, server-persisted per-user appearance/layout settings, global search over authorized data, and a `Ctrl/Cmd+K` command palette.
 - **Multi-user layer (VPS-ready)**: accounts, admin/developer roles, projects, path-level write ACL, per-user workspace copies, change requests with diff review, admin-approved GitHub push via REST API (branch + PR), and an audit trail. Disabled by default; enable with `AETHER_MULTI_USER=1`. See `docs/multiuser-api.md` and `deploy/README.md`.
 - Session sidebar: create, switch, attach by session id, forget from the local index
 - **Workspaces**: open any local folder or clone a GitHub repository into a new session, with a folder browser, recent workspaces, live clone progress and "reveal in file manager"
@@ -37,8 +43,8 @@ Aether uses that as its backend boundary. It never imports Jcode internals and n
 - Slash command palette fed by the runtime's `available_commands_update`
 - Stop button and Escape to cancel a turn
 - Fork session, export transcript as Markdown
-- Four accent themes, persisted in `localStorage`
-- Keyboard shortcuts: `Ctrl+K` focus composer, `Ctrl+N` new session
+- Seven themes plus accent palettes; preferences are persisted to `localStorage` and synchronized to `/api/settings` when signed in
+- Keyboard shortcuts: `Ctrl/Cmd+K` command palette, `Alt+K` focus composer, `Ctrl/Cmd+N` new session, `Escape` close/cancel
 
 The gateway launches `jcode acp` with `JCODE_ACP_PROFILE=extended` and advertises the `subagents` and `session.notices` client capabilities. That unlocks Jcode's raw `_jcode/server_event` stream (provider retries with rollback, compaction, token usage, reasoning completion, swarm status) in addition to standard ACP updates.
 
@@ -77,6 +83,11 @@ Environment variables:
 | `GITHUB_API_BASE` / `GITHUB_CODELOAD_BASE` | GitHub defaults | Override GitHub REST and snapshot zip hosts (tests/proxies) |
 | `AETHER_ALLOW_SELFDEV` | unset | Set to `1` to allow Jcode self-dev mode; by default Aether passes `--no-selfdev` |
 | `AETHER_JCODE_TELEMETRY` | unset | Set to `1` to keep Jcode telemetry enabled; by default Aether sets `JCODE_NO_TELEMETRY=1` |
+| `AETHER_MODEL_PRICES` | unset | JSON prices in USD per 1M tokens per model; usage cost is `null` when unset (never invented) |
+| `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` / `GITHUB_APP_PRIVATE_KEY_PATH` | unset | Optional GitHub App auth for installation tokens instead of a long-lived PAT |
+| `GITHUB_WEBHOOK_SECRET` | unset | HMAC secret for `POST /api/github/webhook`; webhook returns 503 until configured |
+| `AETHER_TERMINAL_RUNTIME` | `disabled` | `disabled`, `auto`, `docker` or `podman` for the optional sandboxed terminal console |
+| `AETHER_TERMINAL_IMAGE`, `AETHER_TERMINAL_WRITABLE`, `AETHER_TERMINAL_NETWORK`, `AETHER_TERMINAL_MEMORY_MB`, `AETHER_TERMINAL_CPUS`, `AETHER_TERMINAL_PIDS`, `AETHER_TERMINAL_TIMEOUT_MS`, `AETHER_TERMINAL_OUTPUT_BYTES` | image `node:22-bookworm-slim`, read-only workspace, network `none`, 256 MB, 0.5 CPU, 128 PIDs, 30 s, 256 KB | Terminal container sandbox limits; `AETHER_TERMINAL_WRITABLE=1` opts into a writable workspace mount (bypasses per-path write ACL inside that user's container) |
 
 ## Multi-user / VPS mode
 
@@ -101,9 +112,16 @@ Path ACL and review are enforced by the Aether API. Jcode's `bash` tool still ru
 ## Files
 
 - `server.mjs` - HTTP gateway, JSON-RPC client for `jcode acp`, SSE fan-out, session index in `data/sessions.json`
+- `terminal-runtime.mjs` - optional Docker/Podman sandboxed command-console runtime (unit-tested, zero dependencies)
 - `public/index.html` - layout
 - `public/style.css` - visual system and themes
+- `public/styles/` - token, base, layout, component and view CSS layers
 - `public/app.js` - ACP event reducer, Markdown renderer, UI state and interactions
+- `deploy/` - VPS systemd unit, Nginx config, env example and install guide
+- `docs/ui/` - frontend audit, design system, architecture, changelog, accessibility, performance, security and test reports
+- `docs/ui-ux-plan.md` and `docs/ui-ux-enterprise-contract.md` - approved redesign plan and backend/frontend integration contract
+- `docs/backend-optionc-implementation.md` - Option C backend endpoint and verification report
+- `tests/test-terminal-runtime.mjs` - zero-dependency terminal runtime unit tests (`node tests/test-terminal-runtime.mjs`)
 - `docs/workspace-api.md` - workspace endpoints, clone stream format and UI element contract
 - `docs/multiuser-api.md` - multi-user storage, auth, ACL, change request, GitHub push and UI contract
 - `docs/platforms.md` - reference platforms and Aether's differentiators
