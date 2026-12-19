@@ -43,14 +43,14 @@ Boot behavior: legacy audit logs without `seq`/`prevHash`/`hash` are migrated on
 ## Retention and limitations
 
 - Audit retention trims the oldest entries at `AUDIT_LIMIT` (5000). The oldest retained entry keeps its `prevHash` pointing to the trimmed entry, so verification validates contiguity/hashes for the retained window and does not require `firstSeq === 1` or genesis prevHash. Prefix truncation by an attacker is therefore not directly detectable from the local file alone.
-- There is no external anchor (no head hash shipped to a separate system/secret store), no per-entry signatures and no write-once storage. A host attacker who can rewrite `audit.json` can recompute the entire chain from the oldest retained entry; the chain only detects partial edits/deletions without full recomputation.
+- Signed head checkpoints (`src/audit/audit-checkpoints.mjs`, `docs/audit/AUDIT_ANCHOR_CHECKPOINTS.md`) now anchor the head with HMAC-SHA256 in a separate file. This detects rollback and partial rewrites when the anchor file and key are protected independently; offline remote anchoring, per-entry signatures and write-once storage are still absent.
 - `/api/audit` responses include `seq`, `prevHash`, `hash`; existing fields and filters are unchanged.
 - The Audit tab has a `Zənciri yoxla` button and local status text showing either chain-valid details (records, seq range, head hash prefix) or the localized failure reason and entry id.
 - Boot warning goes to stderr/console log only; it is not surfaced as a security event (adding an audit/security event during a broken chain would mutate the audited log).
 
 ## Remaining work
 
-- Anchor head hash outside the host (remote log sink, signed checkpoint file with separate credentials) and add periodic chain checkpoints.
+- Ship checkpoints to an off-host sink or transparency log (local signed checkpoints exist; deletion of the local anchor file before boot is not detectable).
 - Sign entries or use append-only storage (PostgreSQL/object storage) with retention policy; move chain verification into database triggers/constraints.
 - Add an operational alert/notification on boot verification failure (the UI button currently verifies on demand).
 - Unify with security events/SSE audit trail and test tamper detection for trimmed prefixes with an external anchor.

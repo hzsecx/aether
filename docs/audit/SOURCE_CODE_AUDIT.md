@@ -284,3 +284,12 @@ Not verified or not claimed:
 - `public/app.js`: `promptStepUp()`, `api()` retry-once on `STEP_UP_REQUIRED`, modal Escape/cancel/focus handling, localized labels and `Step-up authentication required` error.
 - Added `docs/audit/STEP_UP_AUTH.md`, `tests/test-v02-step-up.mjs`, `tests/test-v02-step-up-ui.mjs`.
 - Limits: shared 300 s TTL, no WebAuthn, `POST /api/users` not gated, no UI countdown.
+
+## v0.2 signed audit checkpoints (2026-12-19)
+
+- Added `src/audit/audit-checkpoints.mjs` (`resolveAuditAnchorKey`, `createAuditCheckpoint`, `computeCheckpointMac`, `verifyCheckpointMac`, `readAuditCheckpoints`, `verifyAuditCheckpoints`, `appendAuditCheckpoint`).
+- `server.mjs`: checkpoint file/key setup near `AUDIT_FILE`, boot verification and first-checkpoint creation, `GET /api/audit/verify` adds `checkpoint` status, `POST /api/audit/checkpoint` admin endpoint with `audit.checkpoint` action.
+- `public/index.html`/`public/app.js`: `#admin-audit-checkpoint-btn`, anchor status in verify output, localized anchor reasons and server errors.
+- `deploy/aether.env.example`: documented `AETHER_AUDIT_ANCHOR_KEY` and `AETHER_AUDIT_ANCHOR_FILE`.
+- Added `docs/audit/AUDIT_ANCHOR_CHECKPOINTS.md` and `tests/test-v02-audit-checkpoints.mjs`.
+- Limits: HMAC shared key, local anchor file deletion not detectable, no off-host sink, no automatic checkpointing after every audit entry.

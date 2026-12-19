@@ -621,6 +621,13 @@ Tests executed after this update:
 - Full browser regression after the modal/API wrapper change: `data/test-optionc-ui.mjs` 50/50; also `tests/test-v02-audit-chain.mjs` 3/3, `data/test-optionc-api.mjs` 28/28, `tests/test-v02-validation-pipeline.mjs` 4/4.
 - Limits: no WebAuthn/passkey step-up, shared 300 s TTL, `POST /api/users` not gated, no legacy-mode MFA, no UI countdown.
 
+## v0.2 signed audit checkpoints (2026-12-19, root agent)
+
+- Added `src/audit/audit-checkpoints.mjs`: HMAC-SHA256 signed checkpoints (`v`, `seq`, `headHash`, `length`, `at`, `mac`), atomic checkpoint file writes, boot verification/migration warning without rewriting a bad anchor file, and admin endpoints `POST /api/audit/checkpoint` plus checkpoint status in `GET /api/audit/verify`.
+- Checkpoints detect rollback, head mismatch, missing anchored entry, invalid MAC/order, and unreadable anchor files. Config via `AETHER_AUDIT_ANCHOR_KEY` (fallback `AETHER_ENCRYPTION_KEY`) and `AETHER_AUDIT_ANCHOR_FILE` (default in data dir). UI adds "Anchor yarat" and localized anchor status.
+- Tests: `tests/test-v02-audit-checkpoints.mjs` 3/3 (unit tamper cases, API create/verify outside data dir, rollback on restart + invalid MAC not overwritten), browser `tests/test-v02-audit-checkpoint-ui.mjs` 1/1; regressions localization 7/7, audit-chain 3/3, optionc-api 28/28, optionc-ui 50/50.
+- Limits: shared HMAC key (host key compromise forges checkpoints), deleting anchor file before boot is not locally detectable, no automatic checkpoint per audit action, no off-host sink/transparency log, no boot-failure UI badge.
+
 Remaining gaps unchanged: mutable approvals without signatures/expiry, no separate report artifact, execution-dependent validation checks skipped.
 
 ## v0.2 Argon2id password hashing update (2026-12-19, root agent)

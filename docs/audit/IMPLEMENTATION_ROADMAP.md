@@ -525,3 +525,9 @@ Blocked/remaining: external audit anchor/checkpoints, signatures/append-only sin
 Implemented session-bound step-up authentication for admins with MFA enabled: `POST /api/auth/step-up`, sensitive-action gate (`403 STEP_UP_REQUIRED`), localized prompt modal with automatic retry, audit/security events, and tests (`tests/test-v02-step-up.mjs` 3/3, browser `tests/test-v02-step-up-ui.mjs` 1/1).
 
 Blocked/remaining: WebAuthn/passkey step-up, per-action TTLs, gating `POST /api/users`, legacy-mode MFA, step-up validity countdown; external audit anchor/checkpoints, signatures/append-only sink, automatic check or operational alert on boot failure, self-service password reset, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## Signed audit checkpoint addendum (2026-12-19, root agent)
+
+Added HMAC-SHA256 signed audit checkpoints (`src/audit/audit-checkpoints.mjs`), boot verification, `POST /api/audit/checkpoint`, checkpoint status in `GET /api/audit/verify`, localized Admin Audit anchor status/button, and `tests/test-v02-audit-checkpoints.mjs` 3/3 plus browser `tests/test-v02-audit-checkpoint-ui.mjs` 1/1. `docs/audit/AUDIT_ANCHOR_CHECKPOINTS.md` documents format, API, and limits.
+
+Blocked/remaining: off-host/remote audit anchor or transparency log (local signed checkpoints exist; local anchor deletion is not detectable), per-entry signatures/append-only sink, automatic checkpoint after every audit entry, boot-failure operational alert, WebAuthn/passkey step-up, per-action TTLs, gating `POST /api/users`, legacy-mode MFA, UI step-up countdown, self-service password reset, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

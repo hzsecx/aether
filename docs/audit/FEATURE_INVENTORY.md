@@ -259,3 +259,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Sensitive admin operations now prompt for fresh password + TOTP/recovery-code verification when the admin has MFA enabled; step-up lasts 300 seconds per session. UI modal opens automatically on `STEP_UP_REQUIRED` and retries the action once after success. Tests: `tests/test-v02-step-up.mjs` 3/3, browser `tests/test-v02-step-up-ui.mjs` 1/1, `data/test-optionc-ui.mjs` 50/50, plus identity/localization/API regressions.
 - Remaining gaps: WebAuthn/passkey or hardware-key step-up, per-action TTLs, gating `POST /api/users`, legacy-mode MFA, step-up validity countdown.
+
+## v0.2 signed audit checkpoints (2026-12-19)
+
+- Audit head can be anchored with HMAC-SHA256 signed checkpoints in a separate file (configurable path/key), verified at boot and via admin verify endpoint; Admin Audit tab shows anchor status and has "Anchor yarat". Tamper detection covers rollback, head mismatch, invalid MAC/order, and missing anchored entry. Tests: `tests/test-v02-audit-checkpoints.mjs` 3/3, browser `tests/test-v02-audit-checkpoint-ui.mjs` 1/1, optionc-ui 50/50.
+- Remaining gaps: off-host/remote anchor or transparency log, protected key storage beyond env/file separation, automatic checkpointing after every audit entry, boot-failure UI notification, retention interplay if no new checkpoint is made.

@@ -45,6 +45,12 @@ import {
 } from "./src/auth/passwords.mjs";
 import { base32Decode, base32Encode, otpauthUri, verifyTotp } from "./src/auth/totp.mjs";
 import { appendAuditEntry, migrateAuditChain, verifyAuditChain } from "./src/audit/audit-chain.mjs";
+import {
+  appendAuditCheckpoint,
+  readAuditCheckpoints,
+  resolveAuditAnchorKey,
+  verifyAuditCheckpoints,
+} from "./src/audit/audit-checkpoints.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const passwordHashingConfig = resolvePasswordHashing(process.env);
@@ -1049,6 +1055,10 @@ const USER_WORKSPACES_FILE = path.join(DATA_DIR, "user-workspaces.json");
 const CHANGE_REQUESTS_FILE = path.join(DATA_DIR, "change-requests.json");
 const CHANGE_REQUEST_SNAPSHOTS_DIR = path.join(DATA_DIR, "change-requests");
 const AUDIT_FILE = path.join(DATA_DIR, "audit.json");
+const AUDIT_CHECKPOINT_FILE = process.env.AETHER_AUDIT_ANCHOR_FILE
+  ? path.resolve(process.env.AETHER_AUDIT_ANCHOR_FILE.trim())
+  : path.join(DATA_DIR, "audit-checkpoints.json");
+const AUDIT_ANCHOR_KEY = resolveAuditAnchorKey(process.env);
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 const TASKS_FILE = path.join(DATA_DIR, "tasks.json");
 const NOTIFICATIONS_FILE = path.join(DATA_DIR, "notifications.json");
@@ -1173,6 +1183,23 @@ const auditChainBoot = migrateAuditChain(auditLog);
 if (auditChainBoot.changed) writeJsonAtomic(AUDIT_FILE, auditLog);
 if (!auditChainBoot.ok) {
   console.warn(`Aether: audit hash chain verification failed at boot (${auditChainBoot.reason || "unknown"}); existing entries were not rewritten.`);
+} else if (AUDIT_ANCHOR_KEY) {
+  const checkpointBoot = verifyAuditCheckpoints({
+    checkpointsState: readAuditCheckpoints(AUDIT_CHECKPOINT_FILE),
+    chain: verifyAuditChain(auditLog),
+    entries: auditLog,
+    key: AUDIT_ANCHOR_KEY,
+  });
+  if (!checkpointBoot.ok) {
+    console.warn(`Aether: audit checkpoint verification failed at boot (${checkpointBoot.reason || "unknown"}); checkpoint file was not rewritten.`);
+  } else if (checkpointBoot.anchored) {
+    console.log(`Aether: audit checkpoint verified (seq ${checkpointBoot.latest.seq}, ${checkpointBoot.count} checkpoint(s)).`);
+  } else {
+    const created = appendAuditCheckpoint(AUDIT_CHECKPOINT_FILE, verifyAuditChain(auditLog), AUDIT_ANCHOR_KEY);
+    if (!created.ok && created.error !== "chain_empty") {
+      console.warn(`Aether: audit checkpoint could not be written at boot (${created.error || "unknown"}).`);
+    }
+  }
 }
 let settingsStore = readJsonFile(SETTINGS_FILE, { byUser: {}, system: {} });
 if (!settingsStore || typeof settingsStore !== "object" || Array.isArray(settingsStore)) {
@@ -3591,7 +3618,52 @@ async function handleApi(req, res, url) {
   // ---- Audit ---------------------------------------------------------------
   if (parts[1] === "audit" && parts[2] === "verify" && parts.length === 3 && method === "GET") {
     if (!isAdmin) return adminDenied();
-    return json(res, 200, verifyAuditChain(auditLog));
+    const chainResult = verifyAuditChain(auditLog);
+    const checkpoint = verifyAuditCheckpoints({
+      checkpointsState: readAuditCheckpoints(AUDIT_CHECKPOINT_FILE),
+      chain: chainResult,
+      entries: auditLog,
+      key: AUDIT_ANCHOR_KEY,
+    });
+    return json(res, 200, { ...chainResult, checkpoint });
+  }
+  if (parts[1] === "audit" && parts[2] === "checkpoint" && parts.length === 3 && method === "POST") {
+    if (!isAdmin) return adminDenied();
+    if (!AUDIT_ANCHOR_KEY) return json(res, 503, { error: "Audit anchor key is not configured" });
+    const chainResult = verifyAuditChain(auditLog);
+    if (!chainResult.ok) {
+      return json(res, 409, { error: "Audit chain verification failed", code: "AUDIT_CHAIN_INVALID", reason: chainResult.reason || null });
+    }
+    const checkpointCheck = verifyAuditCheckpoints({
+      checkpointsState: readAuditCheckpoints(AUDIT_CHECKPOINT_FILE),
+      chain: chainResult,
+      entries: auditLog,
+      key: AUDIT_ANCHOR_KEY,
+    });
+    if (!checkpointCheck.ok) {
+      return json(res, 409, {
+        error: "Audit checkpoint verification failed",
+        code: "AUDIT_CHECKPOINT_INVALID",
+        reason: checkpointCheck.reason || null,
+      });
+    }
+    auditAction(user, "audit.checkpoint", null, null, { count: checkpointCheck.count }, req);
+    const latestChain = verifyAuditChain(auditLog);
+    const written = appendAuditCheckpoint(AUDIT_CHECKPOINT_FILE, latestChain, AUDIT_ANCHOR_KEY);
+    if (!written.ok) {
+      return json(res, 409, {
+        error: "Audit checkpoint verification failed",
+        code: "AUDIT_CHECKPOINT_INVALID",
+        reason: written.error || null,
+      });
+    }
+    return json(res, 200, {
+      ok: true,
+      appended: Boolean(written.appended),
+      count: written.count,
+      checkpoint: written.checkpoint,
+      chain: latestChain,
+    });
   }
   if (parts[1] === "audit" && parts.length === 2 && method === "GET") {
     if (!isAdmin) return adminDenied();

@@ -1375,6 +1375,9 @@ const SERVER_ERROR_AZ = {
   "MFA is not available in legacy mode": "MFA köhnə rejimdə əlçatan deyil",
   "MFA is not enabled": "MFA aktiv deyil",
   "Step-up authentication required": "Təkrar doğrulama tələb olunur",
+  "Audit anchor key is not configured": "Audit anchor açarı konfiqurasiya edilməyib",
+  "Audit chain verification failed": "Audit zəncirinin yoxlanılması uğursuz oldu",
+  "Audit checkpoint verification failed": "Audit checkpoint yoxlanılması uğursuz oldu",
   "MFA secret encryption is not configured": "MFA sirrinin şifrələnməsi konfiqurasiya edilməyib",
   "file too large": "Fayl çox böyükdür",
   "File is too large": "Fayl çox böyükdür",
@@ -1558,6 +1561,7 @@ function auditActionLabel(action) {
     "auth.password.change": "Şifrə dəyişdirildi",
     "auth.password.rehash": "Şifrə hash-i yeniləndi",
     "auth.step_up": "Təkrar doğrulama",
+    "audit.checkpoint": "Audit anchor yaradıldı",
     "change.approve": "Dəyişiklik təsdiqləndi", "change.push": "Dəyişiklik göndərildi",
     "change.push_failed": "Dəyişiklik göndərilmədi", "change.reject": "Dəyişiklik rədd edildi",
     "change.validation_failed": "Dəyişiklik yoxlamadan keçmədi",
@@ -2944,6 +2948,19 @@ function auditChainReasonLabel(reason) {
   return map[String(reason || "")] || "naməlum səbəb";
 }
 
+function auditAnchorReasonLabel(reason) {
+  const map = {
+    audit_chain_invalid: "audit zənciri yanlışdır",
+    chain_rollback: "zəncir checkpoint-dən geridədir",
+    checkpoint_entry_missing: "checkpoint qeydi tapılmadı",
+    checkpoint_head_mismatch: "checkpoint baş hash-i uyğun deyil",
+    checkpoint_mac_invalid: "checkpoint imzası yanlışdır",
+    checkpoint_sequence_invalid: "checkpoint ardıcıllığı yanlışdır",
+    checkpoint_file_invalid: "anchor faylı yanlışdır",
+  };
+  return map[String(reason || "")] || "naməlum səbəb";
+}
+
 async function verifyAdminAuditChain() {
   const status = $("#admin-audit-verify-status");
   const btn = $("#admin-audit-verify-btn");
@@ -2955,16 +2972,56 @@ async function verifyAdminAuditChain() {
   try {
     const data = await api("/api/audit/verify");
     if (!status) return;
+    const cp = data?.checkpoint;
+    let anchorText = "";
+    let anchorBad = false;
+    if (cp) {
+      if (!cp.configured) anchorText = " · anchor konfiqurasiya edilməyib";
+      else if (!cp.ok) {
+        anchorText = ` · anchor pozulub: ${auditAnchorReasonLabel(cp.reason)}`;
+        anchorBad = true;
+      } else if (!cp.anchored) anchorText = " · anchor yaradılmayıb";
+      else {
+        const ahead = cp.chainAheadBy > 0 ? ` (+${cp.chainAheadBy} yeni qeyd)` : "";
+        anchorText = ` · anchor seq ${cp.latest.seq}${ahead}`;
+      }
+    }
     if (data?.ok) {
-      status.textContent = `Zəncir doğrudur: ${data.length} qeyd, seq ${data.firstSeq ?? "—"}–${data.headSeq ?? "—"}, baş hash ${String(data.headHash || "").slice(0, 12)}`;
-      status.classList.remove("error");
+      status.textContent = `Zəncir doğrudur: ${data.length} qeyd, seq ${data.firstSeq ?? "—"}–${data.headSeq ?? "—"}, baş hash ${String(data.headHash || "").slice(0, 12)}${anchorText}`;
+      status.classList.toggle("error", anchorBad);
     } else {
-      status.textContent = `Zəncir pozulub: ${auditChainReasonLabel(data?.reason)} (${data?.entryId || "qeyd"})`;
+      status.textContent = `Zəncir pozulub: ${auditChainReasonLabel(data?.reason)} (${data?.entryId || "qeyd"})${anchorText}`;
       status.classList.add("error");
     }
   } catch (err) {
     if (status) {
       status.textContent = err.message || "Audit zənciri yoxlanılmadı";
+      status.classList.add("error");
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function createAdminAuditCheckpoint() {
+  const status = $("#admin-audit-verify-status");
+  const btn = $("#admin-audit-checkpoint-btn");
+  if (status) {
+    status.textContent = "Anchor yaradılır…";
+    status.classList.remove("error");
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api("/api/audit/checkpoint", { method: "POST", body: "{}" });
+    if (status) {
+      status.textContent = data.appended
+        ? `Anchor yaradıldı: seq ${data.checkpoint.seq}, baş hash ${String(data.checkpoint.headHash || "").slice(0, 12)} (${data.count} checkpoint)`
+        : `Anchor aktualdır: seq ${data.checkpoint.seq}, baş hash ${String(data.checkpoint.headHash || "").slice(0, 12)}`;
+      status.classList.remove("error");
+    }
+  } catch (err) {
+    if (status) {
+      status.textContent = err.message || "Anchor yaradılmadı";
       status.classList.add("error");
     }
   } finally {
@@ -7388,6 +7445,7 @@ function initFeatureUi() {
   $("#admin-audit-action-filter")?.addEventListener("input", (e) => { adminUiState.audit.action = e.target.value; adminUiState.audit.page = 1; reloadAudit(); });
   $("#admin-audit-limit")?.addEventListener("change", (e) => { adminUiState.audit.limit = Number(e.target.value) || 200; adminUiState.audit.page = 1; loadAdminAudit().catch(() => {}); });
   $("#admin-audit-verify-btn")?.addEventListener("click", verifyAdminAuditChain);
+  $("#admin-audit-checkpoint-btn")?.addEventListener("click", createAdminAuditCheckpoint);
   el.adminAudit?.addEventListener("click", (event) => {
     const pageBtn = event.target.closest("[data-page-dir]");
     if (pageBtn) {
