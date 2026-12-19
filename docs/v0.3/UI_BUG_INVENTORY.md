@@ -72,13 +72,18 @@
   settings.
 - Planned phase: FAZ 04.
 
-## UIB-007 Runtime slash command list still technical (P1, open)
+## UIB-007 Runtime slash command list still technical (P1, partially fixed)
 
 - Files: `public/app.js`, `server.mjs`.
-- Actual: the old inspector command panel was removed in v0.2.0, but runtime
-  slash commands are still surfaced through the command menu / palette. There
-  is no command policy classification yet.
-- Planned phase: FAZ 10.
+- Actual before fix: the old inspector command panel was removed in v0.2.0,
+  but all runtime slash commands were still surfaced through the command
+  menu / palette.
+- Fix: `public/command-policy.js` hides visual-replacement commands and hides
+  advanced/admin-only commands from developers. Admins keep advanced runtime
+  diagnostics in a separate palette group.
+- Remaining: verify the real Jcode command inventory, add visual replacement
+  screens, and make backend/runtime rejection independent of UI visibility.
+- Planned phases: FAZ 10 and FAZ 11.
 
 ## UIB-008 Compact rail hides session list (P2, open)
 

@@ -2,6 +2,8 @@
 // Talks to the local Aether gateway (server.mjs), which speaks ACP to `jcode acp`.
 
 import { createLayoutController } from "./layout-controller.js";
+import { createApiClient } from "./api-client.js";
+import { filterRuntimeCommands, runtimeCommandGroup } from "./command-policy.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -1695,24 +1697,12 @@ function promptStepUp() {
   return stepUpPromise;
 }
 
+const apiClient = createApiClient({
+  onStepUpRequired: promptStepUp,
+  translateError: translateServerError,
+});
 async function api(path, options = {}, allowStepUp = true) {
-  const res = await fetch(path, {
-    headers: { "content-type": "application/json" },
-    ...options,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    if (allowStepUp && res.status === 403 && data.code === "STEP_UP_REQUIRED") {
-      const confirmed = await promptStepUp();
-      if (confirmed) return api(path, options, false);
-    }
-    const err = new Error(translateServerError(data.error || `HTTP ${res.status}`));
-    err.status = res.status;
-    err.data = data;
-    err.rawMessage = data.error || "";
-    throw err;
-  }
-  return data;
+  return apiClient.request(path, options, allowStepUp);
 }
 
 async function refreshState() {
@@ -4046,7 +4036,9 @@ function showCommandMenu() {
     return;
   }
   const prefix = value.slice(1).toLowerCase();
-  menuItems = (s.commands || []).filter((c) => c.name.toLowerCase().startsWith(prefix));
+  menuItems = filterRuntimeCommands(s.commands || [], { isAdmin: isAdmin() }).filter((c) =>
+    c.name.toLowerCase().startsWith(prefix),
+  );
   if (!menuItems.length) {
     hideCommandMenu();
     return;
@@ -5644,8 +5636,8 @@ function buildPaletteCommands() {
     add(`project-${p.id}`, "Layihələr", `Layihəni aç: ${p.name || `${p.owner}/${p.repo}`}`, `${p.owner}/${p.repo}`, "", () => { openProject(p.id); switchView("chat"); });
   }
   const s = activeSession();
-  for (const c of s?.commands || []) {
-    add(`slash-${c.name}`, "Slash əmrləri", `/${c.name}`, c.description || "Slash əmri əlavə et", "", () => { switchView("chat"); el.prompt.value = `/${c.name} `; autoResize(); el.prompt.focus(); });
+  for (const c of filterRuntimeCommands(s?.commands || [], { isAdmin: isAdmin() })) {
+    add(`slash-${c.name}`, runtimeCommandGroup(c.name), `/${c.name}`, c.description || "Slash əmri əlavə et", "", () => { switchView("chat"); el.prompt.value = `/${c.name} `; autoResize(); el.prompt.focus(); });
   }
   return cmds;
 }

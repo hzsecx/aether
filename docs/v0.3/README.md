@@ -9,7 +9,9 @@ Branch: `aether-v0.3.0` created from `aether-v0.2.0`. `main` is untouched.
 ## Current status
 
 FAZ 01 (UI bug audit and sidebar layout fix) is started and the verified P0
-grid bug is fixed. The other phases remain pending. No phase is marked PASS.
+grid bug is fixed. FAZ 02 has started with `layout-controller`, `api-client`
+and `command-policy` extraction. The other phases remain pending. No phase is
+marked PASS.
 
 ## Verified findings from the source review
 

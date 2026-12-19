@@ -17,6 +17,20 @@ First extracted module:
   - Exposes explicit methods instead of allowing handlers to mutate body
     classes directly.
 
+Additional extracted modules:
+
+- `public/api-client.js`
+  - `createApiClient()`
+  - Owns JSON fetch options, JSON parsing, normalized error objects
+    (`status`, `data`, `rawMessage`) and single-retry step-up confirmation.
+  - Error translation is injected by the app, preserving existing
+    Azerbaijani mappings.
+- `public/command-policy.js`
+  - Classifies runtime slash commands as visual replacements, advanced,
+    admin-only, unsupported or disabled.
+  - Filters composer slash menu and palette entries by role.
+  - This is a presentation policy only, not an authorization boundary.
+
 `public/app.js` still contains the rest of the application and remains large.
 Future phases will continue extracting modules incrementally with regression
 tests after each step.
@@ -26,7 +40,8 @@ tests after each step.
 The plan lists layout, router, API client, auth state, GitHub connections,
 pickers, invitations, permission tree, user management, admin center, command
 policy/palette, model picker, workspace launcher, notification center, composer
-and runtime status modules. Only `layout-controller` is implemented so far.
+and runtime status modules. `layout-controller`, `api-client` and
+`command-policy` are implemented so far.
 
 ## Rules kept
 
