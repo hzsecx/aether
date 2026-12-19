@@ -2858,6 +2858,47 @@ async function runChangeAction(action) {
   }
 }
 
+function auditChainReasonLabel(reason) {
+  const map = {
+    invalid_entry: "yanlış qeyd",
+    invalid_sequence: "yanlış ardıcıllıq",
+    invalid_hash: "yanlış hash",
+    invalid_prev_hash: "yanlış əvvəlki hash",
+    hash_mismatch: "hash uyğun deyil",
+    prev_hash_mismatch: "əvvəlki hash uyğun deyil",
+    sequence_gap: "ardıcıllıq boşluğu",
+  };
+  return map[String(reason || "")] || "naməlum səbəb";
+}
+
+async function verifyAdminAuditChain() {
+  const status = $("#admin-audit-verify-status");
+  const btn = $("#admin-audit-verify-btn");
+  if (status) {
+    status.textContent = "Yoxlanılır…";
+    status.classList.remove("error");
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api("/api/audit/verify");
+    if (!status) return;
+    if (data?.ok) {
+      status.textContent = `Zəncir doğrudur: ${data.length} qeyd, seq ${data.firstSeq ?? "—"}–${data.headSeq ?? "—"}, baş hash ${String(data.headHash || "").slice(0, 12)}`;
+      status.classList.remove("error");
+    } else {
+      status.textContent = `Zəncir pozulub: ${auditChainReasonLabel(data?.reason)} (${data?.entryId || "qeyd"})`;
+      status.classList.add("error");
+    }
+  } catch (err) {
+    if (status) {
+      status.textContent = err.message || "Audit zənciri yoxlanılmadı";
+      status.classList.add("error");
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function loadAdminAudit() {
   const st = adminUiState.audit;
   const params = new URLSearchParams();
@@ -7273,6 +7314,7 @@ function initFeatureUi() {
   $("#admin-audit-filter")?.addEventListener("input", (e) => { adminUiState.audit.q = e.target.value; adminUiState.audit.page = 1; reloadAudit(); });
   $("#admin-audit-action-filter")?.addEventListener("input", (e) => { adminUiState.audit.action = e.target.value; adminUiState.audit.page = 1; reloadAudit(); });
   $("#admin-audit-limit")?.addEventListener("change", (e) => { adminUiState.audit.limit = Number(e.target.value) || 200; adminUiState.audit.page = 1; loadAdminAudit().catch(() => {}); });
+  $("#admin-audit-verify-btn")?.addEventListener("click", verifyAdminAuditChain);
   el.adminAudit?.addEventListener("click", (event) => {
     const pageBtn = event.target.closest("[data-page-dir]");
     if (pageBtn) {

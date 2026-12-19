@@ -644,3 +644,11 @@ Tests executed after this update:
 
 - `tests/test-v02-audit-chain.mjs`: 3/3 (unit migration/append/tamper reasons, legacy API migration and admin verification/role checks, tampered file detection on restart without silent rewrite).
 - Regressions: `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `tests/test-localization-az.mjs` 7/7, `tests/test-v02-auth-hardening.mjs` 4/4.
+
+## v0.2 audit chain verification UI update (2026-12-19, root agent)
+
+- Admin Audit tab now has `#admin-audit-verify-btn` ("Zənciri yoxla") and `#admin-audit-verify-status`; clicking calls `GET /api/audit/verify` and shows localized valid details or localized failure reason + entry id (`auditChainReasonLabel`). No server changes.
+
+Tests executed after this update:
+
+- `tests/test-localization-az.mjs`: 7/7; browser `data/test-optionc-ui.mjs`: 50/50.

@@ -513,3 +513,9 @@ Tests executed after this update:
 - Regressions: `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `tests/test-localization-az.mjs` 7/7, `tests/test-v02-auth-hardening.mjs` 4/4.
 
 Blocked/remaining: external audit anchor/checkpoints, entry signatures or append-only sink, UI verification status and operational alert, Node 20/22 scrypt fallback, WebAuthn, step-up auth, self-service password reset, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## Audit chain UI addendum (2026-12-19, root agent)
+
+Added on-demand audit chain verification button/status in Admin Audit tab with localized output. Tests: `tests/test-localization-az.mjs` 7/7, browser `data/test-optionc-ui.mjs` 50/50.
+
+Blocked/remaining: external audit anchor/checkpoints, signatures/append-only sink, automatic check or operational alert on boot failure, Node 20/22 scrypt fallback, WebAuthn, step-up auth, self-service password reset, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

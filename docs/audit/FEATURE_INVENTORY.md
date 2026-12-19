@@ -249,3 +249,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Audit trail entries are hash-chained (`seq`, `prevHash`, `hash`) with legacy migration at boot, tamper detection via admin `GET /api/audit/verify`, and no silent rewrite of already-chained logs. Tests: `tests/test-v02-audit-chain.mjs` 3/3; regressions optionc-api 28/28, multiuser-api 41/41, localization 7/7, auth-hardening 4/4.
 - Remaining gaps: no external anchor/checkpoint, no entry signatures or append-only sink, retention window limits prefix-truncation detection, no audit UI verification indicator, no operational alert on boot failure.
+
+## v0.2 audit chain verification UI update (2026-12-19)
+
+- Admin Audit tab exposes on-demand chain verification with localized status. Tests: `tests/test-localization-az.mjs` 7/7, browser `data/test-optionc-ui.mjs` 50/50.
+- Remaining gaps: external anchor/checkpoint, signatures/append-only sink, automatic check or operational alert on boot failure, retention-window prefix truncation.

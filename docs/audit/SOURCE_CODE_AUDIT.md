@@ -270,3 +270,9 @@ Not verified or not claimed:
 - `server.mjs`: boot migration/verification warning after loading `audit.json`, `auditAction` appends through `appendAuditEntry`, admin `GET /api/audit/verify` route added before `/api/audit`.
 - Added `docs/audit/AUDIT_CHAIN.md` and `tests/test-v02-audit-chain.mjs` (3 checks).
 - Limits: local mutable JSON file, retention-window verification, no external anchor/signatures/UI.
+
+## v0.2 audit chain verification UI update (2026-12-19)
+
+- `public/index.html`: audit toolbar adds `#admin-audit-verify-btn` and status span.
+- `public/app.js`: adds `auditChainReasonLabel` and `verifyAdminAuditChain`, binds the button; localized valid/error states.
+- Limits: on-demand verification only; no auto-check on tab open or boot-failure notification.
