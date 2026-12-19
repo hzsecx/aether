@@ -628,7 +628,14 @@ Tests executed after this update:
 - Tests: `tests/test-v02-audit-checkpoints.mjs` 3/3 (unit tamper cases, API create/verify outside data dir, rollback on restart + invalid MAC not overwritten), browser `tests/test-v02-audit-checkpoint-ui.mjs` 1/1; regressions localization 7/7, audit-chain 3/3, optionc-api 28/28, optionc-ui 50/50.
 - Limits: shared HMAC key (host key compromise forges checkpoints), deleting anchor file before boot is not locally detectable, no automatic checkpoint per audit action, no off-host sink/transparency log, no boot-failure UI badge.
 
-Remaining gaps unchanged: mutable approvals without signatures/expiry, no separate report artifact, execution-dependent validation checks skipped.
+## v0.2 signed and expiring approvals (2026-12-19, root agent)
+
+- Added `src/validation/approval-signature.mjs`: HMAC-SHA256 approval signature over canonical payload (`changeRequestId`, approver identity, timestamps, expiry, diff hash, validation report hash), key precedence (`AETHER_APPROVAL_SIGNING_KEY` > `AETHER_AUDIT_ANCHOR_KEY` > `AETHER_ENCRYPTION_KEY`), TTL resolution (`AETHER_APPROVAL_TTL_MS`, default 24h, min 60s), and expiry check.
+- Approve stores `changeRequestId`, `expiresAt`, `signatureAlgorithm`, `signature`; push verifies expiry (`409 APPROVAL_EXPIRED`) and signature (`409 APPROVAL_SIGNATURE_INVALID`) after existing binding checks. Audit `change.approve` adds `approvalExpiresAt`/`approvalSigned`; localized UI error map extended.
+- Tests: `tests/test-v02-approval-signature.mjs` 4/4, `tests/test-v02-validation-pipeline.mjs` 4/4 (signed approval verification before push), localization 7/7 (95 errors / 114 entries); regressions optionc-api 28/28, multiuser-api 41/41, optionc-ui 50/50.
+- Limits: symmetric HMAC (key holder can forge), mutable approval fields, no re-approval endpoint after expiry/push_failed, legacy approvals without expiry/signature remain accepted, no UI expiry/signature display.
+
+Remaining gaps: approvals remain mutable JSON records (signed/expiring, not append-only), no separate report artifact, execution-dependent validation checks skipped.
 
 ## v0.2 Argon2id password hashing update (2026-12-19, root agent)
 

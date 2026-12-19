@@ -51,6 +51,13 @@ import {
   resolveAuditAnchorKey,
   verifyAuditCheckpoints,
 } from "./src/audit/audit-checkpoints.mjs";
+import {
+  computeApprovalSignature,
+  isApprovalExpired,
+  resolveApprovalSigningKey,
+  resolveApprovalTtlMs,
+  verifyApprovalSignature,
+} from "./src/validation/approval-signature.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const passwordHashingConfig = resolvePasswordHashing(process.env);
@@ -1059,6 +1066,8 @@ const AUDIT_CHECKPOINT_FILE = process.env.AETHER_AUDIT_ANCHOR_FILE
   ? path.resolve(process.env.AETHER_AUDIT_ANCHOR_FILE.trim())
   : path.join(DATA_DIR, "audit-checkpoints.json");
 const AUDIT_ANCHOR_KEY = resolveAuditAnchorKey(process.env);
+const APPROVAL_SIGNING_KEY = resolveApprovalSigningKey(process.env);
+const APPROVAL_TTL_MS = resolveApprovalTtlMs(process.env);
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 const TASKS_FILE = path.join(DATA_DIR, "tasks.json");
 const NOTIFICATIONS_FILE = path.join(DATA_DIR, "notifications.json");
@@ -4752,18 +4761,26 @@ async function handleApi(req, res, url) {
         }
         const body = await readBody(req);
         const approvedAt = Date.now();
+        const approval = {
+          changeRequestId: cr.id,
+          approvedBy: user.id,
+          approvedByUsername: user.username,
+          approvedAt,
+          expiresAt: approvedAt + APPROVAL_TTL_MS,
+          diffHash: cr.diffHash,
+          validationReportHash: cr.validation?.reportHash ?? null,
+          signatureAlgorithm: APPROVAL_SIGNING_KEY ? "HMAC-SHA256" : null,
+          signature: null,
+        };
+        if (APPROVAL_SIGNING_KEY) {
+          approval.signature = computeApprovalSignature(approval, cr.id, APPROVAL_SIGNING_KEY);
+        }
         cr.status = "approved";
         cr.reviewComment = typeof body.comment === "string" ? body.comment : "";
         cr.reviewedBy = user.username;
         cr.reviewedAt = approvedAt;
         cr.updatedAt = approvedAt;
-        cr.approval = {
-          approvedBy: user.id,
-          approvedByUsername: user.username,
-          approvedAt,
-          diffHash: cr.diffHash,
-          validationReportHash: cr.validation?.reportHash ?? null,
-        };
+        cr.approval = approval;
         saveChangeRequests();
         if (cr.userId) {
           createNotification(cr.userId, {
@@ -4779,6 +4796,8 @@ async function handleApi(req, res, url) {
           comment: cr.reviewComment,
           diffHash: cr.diffHash,
           validationReportHash: cr.validation?.reportHash ?? null,
+          approvalExpiresAt: approval.expiresAt,
+          approvalSigned: Boolean(approval.signature),
         }, req);
         return json(res, 200, cr);
       }
@@ -4804,6 +4823,14 @@ async function handleApi(req, res, url) {
             (cr.approval.validationReportHash !== null && cr.approval.validationReportHash !== (cr.validation?.reportHash ?? null)))
         ) {
           return json(res, 409, { error: "Approval is no longer valid for this change request" });
+        }
+        if (cr.approval && isApprovalExpired(cr.approval)) {
+          return json(res, 409, { error: "Change approval has expired", code: "APPROVAL_EXPIRED" });
+        }
+        if (cr.approval?.signature) {
+          if (!APPROVAL_SIGNING_KEY || !verifyApprovalSignature(cr.approval, cr.id, APPROVAL_SIGNING_KEY)) {
+            return json(res, 409, { error: "Approval signature is invalid", code: "APPROVAL_SIGNATURE_INVALID" });
+          }
         }
         try {
           const pushed = await pushChangeRequest(cr, project, snapshot);

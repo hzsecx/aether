@@ -11,6 +11,7 @@ import {
   runValidationPreflight,
   verifyValidationReportHash,
 } from "../src/validation/preflight.mjs";
+import { verifyApprovalSignature } from "../src/validation/approval-signature.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "aether-v02-validation-"));
@@ -201,6 +202,7 @@ try {
         GITHUB_API_BASE: MOCK,
         GITHUB_CODELOAD_BASE: MOCK,
         GITHUB_TOKEN: "mock-token",
+        AETHER_APPROVAL_SIGNING_KEY: "approval-test-key",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -260,6 +262,10 @@ try {
     assert.equal(approved.data.approval.diffHash, clean.data.diffHash);
     assert.equal(approved.data.approval.validationReportHash, clean.data.validation.reportHash);
     assert.ok(Number.isFinite(approved.data.approval.approvedAt));
+    assert.ok(approved.data.approval.expiresAt > approved.data.approval.approvedAt);
+    assert.equal(approved.data.approval.signatureAlgorithm, "HMAC-SHA256");
+    assert.match(approved.data.approval.signature, /^[0-9a-f]{64}$/);
+    assert.equal(verifyApprovalSignature(approved.data.approval, clean.data.id, "approval-test-key"), true);
     const approveAudit = await req(admin, "GET", "/api/audit?action=change.approve");
     assert.equal(approveAudit.status, 200);
     assert.ok(approveAudit.data.some((e) => e.action === "change.approve" && e.detail?.validationReportHash === clean.data.validation.reportHash));

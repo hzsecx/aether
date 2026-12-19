@@ -46,7 +46,7 @@ When a blocking check fails, submit returns `422 { error: "Validation failed", c
 
 ## Design decisions
 
-1. **Report hash and approval binding.** The report hash covers the report contents and is stored with the change request and audit entry. Approval now verifies the snapshot diff hash and validation report hash, then records `cr.approval = { approvedBy, approvedByUsername, approvedAt, diffHash, validationReportHash }` (also written to the `change.approve` audit detail). Push verifies the snapshot hash, report hash and approval binding before uploading; mismatches return `409`. Approvals remain mutable JSON records and are not separately signed/append-only yet.
+1. **Report hash and approval binding.** The report hash covers the report contents and is stored with the change request and audit entry. Approval verifies the snapshot diff hash and validation report hash, then records `cr.approval` including `changeRequestId`, `expiresAt` and (when a signing key is configured) `HMAC-SHA256` signature; `docs/audit/APPROVAL_SIGNING.md` documents the payload and keys. Push verifies snapshot hash, report hash, approval binding, expiry and signature before uploading; mismatches/expiry/invalid signature return `409` with codes `APPROVAL_EXPIRED` / `APPROVAL_SIGNATURE_INVALID` where applicable. Approvals remain mutable JSON fields even though edits are detectable.
 2. **No secret echo.** Findings never contain the matched value; only path, line number, rule id and title. Static secret scanning is best-effort and cannot prove absence of secrets.
 3. **Warnings do not block.** Protected file changes and stale workspace base commits are surfaced for reviewer attention rather than silently rejected, preserving existing approval workflows.
 4. **Honest skipped checks.** Execution-dependent checks are explicit `skipped` entries with reasons; they are not reported as passed.
@@ -55,7 +55,7 @@ When a blocking check fails, submit returns `422 { error: "Validation failed", c
 ## Remaining FAZ 05 work
 
 - Run static analysis, dependency analysis, unit/integration tests and build inside an isolated, resource-limited validation container with no production credentials; use pinned Gitleaks/Semgrep/Trivy/OSV tools only after image and network policy work.
-- Make approvals append-only/signed with expiry and full reviewer identity/history; bind pushed commit and PR metadata to the approval record.
+- Make approvals append-only with reviewer history and bind pushed commit and PR metadata to the approval record (signed + expiring HMAC approvals are implemented; see `APPROVAL_SIGNING.md`).
 - Add a dedicated validation report endpoint/audit artifact if external consumers need full raw details outside the change request payload.
 - Store validation reports as durable artifacts and include verification status in review/push flow; conflict management and revalidation after sync.
 - Execute the pipeline on a Linux host with container runtime; live execution cannot be verified on this Windows host without Docker/Podman.

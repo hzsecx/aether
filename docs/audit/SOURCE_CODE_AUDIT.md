@@ -293,3 +293,10 @@ Not verified or not claimed:
 - `deploy/aether.env.example`: documented `AETHER_AUDIT_ANCHOR_KEY` and `AETHER_AUDIT_ANCHOR_FILE`.
 - Added `docs/audit/AUDIT_ANCHOR_CHECKPOINTS.md` and `tests/test-v02-audit-checkpoints.mjs`.
 - Limits: HMAC shared key, local anchor file deletion not detectable, no off-host sink, no automatic checkpointing after every audit entry.
+
+## v0.2 signed and expiring approvals (2026-12-19)
+
+- Added `src/validation/approval-signature.mjs` (`resolveApprovalTtlMs`, `resolveApprovalSigningKey`, `approvalSignaturePayload`, `computeApprovalSignature`, `verifyApprovalSignature`, `isApprovalExpired`).
+- `server.mjs`: approval constants near audit anchor config; approve builds signed/expiring approval record and audit detail; push checks expiry and signature.
+- `tests/test-v02-validation-pipeline.mjs` configures `AETHER_APPROVAL_SIGNING_KEY` and asserts signature/expiry; added `tests/test-v02-approval-signature.mjs`.
+- Limits: mutable approval storage, symmetric HMAC, no re-approval API, legacy approvals accepted, no UI display.

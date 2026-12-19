@@ -270,6 +270,11 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - `POST /api/audit/checkpoint` (admin): verifies chain and existing checkpoints, records audit action `audit.checkpoint`, appends a signed checkpoint for the current head. Returns `200 { ok, appended, count, checkpoint, chain }`; `503 { error: "Audit anchor key is not configured" }`; `409 { error: "Audit chain verification failed", code: "AUDIT_CHAIN_INVALID", reason }`; `409 { error: "Audit checkpoint verification failed", code: "AUDIT_CHECKPOINT_INVALID", reason }`.
 - Env: `AETHER_AUDIT_ANCHOR_KEY` (falls back to `AETHER_ENCRYPTION_KEY`), `AETHER_AUDIT_ANCHOR_FILE` (default `<AETHER_DATA_DIR>/audit-checkpoints.json`).
 
+### Signed approval addendum (2026-12-19)
+
+- `POST /api/change-requests/:id/approve` adds `approval.changeRequestId`, `approval.expiresAt` (default `approvedAt + 24h`, `AETHER_APPROVAL_TTL_MS` override with 60s minimum), `approval.signatureAlgorithm` (`HMAC-SHA256` or `null`) and `approval.signature` (hex MAC or `null`). Signing key order: `AETHER_APPROVAL_SIGNING_KEY`, `AETHER_AUDIT_ANCHOR_KEY`, `AETHER_ENCRYPTION_KEY`.
+- `POST /api/change-requests/:id/push` adds `409 { error: "Change approval has expired", code: "APPROVAL_EXPIRED" }` and `409 { error: "Approval signature is invalid", code: "APPROVAL_SIGNATURE_INVALID" }`; existing binding errors unchanged. `change.approve` audit detail adds `approvalExpiresAt` and `approvalSigned`.
+
 ## v0.2 validation approval binding API additions (2026-12-19)
 
 - `POST /api/change-requests/:id/approve`: verifies snapshot diff hash and stored validation report hash; on failure returns `409` with `"Change request snapshot integrity check failed"` or `"Validation report integrity check failed"`. Success response adds `approval: { approvedBy, approvedByUsername, approvedAt, diffHash, validationReportHash }`; audit `change.approve` detail adds `diffHash` and `validationReportHash`. Existing fields (`status`, `reviewedBy`, `reviewedAt`, `reviewComment`) stay.

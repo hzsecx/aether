@@ -264,3 +264,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Audit head can be anchored with HMAC-SHA256 signed checkpoints in a separate file (configurable path/key), verified at boot and via admin verify endpoint; Admin Audit tab shows anchor status and has "Anchor yarat". Tamper detection covers rollback, head mismatch, invalid MAC/order, and missing anchored entry. Tests: `tests/test-v02-audit-checkpoints.mjs` 3/3, browser `tests/test-v02-audit-checkpoint-ui.mjs` 1/1, optionc-ui 50/50.
 - Remaining gaps: off-host/remote anchor or transparency log, protected key storage beyond env/file separation, automatic checkpointing after every audit entry, boot-failure UI notification, retention interplay if no new checkpoint is made.
+
+## v0.2 signed and expiring approvals (2026-12-19)
+
+- Change request approvals now include a 24-hour default expiry and HMAC-SHA256 signature when a signing key is configured; push rejects expired or tampered approvals with `APPROVAL_EXPIRED` / `APPROVAL_SIGNATURE_INVALID`. Tests: `tests/test-v02-approval-signature.mjs` 4/4, validation-pipeline 4/4, localization 7/7.
+- Remaining gaps: asymmetric reviewer signatures, append-only approval history, re-approval endpoint for expired/push_failed change requests, UI display of expiry/signature, legacy approvals accepted without signature.

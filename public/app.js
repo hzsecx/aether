@@ -1378,6 +1378,8 @@ const SERVER_ERROR_AZ = {
   "Audit anchor key is not configured": "Audit anchor açarı konfiqurasiya edilməyib",
   "Audit chain verification failed": "Audit zəncirinin yoxlanılması uğursuz oldu",
   "Audit checkpoint verification failed": "Audit checkpoint yoxlanılması uğursuz oldu",
+  "Change approval has expired": "Dəyişiklik təsdiqinin müddəti bitib",
+  "Approval signature is invalid": "Təsdiq imzası yanlışdır",
   "MFA secret encryption is not configured": "MFA sirrinin şifrələnməsi konfiqurasiya edilməyib",
   "file too large": "Fayl çox böyükdür",
   "File is too large": "Fayl çox böyükdür",
