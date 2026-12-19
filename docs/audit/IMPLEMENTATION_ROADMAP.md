@@ -292,3 +292,26 @@ Tests executed after the first slice on this host:
 - `data/test-optionc-ui.mjs`: 50/50
 
 Not run or blocked for this slice: container lifecycle/isolation tests (Docker/Podman absent on host), PostgreSQL migration tests (not implemented), and the local `e2e-multiuser`, `multiuser-e2e`, `legacy-smoke-isolated`, `ui-smoke` and `test-terminal-runtime` suites were not rerun after this slice. Live server process on port 8787 was left running the pre-slice process; v0.2 changes were verified with isolated servers only.
+
+## Multi-ACP runtime verification addendum (2026-12-19, root agent)
+
+Implemented `src/runtime/acp-manager.mjs` and refactored `server.mjs` so multi-user workspaces use per-workspace/per-owner Jcode ACP processes with isolated `JCODE_HOME` under `DATA_DIR/runtime-homes`, per-runtime pending/timeout/backpressure handling, session registration guards and structured timeout/mismatch errors. Legacy mode keeps the shared default runtime. See `docs/audit/SECURITY_AUDIT.md` and `docs/audit/SOURCE_CODE_AUDIT.md` for details and remaining limits.
+
+Tests executed after this update:
+
+- `tests/test-v02-acp-manager.mjs`: 9/9 (mock ACP fixture)
+- `tests/test-v02-filesystem-api.mjs`: 9/9 (real Jcode isolated session creation for two users)
+- `data/test-multiuser-e2e.mjs`: 24/24 (browser E2E with isolated runtime session creation)
+- `data/test-az-ui.mjs`: 38/38
+- `data/test-optionc-ui.mjs`: 50/50
+- `data/test-optionc-api.mjs`: 28/28
+- `data/test-multiuser-api.mjs`: 41/41
+- `data/test-deploy-modes.mjs`: 11/11
+- `tests/test-terminal-runtime.mjs`: 9/9
+- `tests/test-localization-az.mjs`: 7/7
+- `tests/test-v02-filesystem-policy.mjs`: 7/7
+- `tests/test-v02-runtime-policy.mjs`: 4/4
+- `tests/test-v02-proxy-trust.mjs`: 4/4
+- `tests/test-v02-auth-hardening.mjs`: 4/4
+
+Still not run or not implemented for this update: container execution/isolation on Linux (Docker/Podman unavailable here), `data/e2e-multiuser.mjs`, `data/test-legacy-smoke-isolated.mjs`, `data/ui-smoke.mjs`, PostgreSQL migration, OS-level ACL, TOTP encryption, strict CSRF, webhook dedup, SSE replay, budget reservation, validation pipeline, modular frontend, Monaco/CodeMirror, interactive terminal. No phase is marked PASS.

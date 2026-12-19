@@ -138,3 +138,11 @@ Not verified or not claimed:
 - Git baseline commit and branch identity (no `.git` directory).
 - Live ACP prompt/provider streaming, real GitHub API/App flows, real TOTP device or authenticator app, real Docker/Podman execution, automated security scanning tools, Playwright/axe/load tests.
 - Any fix or test result not directly supported by source reading or prior documented reports.
+
+## v0.2 multi-ACP runtime update (2026-12-19)
+
+- Added `src/runtime/acp-manager.mjs` (zero dependencies): manages one Jcode ACP child per workspace/owner key in multi-user mode plus one shared default runtime for legacy mode. Owns runtime map, per-runtime pending request maps, stdout line framing with 8 MiB cap, stdin backpressure with 4 MiB cap, request/prompt timeouts, kill/reject cleanup, runtime status counts, `notifySession`, and `stopAll`.
+- Removed the global `child`, `pending`, `stdoutBuf`, `startAcp()`, `handleAcpMessage()` and `sendRaw()` path from `server.mjs`. `server.mjs` now creates the manager with `createAcpManager`, supplies `handleAcpNotification` and `handleAcpExit`, and calls `bootDefault()` during `boot()` and `stopAll()` during `shutdown()`.
+- `createSessionForCwd` requests an isolated runtime when `MULTI_USER` and session metadata has an owner id; isolated runtime homes live under `DATA_DIR/runtime-homes/<hash>/jcode-home` and are seeded only with Jcode auth/config files. Session metadata stores `jcodeHome`; `readJcodeSession` reads from that home; `session/load`, `session/config`, `session/fork` and `session/cancel` route to the session runtime. Fork preserves owner/project/workspace metadata and records the fork session `jcodeHome`.
+- Added `tests/fixtures/mock-acp.mjs` (NDJSON ACP fixture) and `tests/test-v02-acp-manager.mjs` (9 checks). Extended `tests/test-v02-filesystem-api.mjs` with real Jcode isolated runtime creation through the HTTP API (9 checks total).
+- Limits: same OS user, no container/namespace/cgroup isolation; no per-workspace OS ACL; legacy sessions without metadata still resolve transcripts from the default Jcode home; no live provider streaming assertion in tests.

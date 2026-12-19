@@ -152,3 +152,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 - Added setup bootstrap token gate (`AETHER_SETUP_TOKEN`), body size cap, and session/SSE revocation on password change, MFA reset and deactivation.
 - Added repository tests under `tests/`: `test-v02-filesystem-policy.mjs` (7), `test-v02-runtime-policy.mjs` (4), `test-v02-filesystem-api.mjs` (8), `test-v02-proxy-trust.mjs` (4), `test-v02-auth-hardening.mjs` (4).
 - Still not implemented: per-workspace multi-ACP manager, container isolation, OS-level path ACL, PostgreSQL migration, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal.
+
+## v0.2 multi-ACP runtime implementation (2026-12-19)
+
+- Per-workspace/per-owner multi-ACP manager is now implemented in `src/runtime/acp-manager.mjs` and wired into `server.mjs`: separate Jcode processes and isolated `JCODE_HOME` per user workspace in multi-user mode, shared default runtime in legacy mode, request/prompt timeouts, stdin/stdout caps, session mismatch guard, fork/cancel/load routing, `/api/runtime/status` ACP counts. Tests: `tests/test-v02-acp-manager.mjs` 9/9, `tests/test-v02-filesystem-api.mjs` 9/9, `data/test-multiuser-e2e.mjs` 24/24.
+- Still not implemented after this update: container isolation (Docker/Podman unavailable on this host), OS-level path ACL, PostgreSQL migration, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, TOTP encryption, strict CSRF, webhook dedup, SSE replay, budget reservation, CI workflows.

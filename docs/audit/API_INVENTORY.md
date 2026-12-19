@@ -177,3 +177,11 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - JSON request bodies larger than 2 MiB return HTTP 413 `{error: "request body too large"}`.
 - In multi-user production mode without container isolation the process refuses to start (`boot()` before `startAcp()`), so `/api/health` is not reachable in that configuration.
 - Source modules (not routes): `src/security/filesystem-policy.mjs`, `src/security/proxy-trust.mjs`, `src/runtime/env-policy.mjs`, `src/runtime/runtime-policy.mjs`.
+
+## v0.2 multi-ACP additions (2026-12-19)
+
+- `GET /api/runtime/status` adds `acp` with `{ counts: { total, alive, isolated, pending }, defaultReady }`. Counts cover live and dead runtime entries; no session ids, prompts, env values or secrets are exposed.
+- Multi-user project session creation (`POST /api/projects/:id/sessions`) and `session/new` through the UI now return session metadata including `jcodeHome` pointing at the isolated runtime home under `DATA_DIR/runtime-homes/`. Existing response fields are unchanged.
+- `session/update` notifications from an emitter runtime are routed only to sessions registered on that runtime; unknown session updates are dropped without broadcast. Request timeout errors use `ACP_TIMEOUT`; unmatched session ids return a structured ACP error.
+- Agent-to-client JSON-RPC requests receive error `-32601` ("Not supported by this client"); `session/cancel` is sent as a notification on the owning runtime.
+- Source module (not a route): `src/runtime/acp-manager.mjs`.

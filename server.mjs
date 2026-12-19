@@ -17,6 +17,7 @@ import {
 import { buildRuntimeEnv } from "./src/runtime/env-policy.mjs";
 import { assertRuntimePolicy, getRuntimePolicy } from "./src/runtime/runtime-policy.mjs";
 import { clientIp, requestProto } from "./src/security/proxy-trust.mjs";
+import { createAcpManager } from "./src/runtime/acp-manager.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -390,12 +391,20 @@ function extractZipBuffer(zipBuf, destDir, onProgress) {
 }
 
 async function createSessionForCwd(cwd, extraMeta = {}) {
-  const result = await rpc("session/new", { cwd, mcpServers: [] });
+  const isolated = MULTI_USER && Boolean(extraMeta.ownerId);
+  const result = await rpc(
+    "session/new",
+    { cwd, mcpServers: [] },
+    { cwd, ownerId: extraMeta.ownerId || null, isolated },
+  );
   rememberModelOptions(result.configOptions || []);
   const configOptions = withCachedModelOptions(
     await applyPreferredModel(result.sessionId, result.configOptions || [], { force: true }),
   );
-  const meta = touchSession(result.sessionId, { cwd, title: `Session ${result.sessionId.slice(-6)}`, ...extraMeta });
+  const metaPatch = { cwd, title: `Session ${result.sessionId.slice(-6)}`, ...extraMeta };
+  const jcodeHome = acpManager.homeForSession(result.sessionId);
+  if (jcodeHome) metaPatch.jcodeHome = jcodeHome;
+  const meta = touchSession(result.sessionId, metaPatch);
   return { sessionId: result.sessionId, configOptions, models: result.models, meta };
 }
 
@@ -529,19 +538,22 @@ function isValidSessionId(id) {
 }
 function readJcodeSession(id) {
   if (!isValidSessionId(id)) return null;
-  const file = path.resolve(JCODE_SESSIONS_DIR, `${id}.json`);
-  if (!file.startsWith(path.resolve(JCODE_SESSIONS_DIR) + path.sep)) return null;
+  const meta = sessionsMeta.find((s) => s.id === id);
+  const sessionsDir = meta?.jcodeHome ? path.join(meta.jcodeHome, "sessions") : JCODE_SESSIONS_DIR;
+  const dirAbs = path.resolve(sessionsDir);
+  const file = path.resolve(dirAbs, `${id}.json`);
+  if (!file.startsWith(dirAbs + path.sep)) return null;
   let stat;
   try {
     stat = fs.statSync(file);
   } catch {
     return null;
   }
-  const cached = sessionFileCache.get(id);
+  const cached = sessionFileCache.get(file);
   if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.data;
   try {
     const data = JSON.parse(fs.readFileSync(file, "utf8"));
-    sessionFileCache.set(id, { mtimeMs: stat.mtimeMs, size: stat.size, data });
+    sessionFileCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, data });
     if (sessionFileCache.size > 40) sessionFileCache.delete(sessionFileCache.keys().next().value);
     return data;
   } catch {
@@ -844,85 +856,29 @@ function broadcast(payload) {
   }
 }
 
-let child = null;
 let childReady = false;
-let nextId = 1;
-const pending = new Map();
-let stdoutBuf = "";
 /** @type {Map<string, Set<{updates:any[]}>>} */
 const loadCaptures = new Map();
 let acpInfo = null;
 
-function startAcp() {
-  const allowSelfDev = /^(1|true|on|yes)$/i.test(String(process.env.AETHER_ALLOW_SELFDEV || "").trim());
-  const telemetryOptIn = /^(1|true|on|yes)$/i.test(String(process.env.AETHER_JCODE_TELEMETRY || "").trim());
-  const acpArgs = ["--no-update", ...(allowSelfDev ? [] : ["--no-selfdev"]), "acp", "-C", WORKSPACE];
-  const acpEnv = buildRuntimeEnv(process.env, { jcodeHome: JCODE_HOME, telemetryOptIn });
-  child = spawn(JCODE_BIN, acpArgs, {
-    cwd: WORKSPACE,
-    stdio: ["pipe", "pipe", "pipe"],
-    env: acpEnv,
-  });
-  let down = false;
-  const rejectPending = (err) => {
-    for (const [, p] of pending) p.reject(err);
-    pending.clear();
-  };
+const allowSelfDev = /^(1|true|on|yes)$/i.test(String(process.env.AETHER_ALLOW_SELFDEV || "").trim());
+const telemetryOptIn = /^(1|true|on|yes)$/i.test(String(process.env.AETHER_JCODE_TELEMETRY || "").trim());
+const acpManager = createAcpManager({
+  jcodeBin: JCODE_BIN,
+  workspace: WORKSPACE,
+  dataDir: DATA_DIR,
+  baseJcodeHome: JCODE_HOME,
+  baseEnv: process.env,
+  allowSelfDev,
+  telemetryOptIn,
+  onNotification: handleAcpNotification,
+  onExit: handleAcpExit,
+  onProtocolError: (err) => {
+    if (process.env.AETHER_DEBUG) console.error(`[acp protocol] ${err.code || "error"}: ${err.message}`);
+  },
+});
 
-  // Spawn failures (for example a missing JCODE_BINARY) emit "error" without
-  // necessarily emitting "exit". Reject in-flight RPCs so boot() can report
-  // the failure cleanly instead of crashing with an unhandled error event.
-  child.on("error", (err) => {
-    if (down) return;
-    down = true;
-    childReady = false;
-    rejectPending(err);
-    broadcast({ type: "acp_exit", code: null, signal: null, error: err.message });
-  });
-
-  // Avoid an unhandled stream error if the child disappears mid-write.
-  child.stdin.on("error", () => {});
-
-  child.stderr.on("data", (chunk) => {
-    const text = chunk.toString();
-    if (process.env.AETHER_DEBUG) process.stderr.write(`[acp stderr] ${text}`);
-  });
-
-  child.stdout.on("data", (chunk) => {
-    stdoutBuf += chunk.toString();
-    let idx;
-    while ((idx = stdoutBuf.indexOf("\n")) >= 0) {
-      const line = stdoutBuf.slice(0, idx).trim();
-      stdoutBuf = stdoutBuf.slice(idx + 1);
-      if (!line) continue;
-      let msg;
-      try {
-        msg = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      handleAcpMessage(msg);
-    }
-  });
-
-  child.on("exit", (code, signal) => {
-    if (down) return;
-    down = true;
-    childReady = false;
-    rejectPending(new Error(`jcode acp exited (${code ?? signal})`));
-    broadcast({ type: "acp_exit", code, signal });
-  });
-}
-
-function handleAcpMessage(msg) {
-  if (msg.id != null && (msg.result !== undefined || msg.error !== undefined) && !msg.method) {
-    const p = pending.get(msg.id);
-    if (!p) return;
-    pending.delete(msg.id);
-    if (msg.error) p.reject(Object.assign(new Error(msg.error.message || "ACP error"), { code: msg.error.code }));
-    else p.resolve(msg.result);
-    return;
-  }
+function handleAcpNotification(runtime, msg) {
   if (msg.method === "session/update") {
     const { sessionId, update } = msg.params || {};
     const waiters = loadCaptures.get(sessionId);
@@ -948,47 +904,43 @@ function handleAcpMessage(msg) {
     if (sessionId && event) broadcast({ type: "server_event", sessionId, event });
     return;
   }
-  // Agent -> client requests (not used by the current ACP adapter, but keep
-  // the protocol honest if a future adapter asks for something).
   if (msg.method && msg.id != null) {
     broadcast({ type: "agent_request", id: msg.id, method: msg.method, params: msg.params });
-    sendRaw({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "Not supported by this client" } });
   }
 }
 
-function sendRaw(obj) {
-  if (!child?.stdin?.writable) throw new Error("jcode acp is not running");
-  child.stdin.write(JSON.stringify(obj) + "\n");
+function handleAcpExit({ isDefault, code, signal, error, runtimeId }) {
+  if (isDefault) childReady = false;
+  broadcast({ type: "acp_exit", code, signal, error, runtimeId });
 }
 
-function rpc(method, params) {
-  const id = nextId++;
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    try {
-      sendRaw({ jsonrpc: "2.0", id, method, params });
-    } catch (err) {
-      pending.delete(id);
-      reject(err);
-    }
-  });
+function runtimeOptionsForSession(sessionId, extra = {}) {
+  const meta = sessionsMeta.find((s) => s.id === sessionId);
+  return {
+    sessionId,
+    cwd: extra.cwd || meta?.cwd || WORKSPACE,
+    ownerId: extra.ownerId !== undefined ? extra.ownerId : meta?.ownerId || null,
+    isolated: extra.isolated !== undefined ? extra.isolated : Boolean(meta?.jcodeHome),
+    jcodeHome: extra.jcodeHome !== undefined ? extra.jcodeHome : meta?.jcodeHome || null,
+  };
+}
+
+function rpc(method, params = {}, opts = {}) {
+  const sessionId = opts.sessionId || params?.sessionId || null;
+  const requestOpts = sessionId ? runtimeOptionsForSession(sessionId, opts) : { ...opts };
+  return acpManager.request(method, params, requestOpts);
+}
+
+function notifyForSession(sessionId, method, params = {}) {
+  return acpManager.notifySession(sessionId, method, params, runtimeOptionsForSession(sessionId));
 }
 
 async function boot() {
   assertRuntimePolicy({ multiUser: MULTI_USER });
-  startAcp();
-  acpInfo = await rpc("initialize", {
-    protocolVersion: 1,
-    clientCapabilities: {
-      fs: { readTextFile: false, writeTextFile: false },
-      terminal: false,
-      // Opt into Jcode's structured updates: subagent roster + notice cards.
-      subagents: {},
-      session: { notices: {} },
-    },
-  });
+  const runtime = await acpManager.bootDefault();
+  acpInfo = runtime.info;
   childReady = true;
-  broadcast({ type: "ready", agentInfo: acpInfo.agentInfo, workspace: WORKSPACE });
+  broadcast({ type: "ready", agentInfo: acpInfo?.agentInfo, workspace: WORKSPACE });
 }
 
 // ---------------------------------------------------------------------------
@@ -3618,7 +3570,11 @@ async function handleApi(req, res, url) {
 
   // ---- Runtime status ------------------------------------------------------
   if (parts[1] === "runtime" && parts[2] === "status" && parts.length === 3 && method === "GET") {
-    return json(res, 200, { ...(await terminalStatus()), runtimeIsolation: getRuntimePolicy() });
+    return json(res, 200, {
+      ...(await terminalStatus()),
+      runtimeIsolation: getRuntimePolicy(),
+      acp: acpManager.getStatus(),
+    });
   }
 
   // ---- GitHub status -------------------------------------------------------
@@ -4858,7 +4814,17 @@ async function handleApi(req, res, url) {
       let result;
       let replay = [];
       try {
-        result = await rpc("session/load", { sessionId: id, cwd, mcpServers: [] });
+        result = await rpc(
+          "session/load",
+          { sessionId: id, cwd, mcpServers: [] },
+          {
+            sessionId: id,
+            cwd,
+            ownerId: meta?.ownerId || user?.id || null,
+            isolated: Boolean(meta?.jcodeHome),
+            jcodeHome: meta?.jcodeHome || null,
+          },
+        );
         // ACP writes available_commands right after the reply; give it a beat
         // so the replay snapshot includes the command list.
         await new Promise((resolve) => setTimeout(resolve, 60));
@@ -4868,6 +4834,12 @@ async function handleApi(req, res, url) {
         if (!waiters.size) loadCaptures.delete(id);
       }
       if (!meta) touchSession(id, { cwd });
+      const loadedHome = acpManager.homeForSession(id);
+      const loadedMeta = sessionsMeta.find((s) => s.id === id);
+      if (loadedHome && loadedMeta && loadedMeta.jcodeHome !== loadedHome) {
+        loadedMeta.jcodeHome = loadedHome;
+        saveMeta();
+      }
       rememberModelOptions(result.configOptions || []);
       const configOptions = withCachedModelOptions(await applyPreferredModel(id, result.configOptions || [], { force: false }));
       const jcodeSession = readJcodeSession(id);
@@ -4964,7 +4936,7 @@ async function handleApi(req, res, url) {
 
     if (action === "cancel" && method === "POST") {
       // session/cancel is a notification; no reply is expected.
-      sendRaw({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: id } });
+      notifyForSession(id, "session/cancel", { sessionId: id }).catch(() => {});
       return json(res, 200, { ok: true });
     }
 
@@ -5021,6 +4993,8 @@ async function handleApi(req, res, url) {
       if (meta?.ownerId) forkMeta.ownerId = meta.ownerId;
       if (meta?.projectId) forkMeta.projectId = meta.projectId;
       if (meta?.workspaceId) forkMeta.workspaceId = meta.workspaceId;
+      const forkHome = acpManager.homeForSession(result.sessionId);
+      if (forkHome) forkMeta.jcodeHome = forkHome;
       const forkedMeta = touchSession(result.sessionId, forkMeta);
       return json(res, 200, {
         sessionId: result.sessionId,
@@ -5078,7 +5052,7 @@ boot()
 
 function shutdown() {
   try {
-    child?.kill();
+    acpManager.stopAll();
   } catch {
     /* ignore */
   }

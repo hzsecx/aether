@@ -258,6 +258,25 @@ try {
     assert.equal(status.data.runtimeIsolation.secureForProduction, false);
   });
 
+  await test("multi-user project sessions use isolated ACP runtimes and JCODE_HOME", async () => {
+    const devSession = await req(dev, "POST", `/api/projects/${PROJECT_ID}/sessions`, {});
+    assert.equal(devSession.status, 200, JSON.stringify(devSession.data));
+    assert.ok(devSession.data.sessionId);
+    assert.ok(devSession.data.meta?.jcodeHome);
+    assert.ok(devSession.data.meta.jcodeHome.startsWith(path.join(DATA_DIR, "runtime-homes")));
+    assert.ok(fs.existsSync(devSession.data.meta.jcodeHome));
+    const adminWorkspace = await req(admin, "POST", `/api/projects/${PROJECT_ID}/workspace`, {});
+    assert.equal(adminWorkspace.status, 200);
+    const adminSession = await req(admin, "POST", `/api/projects/${PROJECT_ID}/sessions`, {});
+    assert.equal(adminSession.status, 200, JSON.stringify(adminSession.data));
+    assert.ok(adminSession.data.meta?.jcodeHome);
+    assert.notEqual(adminSession.data.meta.jcodeHome, devSession.data.meta.jcodeHome);
+    const status = await req(admin, "GET", "/api/runtime/status");
+    assert.equal(status.status, 200);
+    assert.ok(status.data.acp.counts.isolated >= 2);
+    assert.ok(status.data.acp.counts.alive >= 3, "shared + two isolated runtimes expected");
+  });
+
   await test("production multi-user boot fails closed without container isolation", async () => {
     const proc = spawn(process.execPath, [path.join(ROOT, "server.mjs")], {
       cwd: ROOT,

@@ -369,3 +369,28 @@ Acceptance test: clean checkout has only intended files; default start creates o
 - No penetration test, SAST/DAST, dependency scan, load test, or browser accessibility scan was run during this audit.
 - Git baseline commit `e9c68b3` and branch `aether-v0.2.0` could not be verified locally because `.git` is absent.
 - Threat scenarios are in `docs/audit/THREAT_MODEL.md`; roadmap status is in `docs/audit/IMPLEMENTATION_ROADMAP.md`.
+
+## v0.2 multi-ACP runtime implementation update (2026-12-19, root agent)
+
+S-01 (shared Jcode process) and S-03 (cross-session isolation) are partially mitigated:
+
+- `src/runtime/acp-manager.mjs` replaces the single global ACP child with one Jcode process per workspace/owner pair in multi-user mode. Each runtime has its own `JCODE_HOME` under `DATA_DIR/runtime-homes/<sha256(ownerId|cwd) prefix>/jcode-home`, created with mode `600`, seeded only with Jcode auth/config files (`config.toml`, `connect.json`, OAuth files) and no session history.
+- Pending JSON-RPC maps, stdout framing, kill/reject cleanup and timeouts are per runtime. The shared default runtime is kept for legacy single-user mode only. Different users get different workspace directories and therefore different Jcode processes and `JCODE_HOME` values.
+- `session/update` notifications for sessions not registered on the emitting runtime are dropped (`ACP_SESSION_MISMATCH`). The session id from the `session/new` result is bound before notifications are routed.
+- Added request timeout `AETHER_ACP_REQUEST_TIMEOUT_MS` (default 60000) and prompt timeout `AETHER_ACP_PROMPT_TIMEOUT_MS` (default 0, disabled) returning structured `ACP_TIMEOUT`; stdin backpressure cap 4 MiB; stdout line cap 8 MiB; agent-to-client requests receive `-32601`; unexpected child exit rejects pending requests and clears the runtime so the next request spawns a fresh process.
+- Session creation in isolated runtimes copies only auth/config files; session metadata stores `jcodeHome`; `readJcodeSession`, `session/load`, `session/fork` and `session/cancel` route through the owning runtime. `session/fork` preserves owner, project and workspace and uses the fork runtime home.
+- `/api/runtime/status` adds `acp: { counts: { total, alive, isolated, pending }, defaultReady }` without secrets or session identifiers.
+
+Remaining gaps and limits:
+
+- All Jcode children still run as the same OS user and share the host filesystem and network, protected only by env allowlist, workspace cwd and the Aether HTTP-layer ACL. There is no per-runtime mount namespace, PID namespace, cgroup or seccomp profile. S-01 and S-03 stay open until container isolation is implemented and verified on Linux.
+- No real container execution was verified on this Windows host (Docker/Podman absent). `AETHER_RUNTIME_ISOLATION=container` remains refused as unimplemented.
+- No live model/provider streaming after prompt was exercised in the isolated runtime beyond session creation; tests use mock ACP plus real `jcode acp` session creation.
+
+Tests run after this update:
+
+- `tests/test-v02-acp-manager.mjs`: 9/9
+- `tests/test-v02-filesystem-api.mjs`: 9/9 (includes real Jcode isolated session creation for two users)
+- `data/test-multiuser-e2e.mjs`: 24/24
+- Regression: `test-localization-az` 7/7, `test-optionc-api` 28/28, `test-multiuser-api` 41/41, `test-deploy-modes` 11/11, `test-terminal-runtime` 9/9, `test-az-ui` 38/38, `test-optionc-ui` 50/50, `test-v02-acp-manager` 9/9, `test-v02-filesystem-policy` 7/7, `test-v02-runtime-policy` 4/4, `test-v02-proxy-trust` 4/4, `test-v02-auth-hardening` 4/4.
+- Not rerun: `data/e2e-multiuser.mjs`, `data/test-legacy-smoke-isolated.mjs`, `data/ui-smoke.mjs`, container lifecycle tests. Live server on port 8787 still runs the process started before the v0.2 slices.

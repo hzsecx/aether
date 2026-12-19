@@ -111,3 +111,9 @@ Risks and gaps:
 - `package.json` version bumped to `0.2.0` for the development branch; still zero dependencies and no lockfile.
 - New `src/security` and `src/runtime` modules use Node built-ins only (`node:fs`, `node:path`, `node:net`, `node:crypto` where applicable).
 - New tests use `node:assert/strict`, `node:child_process`, `node:fs`, `node:os`, `node:path`, `node:url`, and built-in `fetch`/`WebSocket`; no new npm packages, container images, or external services were added.
+
+## v0.2 multi-ACP dependency update (2026-12-19)
+
+- `src/runtime/acp-manager.mjs` uses only Node built-ins (`node:child_process`, `node:crypto`, `node:fs`, `node:os`, `node:path`) and existing `src/runtime/env-policy.mjs`.
+- `tests/fixtures/mock-acp.mjs` is a local Node script used as a fake ACP binary; no npm package or network service is required.
+- Each isolated runtime seeds its own `JCODE_HOME` by copying only Jcode auth/config files from the host Jcode home. No container image or Docker/Podman dependency is added; the Jcode binary remains an external trusted dependency as noted in section 5.
