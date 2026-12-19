@@ -117,3 +117,8 @@ Risks and gaps:
 - `src/runtime/acp-manager.mjs` uses only Node built-ins (`node:child_process`, `node:crypto`, `node:fs`, `node:os`, `node:path`) and existing `src/runtime/env-policy.mjs`.
 - `tests/fixtures/mock-acp.mjs` is a local Node script used as a fake ACP binary; no npm package or network service is required.
 - Each isolated runtime seeds its own `JCODE_HOME` by copying only Jcode auth/config files from the host Jcode home. No container image or Docker/Podman dependency is added; the Jcode binary remains an external trusted dependency as noted in section 5.
+
+## v0.2 MFA secret vault dependency update (2026-12-19)
+
+- `src/auth/secret-vault.mjs` uses only Node built-ins (`node:crypto`, `node:fs`, `node:os`, `node:path`). Design borrows only cryptographic primitives available in Node >=20 (AES-256-GCM, scrypt-free random key material); no npm packages or lockfile were added.
+- Key storage configuration supports environment variables and a key file outside `AETHER_DATA_DIR`; production deployments should treat `AETHER_ENCRYPTION_KEY` and `AETHER_ENCRYPTION_KEY_FILE` as secrets deliverable via systemd `EnvironmentFile` or root-only file.

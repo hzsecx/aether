@@ -185,3 +185,11 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - `session/update` notifications from an emitter runtime are routed only to sessions registered on that runtime; unknown session updates are dropped without broadcast. Request timeout errors use `ACP_TIMEOUT`; unmatched session ids return a structured ACP error.
 - Agent-to-client JSON-RPC requests receive error `-32601` ("Not supported by this client"); `session/cancel` is sent as a notification on the owning runtime.
 - Source module (not a route): `src/runtime/acp-manager.mjs`.
+
+## v0.2 MFA secret vault additions (2026-12-19)
+
+- `POST /api/auth/mfa/setup` and `POST /api/auth/mfa/enable` return HTTP 503 `{error: "MFA secret encryption is not configured"}` when the secret vault is not configured (for example production without `AETHER_ENCRYPTION_KEY` or `AETHER_ENCRYPTION_KEY_FILE`).
+- `POST /api/auth/mfa/enable` persists an encrypted envelope in `users.json` (`mfaSecret` is no longer the raw base32 secret). API responses and user serializers do not change shape and never return `mfaSecret`.
+- MFA challenge login and disable accept encrypted secrets; existing plaintext secrets are migrated at boot or on successful verification. No new endpoint was added.
+- Production boot fails before serving when an explicitly provided encryption key is invalid or when MFA-enabled users exist without a usable key.
+- Source module (not a route): `src/auth/secret-vault.mjs`.

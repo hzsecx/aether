@@ -18,6 +18,7 @@ import { buildRuntimeEnv } from "./src/runtime/env-policy.mjs";
 import { assertRuntimePolicy, getRuntimePolicy } from "./src/runtime/runtime-policy.mjs";
 import { clientIp, requestProto } from "./src/security/proxy-trust.mjs";
 import { createAcpManager } from "./src/runtime/acp-manager.mjs";
+import { createSecretVault } from "./src/auth/secret-vault.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -38,6 +39,11 @@ const JCODE_HOME = process.env.JCODE_HOME || path.join(os.homedir(), ".jcode");
 const JCODE_SESSIONS_DIR = path.join(JCODE_HOME, "sessions");
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
+const secretVault = createSecretVault({
+  env: process.env,
+  production: isProductionMode(),
+  dataDir: DATA_DIR,
+});
 
 /** @type {{id:string,title:string,cwd:string,createdAt:number,updatedAt:number}[]} */
 let sessionsMeta = [];
@@ -937,10 +943,27 @@ function notifyForSession(sessionId, method, params = {}) {
 
 async function boot() {
   assertRuntimePolicy({ multiUser: MULTI_USER });
+  assertSecretVaultPolicy();
   const runtime = await acpManager.bootDefault();
   acpInfo = runtime.info;
   childReady = true;
   broadcast({ type: "ready", agentInfo: acpInfo?.agentInfo, workspace: WORKSPACE });
+}
+
+function assertSecretVaultPolicy() {
+  if (!isProductionMode()) return;
+  const configuredByEnv = Boolean(
+    String(process.env.AETHER_ENCRYPTION_KEY || "").trim() ||
+      String(process.env.AETHER_ENCRYPTION_KEYS || "").trim() ||
+      String(process.env.AETHER_ENCRYPTION_KEY_FILE || "").trim(),
+  );
+  const configError = secretVault.getError();
+  if (configError && configuredByEnv) {
+    throw new Error(`MFA secret encryption configuration is invalid: ${configError.message}`);
+  }
+  if (!secretVault.isConfigured() && users.some((u) => u && u.mfaEnabled === true && u.mfaSecret)) {
+    throw new Error("MFA secrets exist but AETHER_ENCRYPTION_KEY is not configured");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1058,6 +1081,7 @@ let usageStore = readJsonFile(USAGE_FILE, { records: [] });
 if (!usageStore || typeof usageStore !== "object" || !Array.isArray(usageStore.records)) {
   usageStore = { records: [] };
 }
+let migratedMfaSecrets = false;
 for (const u of users) {
   if (!u || typeof u !== "object") continue;
   if (u.mfaEnabled === undefined) u.mfaEnabled = false;
@@ -1066,7 +1090,20 @@ for (const u of users) {
   if (u.aiMonthlyTokenLimit === undefined) u.aiMonthlyTokenLimit = null;
   if (u.aiMonthlyCostLimit === undefined) u.aiMonthlyCostLimit = null;
   if (u.lastLoginAt === undefined) u.lastLoginAt = null;
+  if (u.mfaSecret && secretVault.isConfigured()) {
+    try {
+      const migrated = secretVault.migrate(u.mfaSecret);
+      if (migrated.changed) {
+        u.mfaSecret = migrated.value;
+        u.updatedAt = Date.now();
+        migratedMfaSecrets = true;
+      }
+    } catch {
+      /* Leave an unreadable secret in place so MFA login fails closed without logging it. */
+    }
+  }
 }
+if (migratedMfaSecrets) saveUsers();
 
 function saveUsers() {
   writeJsonAtomic(USERS_FILE, users);
@@ -1501,6 +1538,20 @@ function otpauthUri(username, secret) {
 function clearChallengesForUser(userId) {
   for (const [key, ch] of mfaChallenges) {
     if (ch.userId === userId) mfaChallenges.delete(key);
+  }
+}
+function decryptUserMfaSecret(user, { persist = true } = {}) {
+  if (!user || !user.mfaSecret) return null;
+  try {
+    const result = secretVault.decrypt(user.mfaSecret);
+    if ((result.legacy || result.needsRotation) && secretVault.isConfigured()) {
+      user.mfaSecret = secretVault.encrypt(result.plaintext);
+      user.updatedAt = Date.now();
+      if (persist && MULTI_USER) saveUsers();
+    }
+    return result.plaintext;
+  } catch {
+    return null;
   }
 }
 
@@ -3013,8 +3064,9 @@ async function handleApi(req, res, url) {
         mfaChallenges.delete(key);
         return json(res, 403, { error: "Account is disabled" });
       }
-      const matchedStep = found.mfaEnabled
-        ? verifyTotp(found.mfaSecret, code, { lastStep: found.mfaLastStep || 0, enforceReplay: true })
+      const mfaSecret = found.mfaEnabled ? decryptUserMfaSecret(found, { persist: false }) : null;
+      const matchedStep = mfaSecret
+        ? verifyTotp(mfaSecret, code, { lastStep: found.mfaLastStep || 0, enforceReplay: true })
         : null;
       if (matchedStep === null) {
         challenge.attempts += 1;
@@ -3051,6 +3103,9 @@ async function handleApi(req, res, url) {
       if (!current) return json(res, 401, { error: "authentication required" });
       const mfaAction = parts[3];
       if (mfaAction === "setup") {
+        if (!secretVault.isConfigured()) {
+          return json(res, 503, { error: "MFA secret encryption is not configured" });
+        }
         const secret = base32Encode(crypto.randomBytes(20));
         return json(res, 200, {
           secret,
@@ -3062,13 +3117,16 @@ async function handleApi(req, res, url) {
       }
       const body = await readBody(req);
       if (mfaAction === "enable") {
+        if (!secretVault.isConfigured()) {
+          return json(res, 503, { error: "MFA secret encryption is not configured" });
+        }
         const secret = typeof body.secret === "string" ? body.secret.trim() : "";
         const code = typeof body.code === "string" ? body.code.trim() : "";
         const decoded = base32Decode(secret);
         if (!decoded || decoded.length < 10) return json(res, 400, { error: "Invalid secret" });
         const matched = verifyTotp(secret, code, { lastStep: 0, enforceReplay: false });
         if (matched === null) return json(res, 400, { error: "Invalid code" });
-        current.mfaSecret = base32Encode(decoded);
+        current.mfaSecret = secretVault.encrypt(base32Encode(decoded));
         current.mfaEnabled = true;
         current.mfaLastStep = matched;
         current.updatedAt = Date.now();
@@ -3092,10 +3150,13 @@ async function handleApi(req, res, url) {
         });
         return json(res, 401, { error: "Invalid password or code" });
       }
-      const matched = verifyTotp(current.mfaSecret, code, {
-        lastStep: current.mfaLastStep || 0,
-        enforceReplay: true,
-      });
+      const disableSecret = decryptUserMfaSecret(current, { persist: false });
+      const matched = disableSecret
+        ? verifyTotp(disableSecret, code, {
+            lastStep: current.mfaLastStep || 0,
+            enforceReplay: true,
+          })
+        : null;
       if (matched === null) {
         recordSecurityEvent("auth.login.mfa_failed", {
           req,

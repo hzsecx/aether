@@ -157,3 +157,9 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Per-workspace/per-owner multi-ACP manager is now implemented in `src/runtime/acp-manager.mjs` and wired into `server.mjs`: separate Jcode processes and isolated `JCODE_HOME` per user workspace in multi-user mode, shared default runtime in legacy mode, request/prompt timeouts, stdin/stdout caps, session mismatch guard, fork/cancel/load routing, `/api/runtime/status` ACP counts. Tests: `tests/test-v02-acp-manager.mjs` 9/9, `tests/test-v02-filesystem-api.mjs` 9/9, `data/test-multiuser-e2e.mjs` 24/24.
 - Still not implemented after this update: container isolation (Docker/Podman unavailable on this host), OS-level path ACL, PostgreSQL migration, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, TOTP encryption, strict CSRF, webhook dedup, SSE replay, budget reservation, CI workflows.
+
+## v0.2 MFA secret encryption update (2026-12-19)
+
+- MFA TOTP secrets are now encrypted at rest with AES-256-GCM via `src/auth/secret-vault.mjs`, with key-id envelopes, rotation support, boot-time legacy plaintext migration, production fail-closed setup when no key is configured, and documented deployment key settings in `deploy/aether.env.example`.
+- Tests: `tests/test-v02-secret-vault.mjs` 6/6, `tests/test-v02-mfa-vault-api.mjs` 5/5.
+- Remaining gaps after this update: container isolation, OS-level key/agent separation, Argon2id, recovery codes, step-up authentication, strict CSRF, webhook dedup, SSE replay, budget reservation, PostgreSQL migration, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI workflows.

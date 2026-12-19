@@ -394,3 +394,25 @@ Tests run after this update:
 - `data/test-multiuser-e2e.mjs`: 24/24
 - Regression: `test-localization-az` 7/7, `test-optionc-api` 28/28, `test-multiuser-api` 41/41, `test-deploy-modes` 11/11, `test-terminal-runtime` 9/9, `test-az-ui` 38/38, `test-optionc-ui` 50/50, `test-v02-acp-manager` 9/9, `test-v02-filesystem-policy` 7/7, `test-v02-runtime-policy` 4/4, `test-v02-proxy-trust` 4/4, `test-v02-auth-hardening` 4/4.
 - Not rerun: `data/e2e-multiuser.mjs`, `data/test-legacy-smoke-isolated.mjs`, `data/ui-smoke.mjs`, container lifecycle tests. Live server on port 8787 still runs the process started before the v0.2 slices.
+
+## v0.2 MFA secret vault implementation update (2026-12-19, root agent)
+
+S-08 (TOTP secrets readable at rest) is partially mitigated:
+
+- Added `src/auth/secret-vault.mjs` (zero dependencies, node:crypto only): AES-256-GCM with random 12-byte IV, 16-byte auth tag and key-id AAD. Stored value format is `aeg1:<kid>:<iv>:<tag>:<ciphertext>` with base64url fields. Authenticated tampering, malformed envelopes and unknown key ids are rejected with structured codes.
+- Key sources in priority order: `AETHER_ENCRYPTION_KEY` (32 bytes base64/base64url/64 hex) with `AETHER_ENCRYPTION_KEY_ID` (default `v1`), optional `AETHER_ENCRYPTION_KEYS` JSON map for rotation with an active key id, or `AETHER_ENCRYPTION_KEY_FILE`. A key file inside `AETHER_DATA_DIR` is rejected (`SECRET_VAULT_KEY_LOCATION`). Non-production development may auto-generate a mode `600` key at `~/.aether/encryption.key` (outside the data dir); production never auto-generates and refuses MFA setup with HTTP 503 `MFA secret encryption is not configured`.
+- `POST /api/auth/mfa/enable` stores only the encrypted envelope in `users.json`. Login MFA, disable MFA and boot-time migration decrypt through the vault. Existing plaintext base32 secrets are migrated to encrypted envelopes at boot and during successful MFA verification. Rotation re-encrypts old key ids on migration/verification. A malformed or undecryptable secret fails MFA closed without logging secret material.
+- Production boot fails closed when an explicitly configured key is invalid or when MFA users exist without a usable key. Production boot without MFA users and without a key still starts, but MFA setup/enable is refused.
+- `/api/runtime/status` and all user serializers still omit `mfaSecret`; `users.json` remains mode `600` atomic writes.
+
+Remaining gaps:
+
+- The key must be isolated from the agent by deployment (separate env file/root-only file and, ideally, container/OS isolation). Until container isolation exists, a same-UID agent process with host filesystem access could still attempt to read the key file or process environment; this does not close S-08 completely.
+- No passphrase-protected KMS, no hardware-backed key, no encrypted backups procedure, no Argon2id, recovery codes or step-up reauthentication yet.
+- Production policy is verified with legacy-mode boot and MFA setup refusal; production multi-user still fails earlier on missing container isolation.
+
+Tests run after this update:
+
+- `tests/test-v02-secret-vault.mjs`: 6/6 (roundtrip/random IV, tamper/malformed/unknown key rejection, rotation and key ids, legacy migration, production fail-closed and dev key outside data dir, key validation/file location)
+- `tests/test-v02-mfa-vault-api.mjs`: 5/5 (encrypted storage assertion, encrypted challenge login, plaintext migration at boot, production MFA setup refusal, invalid production key boot failure)
+- Regression: `tests/test-localization-az.mjs` 7/7 (82/82 backend errors, 102 entries), `tests/test-v02-auth-hardening.mjs` 4/4, `tests/test-v02-acp-manager.mjs` 9/9, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41.

@@ -315,3 +315,19 @@ Tests executed after this update:
 - `tests/test-v02-auth-hardening.mjs`: 4/4
 
 Still not run or not implemented for this update: container execution/isolation on Linux (Docker/Podman unavailable here), `data/e2e-multiuser.mjs`, `data/test-legacy-smoke-isolated.mjs`, `data/ui-smoke.mjs`, PostgreSQL migration, OS-level ACL, TOTP encryption, strict CSRF, webhook dedup, SSE replay, budget reservation, validation pipeline, modular frontend, Monaco/CodeMirror, interactive terminal. No phase is marked PASS.
+
+## MFA secret vault verification addendum (2026-12-19, root agent)
+
+Implemented `src/auth/secret-vault.mjs`: AES-256-GCM authenticated encryption for MFA TOTP secrets, key-id envelope, key rotation support, production fail-closed MFA setup without a key, boot-time legacy plaintext migration and encrypted login/disable paths. `deploy/aether.env.example` documents `AETHER_ENCRYPTION_KEY`, `AETHER_ENCRYPTION_KEY_FILE`, `AETHER_ENCRYPTION_KEYS` and `AETHER_ENCRYPTION_KEY_ID`. `public/app.js` maps the new 503 error to Azerbaijani.
+
+Tests executed after this update:
+
+- `tests/test-v02-secret-vault.mjs`: 6/6
+- `tests/test-v02-mfa-vault-api.mjs`: 5/5
+- `tests/test-localization-az.mjs`: 7/7 (82/82 backend errors, 102 entries)
+- `tests/test-v02-auth-hardening.mjs`: 4/4
+- `tests/test-v02-acp-manager.mjs`: 9/9
+- `data/test-optionc-api.mjs`: 28/28
+- `data/test-multiuser-api.mjs`: 41/41
+
+Still not implemented or not verified: production multi-user boot (blocked on container isolation), OS-level key separation from a same-UID agent, Argon2id, recovery codes, step-up authentication, strict CSRF, webhook dedup, SSE replay, budget reservation, PostgreSQL migration, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, browser rerun after this vault slice. No phase is marked PASS.

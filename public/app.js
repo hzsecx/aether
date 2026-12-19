@@ -1368,6 +1368,7 @@ const SERVER_ERROR_AZ = {
   "request body too large": "Sorğu məzmunu çox böyükdür",
   "MFA is not available in legacy mode": "MFA köhnə rejimdə əlçatan deyil",
   "MFA is not enabled": "MFA aktiv deyil",
+  "MFA secret encryption is not configured": "MFA sirrinin şifrələnməsi konfiqurasiya edilməyib",
   "file too large": "Fayl çox böyükdür",
   "File is too large": "Fayl çox böyükdür",
   "Path not allowed": "Yol icazəli deyil",
