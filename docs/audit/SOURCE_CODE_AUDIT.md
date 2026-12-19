@@ -308,3 +308,12 @@ Not verified or not claimed:
 - `deploy/aether.env.example`: documented `AETHER_HEALTH_TOKEN`.
 - Added `docs/audit/HEALTH_ENDPOINTS.md` and `tests/test-v02-health.mjs`.
 - Limits: no external dependency probes, minimal summary public by default, no caching.
+
+## v0.2 emergency controls (2026-12-19)
+
+- `src/runtime/acp-manager.mjs`: `stopAll({ permanent = true })` returns `{ stopped }`; emergency calls use `{ permanent: false }` so runtimes can start again.
+- `server.mjs`: `EMERGENCY_FILE` path and persisted `emergencyState` helpers (`defaultEmergencyState`, `normalizeEmergencyState`, `saveEmergencyState`, `emergencySnapshot`, `emergencyRequestBlock`); `revokeSessionsWhere` helper; emergency endpoints and flag gates; step-up/admin-MFA coverage; severity map and audit/security events.
+- `src/auth/admin-mfa.mjs`: `/api/emergency` added to guarded prefixes.
+- `public/index.html`/`public/app.js`: "Fövqəladə" admin tab (`#admin-panel-emergency`), status renderer, action buttons, RECOVER confirmation, localized labels/errors, palette entry.
+- Added `docs/audit/EMERGENCY_CONTROLS.md`, `tests/test-v02-emergency.mjs`.
+- Limits: no break-glass recovery token/quorum, no per-project freeze, in-flight streams not cancelled, no UI confirm for every action.

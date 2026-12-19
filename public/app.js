@@ -1380,6 +1380,12 @@ const SERVER_ERROR_AZ = {
   "Audit checkpoint verification failed": "Audit checkpoint yoxlanılması uğursuz oldu",
   "Change approval has expired": "Dəyişiklik təsdiqinin müddəti bitib",
   "Approval signature is invalid": "Təsdiq imzası yanlışdır",
+  "Workspace is frozen": "İş sahəsi dondurulub",
+  "GitHub push is disabled": "GitHub push söndürülüb",
+  "AI access is disabled": "AI çıxışı söndürülüb",
+  "Lockdown mode is active": "Lockdown rejimi aktivdir",
+  "Invalid confirmation": "Yanlış təsdiq",
+  "You cannot suspend your own account": "Öz hesabınızı dayandıra bilməzsiniz",
   "MFA secret encryption is not configured": "MFA sirrinin şifrələnməsi konfiqurasiya edilməyib",
   "file too large": "Fayl çox böyükdür",
   "File is too large": "Fayl çox böyükdür",
@@ -1536,6 +1542,7 @@ function eventTypeLabel(type) {
   if (v.startsWith("auth.mfa")) return "MFA";
   if (v.startsWith("auth.password")) return "Şifrə dəyişikliyi";
   if (v.startsWith("auth.step_up")) return "Təkrar doğrulama";
+  if (v.startsWith("emergency.")) return "Fövqəladə vəziyyət";
   if (v.startsWith("security.session")) return "Təhlükəsizlik sessiyası";
   if (v.startsWith("workspace.")) return "İş sahəsi";
   if (v.startsWith("change.")) return "Dəyişiklik";
@@ -1564,6 +1571,15 @@ function auditActionLabel(action) {
     "auth.password.rehash": "Şifrə hash-i yeniləndi",
     "auth.step_up": "Təkrar doğrulama",
     "audit.checkpoint": "Audit anchor yaradıldı",
+    "emergency.lockdown": "Lockdown rejimi aktivləşdirildi",
+    "emergency.recover": "Fövqəladə vəziyyətdən bərpa",
+    "emergency.stop_agents": "Agentlər dayandırıldı",
+    "emergency.stop_runtimes": "Runtime-lar dayandırıldı",
+    "emergency.freeze_workspace": "İş sahəsi donduruldu",
+    "emergency.disable_github_push": "GitHub push söndürüldü",
+    "emergency.disable_ai": "AI çıxışı söndürüldü",
+    "emergency.suspend_user": "İstifadəçi dayandırıldı",
+    "emergency.revoke_sessions": "Sessiyalar ləğv edildi",
     "change.approve": "Dəyişiklik təsdiqləndi", "change.push": "Dəyişiklik göndərildi",
     "change.push_failed": "Dəyişiklik göndərilmədi", "change.reject": "Dəyişiklik rədd edildi",
     "change.validation_failed": "Dəyişiklik yoxlamadan keçmədi",
@@ -2275,7 +2291,7 @@ function closeAdminModal() {
 }
 
 async function setAdminTab(tab) {
-  const tabs = ["users", "projects", "changes", "audit", "security", "github", "usage", "system", "settings"];
+  const tabs = ["users", "projects", "changes", "audit", "security", "github", "usage", "system", "settings", "emergency"];
   adminTab = tabs.includes(tab) ? tab : "users";
   const map = {
     users: [el.adminTabUsers, el.adminPanelUsers],
@@ -2287,6 +2303,7 @@ async function setAdminTab(tab) {
     usage: [$("#admin-tab-usage"), $("#admin-panel-usage")],
     system: [$("#admin-tab-system"), $("#admin-panel-system")],
     settings: [$("#admin-tab-settings"), $("#admin-panel-settings")],
+    emergency: [$("#admin-tab-emergency"), $("#admin-panel-emergency")],
   };
   for (const key of tabs) {
     const [btn, panel] = map[key];
@@ -2306,8 +2323,66 @@ async function setAdminTab(tab) {
     else if (adminTab === "usage") await loadAdminUsage();
     else if (adminTab === "system") await loadAdminSystem();
     else if (adminTab === "settings") await loadAdminSystemSettings();
+    else if (adminTab === "emergency") await loadAdminEmergency();
   } catch (err) {
     toast(err.message || "Admin məlumatları yüklənmədi", true);
+  }
+}
+
+function renderAdminEmergency(data) {
+  const state = data?.state || data || {};
+  const box = $("#emergency-status");
+  if (!box) return;
+  const counts = state.acp?.counts || {};
+  box.textContent = `Lockdown: ${state.lockdown ? "aktiv" : "deaktiv"} · İş sahəsi: ${state.workspaceFrozen ? "dondurulub" : "açıq"} · GitHub push: ${state.githubPushDisabled ? "söndürülüb" : "aktiv"} · AI çıxışı: ${state.aiAccessDisabled ? "söndürülüb" : "aktiv"} · ACP runtime: ${counts.total ?? 0} · Aktiv sessiya: ${state.activeSessions ?? 0} · Dayandırılmış istifadəçi: ${state.suspendedUsers ?? 0}`;
+  box.classList.toggle("error", Boolean(state.lockdown));
+}
+
+async function loadAdminEmergency() {
+  const data = await api("/api/emergency/status");
+  renderAdminEmergency(data);
+}
+
+async function runEmergencyAction(action) {
+  if (action === "lockdown" && !window.confirm("Lockdown rejimi aktivləşdirilsin? Bütün sessiyalar (cari admin sessiyasından başqa) ləğv ediləcək.")) return;
+  const box = $("#emergency-status");
+  if (box) {
+    box.textContent = "Əməliyyat icra olunur…";
+    box.classList.remove("error");
+  }
+  try {
+    const data = await api(`/api/emergency/${action}`, { method: "POST", body: "{}" });
+    renderAdminEmergency(data.state || data);
+    toast("Fövqəladə əməliyyat icra olundu");
+  } catch (err) {
+    if (box) {
+      box.textContent = err.message || "Fövqəladə əməliyyat uğursuz oldu";
+      box.classList.add("error");
+    }
+  }
+}
+
+async function recoverEmergency() {
+  const box = $("#emergency-status");
+  const input = $("#emergency-recover-confirm");
+  const confirmation = input?.value || "";
+  if (confirmation.trim() !== "RECOVER") {
+    if (box) {
+      box.textContent = "Bərpa üçün RECOVER yazın";
+      box.classList.add("error");
+    }
+    return;
+  }
+  try {
+    const data = await api("/api/emergency/recover", { method: "POST", body: JSON.stringify({ confirmation: confirmation.trim() }) });
+    if (input) input.value = "";
+    renderAdminEmergency(data.state || data);
+    toast("Fövqəladə vəziyyətdən bərpa edildi");
+  } catch (err) {
+    if (box) {
+      box.textContent = err.message || "Bərpa uğursuz oldu";
+      box.classList.add("error");
+    }
   }
 }
 
@@ -5555,7 +5630,7 @@ function buildPaletteCommands() {
   add("open-workspace", "Əməliyyatlar", "İş sahəsini aç…", "Lokal qovluq və ya klon", "", () => openWorkspaceModal(), isAdmin());
   add("workspace-changes", "Əməliyyatlar", "İş sahəsi dəyişiklikləri…", "Fərqi nəzərdən keçir və təqdim et", "", () => { if (activeProjectId) openChangesModal(); else toast("Əvvəlcə layihə seçin", true); }, Boolean(activeProjectId));
   add("open-admin", "İdarəetmə", "İdarəetmə panelini aç", "İstifadəçilər, layihələr, rəylər…", "", () => openAdminModal(), isAdmin());
-  const adminPaletteTabs = { users: "İstifadəçilər", projects: "Layihələr", changes: "Rəylər", audit: "Audit", security: "Təhlükəsizlik", github: "GitHub", usage: "İstifadə", system: "Sistem", settings: "Sistem Tənzimləmələri" };
+  const adminPaletteTabs = { users: "İstifadəçilər", projects: "Layihələr", changes: "Rəylər", audit: "Audit", security: "Təhlükəsizlik", github: "GitHub", usage: "İstifadə", system: "Sistem", settings: "Sistem Tənzimləmələri", emergency: "Fövqəladə" };
   for (const tab of Object.keys(adminPaletteTabs)) {
     add(`admin-${tab}`, "İdarəetmə", `İdarəetmə · ${adminPaletteTabs[tab]}`, "İdarəetmə bölməsini aç", "", () => { openAdminModal(); setAdminTab(tab); }, isAdmin());
   }
@@ -7396,9 +7471,17 @@ function initFeatureUi() {
   });
   $("#notif-btn")?.addEventListener("click", () => switchView("notifications"));
 
-  for (const [id, tab] of [["#admin-tab-security", "security"], ["#admin-tab-github", "github"], ["#admin-tab-usage", "usage"], ["#admin-tab-system", "system"], ["#admin-tab-settings", "settings"]]) {
+  for (const [id, tab] of [["#admin-tab-security", "security"], ["#admin-tab-github", "github"], ["#admin-tab-usage", "usage"], ["#admin-tab-system", "system"], ["#admin-tab-settings", "settings"], ["#admin-tab-emergency", "emergency"]]) {
     $(id)?.addEventListener("click", () => setAdminTab(tab).catch(() => {}));
   }
+  $("#admin-panel-emergency")?.addEventListener("click", (event) => {
+    const actionBtn = event.target.closest("[data-emergency-action]");
+    if (actionBtn) {
+      runEmergencyAction(actionBtn.dataset.emergencyAction).catch(() => {});
+      return;
+    }
+    if (event.target.closest("#emergency-recover-btn")) recoverEmergency().catch(() => {});
+  });
   const debounce = (fn, ms) => {
     let t = null;
     return (...args) => {

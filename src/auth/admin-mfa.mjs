@@ -23,6 +23,7 @@ export function isAdminMfaGuardedRequest(method, pathname) {
   if (p === "/api/audit" || p.startsWith("/api/audit/")) return true;
   if (p.startsWith("/api/admin/")) return true;
   if (p.startsWith("/api/security/")) return true;
+  if (p === "/api/emergency" || p.startsWith("/api/emergency/")) return true;
   if (p.startsWith("/api/system/")) return true;
   if (p.startsWith("/api/github/")) return true;
   if (p === "/api/runtime/status") return true;

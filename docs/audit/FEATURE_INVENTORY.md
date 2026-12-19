@@ -274,3 +274,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Added operational `/health/live` and `/health/ready` endpoints with real checks (storage writable, audit chain, audit anchor when configured, MFA vault when required), optional token gating, and admin-only detailed checks. Tests: `tests/test-v02-health.mjs` 4/4.
 - Remaining gaps: no GitHub/AI/runtime probes in readiness, no cache, no deployment HEALTHCHECK sample, minimal public readiness reveals up/down state.
+
+## v0.2 emergency controls (2026-12-19)
+
+- Admin emergency panel and API (`/api/emergency/*`) provide idempotent stop agents/runtimes, freeze workspace, disable GitHub push, disable AI access, suspend user, revoke sessions, lockdown and RECOVER recovery with real enforcement, persistence, audit/security events, and step-up gating. Tests: `tests/test-v02-emergency.mjs` 6/6, browser `tests/test-v02-emergency-ui.mjs` 1/1, optionc-ui 50/50.
+- Remaining gaps: break-glass recovery token/quorum, lockdown read-only handling for non-admin GETs, per-project freeze, cancelling in-flight prompts on AI disable, confirm dialogs for all destructive actions.

@@ -509,8 +509,9 @@ export function createAcpManager({
     return { total: runtimes.size, alive, isolated, pending };
   }
 
-  function stopAll() {
-    stopped = true;
+  function stopAll({ permanent = true } = {}) {
+    if (permanent) stopped = true;
+    const count = runtimes.size;
     for (const runtime of [...runtimes.values()]) {
       runtime.dead = true;
       rejectPending(runtime, new AcpError("Aether shutting down", { code: "ACP_SHUTDOWN", runtimeId: runtime.id }));
@@ -531,6 +532,7 @@ export function createAcpManager({
     runtimes.clear();
     sessionRuntime.clear();
     defaultRuntime = null;
+    return { stopped: count };
   }
 
   return {

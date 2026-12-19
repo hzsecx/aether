@@ -551,6 +551,7 @@
           <button id="admin-tab-usage" class="modal-tab" type="button" role="tab" aria-selected="false">İstifadə</button>
           <button id="admin-tab-system" class="modal-tab" type="button" role="tab" aria-selected="false">Sistem</button>
           <button id="admin-tab-settings" class="modal-tab" type="button" role="tab" aria-selected="false">Sistem Tənzimləmələri</button>
+          <button id="admin-tab-emergency" class="modal-tab" type="button" role="tab" aria-selected="false">Fövqəladə</button>
         </div>
 
         <section id="admin-panel-users" class="modal-panel admin-panel" role="tabpanel" aria-labelledby="admin-tab-users">
@@ -675,6 +676,31 @@
 
         <section id="admin-panel-settings" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-settings">
           <div id="admin-settings"></div>
+        </section>
+
+        <section id="admin-panel-emergency" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-emergency">
+          <div class="ws-block">
+            <span class="ws-label">Fövqəladə nəzarət</span>
+            <p class="muted small">Kritik əməliyyatlar serverdə real vəziyyəti dəyişir, auditə və təhlükəsizlik hadisələrinə yazılır. MFA aktiv admin üçün təkrar doğrulama tələb olunur.</p>
+          </div>
+          <div id="emergency-status" class="ws-status" role="status" aria-live="polite">Yüklənir…</div>
+          <div class="ws-actions" style="flex-wrap: wrap; gap: 8px">
+            <button class="btn-ghost btn-sm" type="button" data-emergency-action="stop-agents">Agentləri dayandır</button>
+            <button class="btn-ghost btn-sm" type="button" data-emergency-action="stop-runtimes">Runtime-ları dayandır</button>
+            <button class="btn-ghost btn-sm" type="button" data-emergency-action="freeze-workspace">İş sahəsini dondur</button>
+            <button class="btn-ghost btn-sm" type="button" data-emergency-action="disable-github-push">GitHub push-u söndür</button>
+            <button class="btn-ghost btn-sm" type="button" data-emergency-action="disable-ai">AI çıxışını söndür</button>
+            <button class="btn-ghost btn-sm" type="button" data-emergency-action="revoke-sessions">Sessiyaları ləğv et</button>
+            <button class="btn-primary btn-sm" type="button" data-emergency-action="lockdown">Lockdown rejimi</button>
+          </div>
+          <div class="settings-note">İstifadəçini dayandırmaq üçün "İstifadəçilər" bölməsindən "Deaktiv et" əməliyyatından istifadə edin; həmin əməliyyat sessiyaları da ləğv edir.</div>
+          <div class="ws-field">
+            <label for="emergency-recover-confirm" class="field-label">Bərpa təsdiqi (RECOVER yazın)</label>
+            <input id="emergency-recover-confirm" class="ws-input ws-mono" type="text" autocomplete="off" spellcheck="false" placeholder="RECOVER" />
+          </div>
+          <div class="ws-actions">
+            <button id="emergency-recover-btn" class="btn-primary" type="button">Bərpa et</button>
+          </div>
         </section>
       </div>
     </div>

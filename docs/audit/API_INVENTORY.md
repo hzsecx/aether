@@ -281,6 +281,11 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - `GET /health/ready`: evaluates `storage_writable` (required), `audit_chain` (required), `audit_anchor` (required when `AETHER_AUDIT_ANCHOR_KEY`/fallback key configured, otherwise optional `configured:false`), `mfa_vault` (required in multi-user when admin MFA is required, otherwise optional). Returns `200` when ready or `503` when not ready with `{ ok, status: "ready"|"not_ready", timestamp, checks? }`.
 - Access: when `AETHER_HEALTH_TOKEN` is set, both endpoints require `X-Aether-Health-Token` or `Authorization: Bearer` and return `401 { error: "authentication required" }` otherwise; token-authorized calls receive full `checks`. Without a token, unauthenticated callers receive only `{ ok, status, timestamp }`; authenticated admins receive full `checks`.
 
+### Emergency control addendum (2026-12-19)
+
+- `GET /api/emergency/status` (admin): persisted flags/timestamps plus `acp`, `activeSessions`, `suspendedUsers`.
+- `POST /api/emergency/stop-agents`, `stop-runtimes`, `freeze-workspace`, `disable-github-push`, `disable-ai`, `suspend-user` (`{ userId }`), `revoke-sessions` (optional `{ userId }`), `lockdown`, `recover` (`{ confirmation: "RECOVER" }`): admin-only, idempotent, step-up required when admin MFA is active, covered by admin MFA guard. Flag gates return `423` with codes `WORKSPACE_FROZEN`, `GITHUB_PUSH_DISABLED`, `AI_ACCESS_DISABLED`, `LOCKDOWN_ACTIVE`. Errors: `400 Valid userId is required`, `404 user not found`, `400 You cannot suspend your own account`, `409` last-admin guard, `400 Invalid confirmation`.
+
 ## v0.2 validation approval binding API additions (2026-12-19)
 
 - `POST /api/change-requests/:id/approve`: verifies snapshot diff hash and stored validation report hash; on failure returns `409` with `"Change request snapshot integrity check failed"` or `"Validation report integrity check failed"`. Success response adds `approval: { approvedBy, approvedByUsername, approvedAt, diffHash, validationReportHash }`; audit `change.approve` detail adds `diffHash` and `validationReportHash`. Existing fields (`status`, `reviewedBy`, `reviewedAt`, `reviewComment`) stay.

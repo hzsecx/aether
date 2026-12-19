@@ -1063,6 +1063,7 @@ const USER_WORKSPACES_FILE = path.join(DATA_DIR, "user-workspaces.json");
 const CHANGE_REQUESTS_FILE = path.join(DATA_DIR, "change-requests.json");
 const CHANGE_REQUEST_SNAPSHOTS_DIR = path.join(DATA_DIR, "change-requests");
 const AUDIT_FILE = path.join(DATA_DIR, "audit.json");
+const EMERGENCY_FILE = path.join(DATA_DIR, "emergency.json");
 const AUDIT_CHECKPOINT_FILE = process.env.AETHER_AUDIT_ANCHOR_FILE
   ? path.resolve(process.env.AETHER_AUDIT_ANCHOR_FILE.trim())
   : path.join(DATA_DIR, "audit-checkpoints.json");
@@ -1229,6 +1230,91 @@ let usageStore = readJsonFile(USAGE_FILE, { records: [] });
 if (!usageStore || typeof usageStore !== "object" || !Array.isArray(usageStore.records)) {
   usageStore = { records: [] };
 }
+function defaultEmergencyState() {
+  return {
+    version: 1,
+    lockdown: false,
+    workspaceFrozen: false,
+    githubPushDisabled: false,
+    aiAccessDisabled: false,
+    updatedAt: null,
+    updatedBy: null,
+    lastLockdownAt: null,
+    lastStopAgentsAt: null,
+    lastStopRuntimesAt: null,
+    lastRecoveryAt: null,
+  };
+}
+function normalizeEmergencyState(raw) {
+  const base = defaultEmergencyState();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+  return {
+    ...base,
+    lockdown: raw.lockdown === true,
+    workspaceFrozen: raw.workspaceFrozen === true,
+    githubPushDisabled: raw.githubPushDisabled === true,
+    aiAccessDisabled: raw.aiAccessDisabled === true,
+    updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : null,
+    updatedBy: typeof raw.updatedBy === "string" ? raw.updatedBy : null,
+    lastLockdownAt: Number.isFinite(raw.lastLockdownAt) ? raw.lastLockdownAt : null,
+    lastStopAgentsAt: Number.isFinite(raw.lastStopAgentsAt) ? raw.lastStopAgentsAt : null,
+    lastStopRuntimesAt: Number.isFinite(raw.lastStopRuntimesAt) ? raw.lastStopRuntimesAt : null,
+    lastRecoveryAt: Number.isFinite(raw.lastRecoveryAt) ? raw.lastRecoveryAt : null,
+  };
+}
+let emergencyState = normalizeEmergencyState(readJsonFile(EMERGENCY_FILE, null));
+function saveEmergencyState() {
+  writeJsonAtomic(EMERGENCY_FILE, emergencyState);
+}
+function emergencySnapshot() {
+  return {
+    ok: true,
+    lockdown: emergencyState.lockdown,
+    workspaceFrozen: emergencyState.workspaceFrozen,
+    githubPushDisabled: emergencyState.githubPushDisabled,
+    aiAccessDisabled: emergencyState.aiAccessDisabled,
+    updatedAt: emergencyState.updatedAt,
+    updatedBy: emergencyState.updatedBy,
+    lastLockdownAt: emergencyState.lastLockdownAt,
+    lastStopAgentsAt: emergencyState.lastStopAgentsAt,
+    lastStopRuntimesAt: emergencyState.lastStopRuntimesAt,
+    lastRecoveryAt: emergencyState.lastRecoveryAt,
+    acp: acpManager.getStatus(),
+    activeSessions: webSessions.length,
+    suspendedUsers: users.filter((u) => u && u.active === false).length,
+  };
+}
+function emergencyRequestBlock(method, pathname, user) {
+  const m = String(method || "GET").toUpperCase();
+  const p = String(pathname || "");
+  if (m === "GET" || m === "HEAD" || m === "OPTIONS") return null;
+  const isAdmin = !MULTI_USER || user?.role === "admin";
+  if (emergencyState.lockdown && !isAdmin && !p.startsWith("/api/auth")) {
+    return { error: "Lockdown mode is active", code: "LOCKDOWN_ACTIVE" };
+  }
+  if (
+    emergencyState.aiAccessDisabled &&
+    ((p === "/api/sessions" && m === "POST") || /^\/api\/sessions\/[^/]+\/prompt$/.test(p))
+  ) {
+    return { error: "AI access is disabled", code: "AI_ACCESS_DISABLED" };
+  }
+  if (emergencyState.githubPushDisabled && /^\/api\/change-requests\/[^/]+\/push$/.test(p)) {
+    return { error: "GitHub push is disabled", code: "GITHUB_PUSH_DISABLED" };
+  }
+  if (
+    emergencyState.workspaceFrozen &&
+    (/^\/api\/projects\/[^/]+\/workspace(\/|$)/.test(p) ||
+      /^\/api\/projects\/[^/]+\/submit$/.test(p) ||
+      /^\/api\/workspaces\/(clone|reveal)$/.test(p) ||
+      /^\/api\/projects\/[^/]+\/terminal\/exec$/.test(p))
+  ) {
+    return { error: "Workspace is frozen", code: "WORKSPACE_FROZEN" };
+  }
+  if (emergencyState.lockdown && /^\/api\/projects\/[^/]+\/terminal\/exec$/.test(p)) {
+    return { error: "Lockdown mode is active", code: "LOCKDOWN_ACTIVE" };
+  }
+  return null;
+}
 let migratedMfaSecrets = false;
 for (const u of users) {
   if (!u || typeof u !== "object") continue;
@@ -1373,6 +1459,15 @@ const SECURITY_SEVERITY_BY_TYPE = {
   "auth.mfa.disabled": "warning",
   "auth.mfa.reset": "warning",
   "security.session.revoked": "warning",
+  "emergency.lockdown": "critical",
+  "emergency.recovered": "warning",
+  "emergency.agents_stopped": "warning",
+  "emergency.runtimes_stopped": "warning",
+  "emergency.workspace_frozen": "warning",
+  "emergency.github_push_disabled": "warning",
+  "emergency.ai_disabled": "warning",
+  "emergency.user_suspended": "warning",
+  "emergency.sessions_revoked": "warning",
 };
 function recordSecurityEvent(type, { req = null, userId = null, username = null, detail = null, severity = null } = {}) {
   const ip = req ? clientIp(req) : null;
@@ -2006,6 +2101,23 @@ function authenticate(req) {
 function hasFreshStepUp(req) {
   const at = req?.aetherSession?.stepUpAt;
   return typeof at === "number" && at > 0 && Date.now() - at < STEP_UP_TTL_MS;
+}
+function revokeSessionsWhere(predicate) {
+  let revoked = 0;
+  const remaining = [];
+  for (const entry of webSessions) {
+    if (predicate(entry)) {
+      revoked++;
+      closeSseClientsForTokenHash(entry.tokenHash);
+    } else {
+      remaining.push(entry);
+    }
+  }
+  if (revoked) {
+    webSessions = remaining;
+    saveWebSessions();
+  }
+  return revoked;
 }
 
 function auditAction(user, action, projectId = null, targetId = null, detail = null, req = null) {
@@ -3479,6 +3591,7 @@ async function handleApi(req, res, url) {
     !hasFreshStepUp(req) &&
     ((parts[1] === "users" && parts.length === 3 && (method === "PATCH" || method === "DELETE")) ||
       (parts[1] === "admin" && parts[2] === "settings" && method === "PUT") ||
+      (parts[1] === "emergency" && method !== "GET") ||
       (parts[1] === "change-requests" && parts.length === 4 && method === "POST" && ["approve", "reject", "push"].includes(parts[3])))
   ) {
     return json(res, 403, { error: "Step-up authentication required", code: "STEP_UP_REQUIRED" });
@@ -3496,6 +3609,174 @@ async function handleApi(req, res, url) {
   };
   const isLastActiveAdmin = (target) =>
     users.filter((u) => u.id !== target.id && u.role === "admin" && u.active !== false).length === 0;
+
+  const emergencyBlock = emergencyRequestBlock(method, url.pathname, user);
+  if (emergencyBlock) return json(res, 423, emergencyBlock);
+
+  // ---- Emergency controls --------------------------------------------------
+  if (parts[1] === "emergency") {
+    if (!isAdmin) return adminDenied();
+    if (parts[2] === "status" && parts.length === 3 && method === "GET") {
+      return json(res, 200, emergencySnapshot());
+    }
+    const emergencyAction = parts[2];
+    if (
+      parts.length === 3 &&
+      method === "POST" &&
+      [
+        "stop-agents",
+        "stop-runtimes",
+        "freeze-workspace",
+        "disable-github-push",
+        "disable-ai",
+        "suspend-user",
+        "revoke-sessions",
+        "lockdown",
+        "recover",
+      ].includes(emergencyAction)
+    ) {
+      const now = Date.now();
+      const body = await readBody(req);
+      if (emergencyAction === "stop-agents" || emergencyAction === "stop-runtimes") {
+        const result = acpManager.stopAll({ permanent: false });
+        const stopped = Number(result?.stopped) || 0;
+        const key = emergencyAction === "stop-agents" ? "lastStopAgentsAt" : "lastStopRuntimesAt";
+        emergencyState[key] = now;
+        emergencyState.updatedAt = now;
+        emergencyState.updatedBy = user.username;
+        saveEmergencyState();
+        const audit = emergencyAction === "stop-agents" ? "emergency.stop_agents" : "emergency.stop_runtimes";
+        const eventType = emergencyAction === "stop-agents" ? "emergency.agents_stopped" : "emergency.runtimes_stopped";
+        auditAction(user, audit, null, null, { stopped }, req);
+        recordSecurityEvent(eventType, { req, userId: user.id, username: user.username, detail: { stopped } });
+        return json(res, 200, { ok: true, changed: stopped > 0, stopped, state: emergencySnapshot() });
+      }
+      if (["freeze-workspace", "disable-github-push", "disable-ai"].includes(emergencyAction)) {
+        const def =
+          emergencyAction === "freeze-workspace"
+            ? { key: "workspaceFrozen", audit: "emergency.freeze_workspace", eventType: "emergency.workspace_frozen" }
+            : emergencyAction === "disable-github-push"
+              ? { key: "githubPushDisabled", audit: "emergency.disable_github_push", eventType: "emergency.github_push_disabled" }
+              : { key: "aiAccessDisabled", audit: "emergency.disable_ai", eventType: "emergency.ai_disabled" };
+        const changed = emergencyState[def.key] !== true;
+        if (changed) {
+          emergencyState[def.key] = true;
+          emergencyState.updatedAt = now;
+          emergencyState.updatedBy = user.username;
+          saveEmergencyState();
+        }
+        auditAction(user, def.audit, null, null, { changed }, req);
+        recordSecurityEvent(def.eventType, { req, userId: user.id, username: user.username, detail: { changed } });
+        return json(res, 200, { ok: true, changed, state: emergencySnapshot() });
+      }
+      if (emergencyAction === "suspend-user") {
+        const targetId = typeof body.userId === "string" ? body.userId.trim() : "";
+        if (!targetId) return json(res, 400, { error: "Valid userId is required" });
+        const target = users.find((u) => u.id === targetId);
+        if (!target) return json(res, 404, { error: "user not found" });
+        if (target.id === user.id) return json(res, 400, { error: "You cannot suspend your own account" });
+        if (target.role === "admin" && target.active !== false && isLastActiveAdmin(target)) {
+          return json(res, 409, { error: "Cannot demote or deactivate the last active admin" });
+        }
+        const changed = target.active !== false;
+        if (changed) {
+          target.active = false;
+          target.updatedAt = now;
+          saveUsers();
+        }
+        const revoked = revokeSessionsWhere((entry) => entry.userId === target.id);
+        clearChallengesForUser(target.id);
+        auditAction(user, "emergency.suspend_user", null, target.id, { username: target.username, changed, sessionsRevoked: revoked }, req);
+        recordSecurityEvent("emergency.user_suspended", {
+          req,
+          userId: user.id,
+          username: user.username,
+          detail: { targetUserId: target.id, targetUsername: target.username, changed, sessionsRevoked: revoked },
+        });
+        return json(res, 200, { ok: true, changed, suspended: true, userId: target.id, sessionsRevoked: revoked, state: emergencySnapshot() });
+      }
+      if (emergencyAction === "revoke-sessions") {
+        const targetId = typeof body.userId === "string" ? body.userId.trim() : "";
+        let target = null;
+        let revoked = 0;
+        if (targetId) {
+          target = users.find((u) => u.id === targetId);
+          if (!target) return json(res, 404, { error: "user not found" });
+          revoked = revokeSessionsWhere((entry) => entry.userId === target.id);
+          clearChallengesForUser(target.id);
+        } else {
+          const token = parseCookies(req).aether_session;
+          const keepHash = token ? sha256Hex(token) : null;
+          revoked = revokeSessionsWhere((entry) => !keepHash || entry.tokenHash !== keepHash);
+          mfaChallenges.clear();
+        }
+        auditAction(user, "emergency.revoke_sessions", null, target?.id || null, {
+          sessionsRevoked: revoked,
+          scope: targetId ? "user" : "all_except_current",
+        }, req);
+        recordSecurityEvent("emergency.sessions_revoked", {
+          req,
+          userId: user.id,
+          username: user.username,
+          detail: { sessionsRevoked: revoked, targetUserId: target?.id || null },
+        });
+        return json(res, 200, { ok: true, changed: revoked > 0, revokedSessions: revoked, state: emergencySnapshot() });
+      }
+      if (emergencyAction === "lockdown") {
+        const wasLockdown = emergencyState.lockdown === true;
+        emergencyState.lockdown = true;
+        emergencyState.workspaceFrozen = true;
+        emergencyState.githubPushDisabled = true;
+        emergencyState.aiAccessDisabled = true;
+        emergencyState.lastLockdownAt = now;
+        emergencyState.updatedAt = now;
+        emergencyState.updatedBy = user.username;
+        saveEmergencyState();
+        const stopResult = acpManager.stopAll({ permanent: false });
+        const stopped = Number(stopResult?.stopped) || 0;
+        const token = parseCookies(req).aether_session;
+        const keepHash = token ? sha256Hex(token) : null;
+        const revoked = revokeSessionsWhere((entry) => !keepHash || entry.tokenHash !== keepHash);
+        mfaChallenges.clear();
+        auditAction(user, "emergency.lockdown", null, null, { changed: !wasLockdown, stopped, sessionsRevoked: revoked }, req);
+        recordSecurityEvent("emergency.lockdown", {
+          req,
+          userId: user.id,
+          username: user.username,
+          severity: "critical",
+          detail: { stoppedAgents: stopped, sessionsRevoked: revoked, changed: !wasLockdown },
+        });
+        return json(res, 200, { ok: true, changed: !wasLockdown, stopped, sessionsRevoked: revoked, state: emergencySnapshot() });
+      }
+      if (emergencyAction === "recover") {
+        const confirmation = typeof body.confirmation === "string" ? body.confirmation.trim() : "";
+        if (confirmation !== "RECOVER") return json(res, 400, { error: "Invalid confirmation" });
+        const changed =
+          emergencyState.lockdown ||
+          emergencyState.workspaceFrozen ||
+          emergencyState.githubPushDisabled ||
+          emergencyState.aiAccessDisabled;
+        if (changed) {
+          emergencyState.lockdown = false;
+          emergencyState.workspaceFrozen = false;
+          emergencyState.githubPushDisabled = false;
+          emergencyState.aiAccessDisabled = false;
+          emergencyState.lastRecoveryAt = now;
+          emergencyState.updatedAt = now;
+          emergencyState.updatedBy = user.username;
+          saveEmergencyState();
+        }
+        auditAction(user, "emergency.recover", null, null, { changed }, req);
+        recordSecurityEvent("emergency.recovered", {
+          req,
+          userId: user.id,
+          username: user.username,
+          detail: { changed },
+        });
+        return json(res, 200, { ok: true, changed, state: emergencySnapshot() });
+      }
+    }
+  }
 
   // ---- Users ---------------------------------------------------------------
   if (parts[1] === "users") {

@@ -181,6 +181,9 @@ try {
     const blockedSettings = await req(base, admin, "PUT", "/api/admin/settings", {});
     assert.equal(blockedSettings.status, 403);
     assert.equal(blockedSettings.data.code, "STEP_UP_REQUIRED");
+    const blockedEmergency = await req(base, admin, "POST", "/api/emergency/disable-ai", {});
+    assert.equal(blockedEmergency.status, 403, JSON.stringify(blockedEmergency.data));
+    assert.equal(blockedEmergency.data.code, "STEP_UP_REQUIRED");
     const listUsers = await req(base, admin, "GET", "/api/users");
     assert.equal(listUsers.status, 200);
     const status = await req(base, admin, "GET", "/api/auth/status");

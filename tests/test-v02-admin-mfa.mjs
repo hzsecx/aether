@@ -166,6 +166,8 @@ try {
       ["GET", "/api/admin/settings"],
       ["GET", "/api/security/events"],
       ["GET", "/api/security/sessions"],
+      ["GET", "/api/emergency/status"],
+      ["POST", "/api/emergency/lockdown"],
       ["GET", "/api/system/metrics"],
       ["GET", "/api/github/status"],
       ["GET", "/api/runtime/status"],

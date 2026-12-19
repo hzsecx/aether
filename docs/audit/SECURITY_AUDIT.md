@@ -642,6 +642,14 @@ Tests executed after this update:
 - Tests: `tests/test-v02-health.mjs` 4/4 (helper unit tests, public minimal/admin detailed, audit tamper returns 503, health-token gating).
 - Limits: does not probe GitHub/AI/container runtime services; public minimal readiness still reveals up/down state; no deployment HEALTHCHECK examples; no caching.
 
+## v0.2 emergency controls (2026-12-19, root agent)
+
+- Added persisted emergency state (`emergency.json`) and admin endpoints: `GET /api/emergency/status`; `POST` `stop-agents`, `stop-runtimes`, `freeze-workspace`, `disable-github-push`, `disable-ai`, `suspend-user`, `revoke-sessions`, `lockdown`, `recover` (`RECOVER` confirmation). Admin-only, idempotent, step-up gated for MFA admins, and covered by the admin MFA guard.
+- Real enforcement: ACP `stopAll({ permanent: false })` terminates runtimes and allows later restart; workspace freeze blocks workspace/file/submit/clone/reveal/terminal writes (`423 WORKSPACE_FROZEN`); push disable blocks push (`423 GITHUB_PUSH_DISABLED`); AI disable blocks new sessions/prompts (`423 AI_ACCESS_DISABLED`); lockdown blocks non-admin API mutations (`423 LOCKDOWN_ACTIVE`), stops runtimes, revokes all other sessions and MFA challenges while retaining current admin access; suspend deactivates user and revokes sessions; recovery clears flags without reactivating users or restoring sessions.
+- Audit/security events cover every action; lockdown event severity is `critical`. Admin UI adds "Fövqəladə" tab with localized controls.
+- Tests: `tests/test-v02-emergency.mjs` 6/6, browser `tests/test-v02-emergency-ui.mjs` 1/1; `tests/test-v02-step-up.mjs` adds `403 STEP_UP_REQUIRED` for emergency action; `tests/test-v02-admin-mfa.mjs` path matrix adds emergency endpoints; regressions localization 7/7, optionc-api 28/28, acp-manager 9/9, optionc-ui 50/50.
+- Limits: recovery requires current admin session (no break-glass token/quorum), non-admin GET reads remain open during lockdown, no per-project freeze granularity, in-flight prompts are not cancelled when AI is disabled, UI confirmation only for lockdown.
+
 Remaining gaps: approvals remain mutable JSON records (signed/expiring, not append-only), no separate report artifact, execution-dependent validation checks skipped.
 
 ## v0.2 Argon2id password hashing update (2026-12-19, root agent)
