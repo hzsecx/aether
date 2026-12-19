@@ -17,6 +17,23 @@
   `/api/users`, `/api/projects`, `/api/change-requests`, `/api/audit`,
   `/api/security/sessions` and `/api/system/metrics`. Missing APIs show an
   honest unavailable label, not invented values.
+- `/admin/users/:id` renders a real read-only user detail page: profile,
+  role/status/MFA, token and cost limits, monthly usage from `/api/usage`,
+  and per-project path/deny permissions aggregated through
+  `/api/projects/:id/permissions`. Missing users show an honest not-found
+  state. User list rows include `Detallar` links to the route.
+- `/admin/projects/:id`, `/admin/projects/:id/members` and
+  `/admin/projects/:id/permissions` render real project detail pages with
+  repo metadata, workspace readiness, member summaries and path/deny rule
+  chips. Missing projects show an honest not-found state. Project list rows
+  include `Detallar` links and detail subnavigation updates the URL through
+  history navigation.
+- Permission detail pages are read-only and link back to the existing
+  Layihələr management form; they do not invent inline editing.
+- Security event details format structured objects as compact JSON through
+  `public/admin-detail.js` (`formatStructuredDetail`, `eventDetailText`),
+  fixing the previous `[object Object]` output in collapsed and expanded
+  security event views and in security search.
 - Direct URLs such as `/admin/projects` and `/admin/usage` open the Admin
   Center workspace on the matching section.
 - Section clicks push canonical section URLs. Browser Back/Forward switches
@@ -47,13 +64,22 @@
 
 - `tests/test-v03-router.mjs`: 6 checks. Covers normalization, matching,
   router history/popstate, Admin Center page metadata, pending routes,
-  overview/primary action integration and server SPA fallback.
-- `tests/test-v03-admin-route-ui.mjs`: 17 browser checks at 1440x900 and
+  detail route integration and server SPA fallback.
+- `tests/test-v03-admin-detail.mjs`: 11 checks for detail route parsing,
+  malformed encodings, structured detail/JSON/circular formatting and pure
+  real-data user/project summaries.
+- `tests/test-v03-admin-route-ui.mjs`: 18 browser checks at 1440x900 and
   390x844. Covers deep links, full application shell/sidebar dimensions,
   route-backed section switches, primary action behavior, overview KPI cards
-  and quick links, pending route page, Back/Forward, close/reopen, nested
-  project URLs and mobile shell overflow. Uses isolated temp data and
-  separate ports.
+  and quick links, pending route page, honest missing-resource states for
+  detail URLs, Back/Forward, close/reopen and mobile shell overflow.
+- `tests/test-v03-admin-detail-ui.mjs`: 11 seeded browser checks covering
+  real user detail, project overview/members/permissions details, member to
+  user route round-trips, structured security detail rendering without
+  `[object Object]` and mobile detail overflow.
+- `tests/test-v03-admin-guard-ui.mjs`: 11 multi-user browser checks covering
+  setup, developer admin-control hiding, non-admin `/admin/users` redirect,
+  admin deep links and route survival after reload.
 
 ## Remaining FAZ 03 work
 
@@ -62,9 +88,8 @@
   tests while visually and behaviorally acting as a full-screen application
   workspace. Semantic ARIA migration belongs to the accessibility phase.
 - Section panels remain in one HTML document with route-aware visibility.
-  Independent per-page modules/data loaders and list/detail pages for
-  `/admin/users/:id` and `/admin/projects/:id/members|permissions` are not
-  implemented yet; those nested URLs currently open the closest list section.
+  Independent per-page modules are still pending; detail pages are read-only
+  and permission editing remains in the Layihələr section.
 - Teams, invitations and provider pages are pending placeholders. Visual
   permission explorer, provider connections, GitHub connection pages and
   invitation onboarding remain separate later phases.

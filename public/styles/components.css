@@ -602,6 +602,21 @@ body.admin-open { overflow: hidden; }
 }
 .admin-quick-btn:hover { border-color: var(--accent-border); background: var(--bg-hover); }
 .admin-quick-btn span { color: var(--faint); font-size: 11px; font-weight: 400; }
+.admin-detail-content { display: flex; flex-direction: column; gap: var(--space-4); }
+.admin-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); align-items: start; }
+.admin-detail-span { grid-column: 1 / -1; }
+.admin-detail-list { display: flex; flex-direction: column; gap: 8px; }
+.admin-detail-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--bg-elevated); min-width: 0; }
+.admin-detail-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.admin-detail-row { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.admin-detail-row > .muted { flex: 0 0 118px; }
+.admin-detail-row > span:last-child { flex: 1 1 220px; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.admin-detail-row-between { justify-content: space-between; }
+.admin-detail-code { display: inline-block; max-width: 100%; padding: 2px 6px; border: 1px solid var(--line-subtle); border-radius: 5px; background: var(--bg-input); color: var(--text-2); font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+.admin-detail-nav { display: flex; gap: 4px; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.admin-detail-nav-item { padding: 6px 10px; border: 1px solid transparent; border-radius: var(--radius-btn); background: transparent; color: var(--muted); font-size: var(--font-meta); font-weight: 550; }
+.admin-detail-nav-item:hover { color: var(--text); background: var(--bg-hover); }
+.admin-detail-nav-item.active { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border); }
 @media (max-width: 860px) {
   .admin-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .admin-sidebar {
@@ -625,4 +640,6 @@ body.admin-open { overflow: hidden; }
   .admin-heading h2 { font-size: 17px; }
   .admin-content { padding: 14px 14px 24px; }
   #admin-panel-changes .admin-changes-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .admin-detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .admin-detail-row > .muted { flex-basis: 100%; }
 }

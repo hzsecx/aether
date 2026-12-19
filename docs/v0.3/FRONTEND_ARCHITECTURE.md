@@ -38,10 +38,18 @@ Additional extracted modules:
     remain in control of UI updates and avoid duplicate route handlers.
 - `public/admin-routes.js`
   - Metadata for the ten existing Admin Center sections.
-  - Maps `/admin`, section paths, compatibility aliases and nested project or
-    user paths to the closest existing section tab.
+  - Maps `/admin`, section paths, compatibility aliases and user/project
+    detail paths to their Admin Center pages.
   - `resolveAdminRoute()` reports the tab, canonical path, title and nested
     params for URL-backed navigation.
+- `public/admin-detail.js`
+  - `parseAdminDetailRoute()` parses `/admin/users/:id` and
+    `/admin/projects/:id[/members|/permissions]`.
+  - `formatStructuredDetail()` and `eventDetailText()` turn structured
+    security/audit details into readable compact JSON, including circular
+    fallbacks, without `[object Object]`.
+  - `userDetailView()` and `projectDetailView()` build pure real-data summaries
+    for detail pages without inventing ownership or members.
 
 `public/app.js` still contains the rest of the application and remains large.
 Future phases will continue extracting modules incrementally with regression
@@ -53,7 +61,8 @@ The plan lists layout, router, API client, auth state, GitHub connections,
 pickers, invitations, permission tree, user management, admin center, command
 policy/palette, model picker, workspace launcher, notification center, composer
 and runtime status modules. `layout-controller`, `api-client`,
-`command-policy`, `router` and `admin-routes` are implemented so far.
+`command-policy`, `router`, `admin-routes` and `admin-detail` are implemented
+so far.
 
 ## Rules kept
 

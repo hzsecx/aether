@@ -79,7 +79,7 @@ check("router pushes, replaces and resolves popstate navigation", () => {
 
 check("admin route helpers map all ten tabs and canonical URLs", () => {
   assert.equal(ADMIN_TABS.length, 10);
-  assert.equal(ADMIN_PAGES.length, 12);
+  assert.equal(ADMIN_PAGES.length, 14);
   for (const tab of ADMIN_TABS) {
     assert.equal(adminTabFromPath(adminPathForTab(tab)), tab);
   }
@@ -97,9 +97,16 @@ check("admin route helpers map all ten tabs and canonical URLs", () => {
   assert.equal(resolveAdminRoute("/admin/invitations").pending, true);
   assert.equal(resolveAdminRoute("/admin/providers").pending, true);
   const nested = resolveAdminRoute("/admin/projects/abc/permissions");
-  assert.equal(nested.tab, "projects");
+  assert.equal(nested.tab, "project-detail");
   assert.equal(nested.nested, true);
   assert.deepEqual(nested.params, { id: "abc", section: "permissions" });
+  assert.deepEqual(nested.resource, { kind: "project", id: "abc", section: "permissions" });
+  assert.equal(resolveAdminRoute("/admin/projects/abc").tab, "project-detail");
+  assert.equal(resolveAdminRoute("/admin/projects/abc/members").tab, "project-detail");
+  const userDetail = resolveAdminRoute("/admin/users/user-123");
+  assert.equal(userDetail.tab, "user-detail");
+  assert.deepEqual(userDetail.params, { id: "user-123" });
+  assert.equal(userDetail.primary.action, "goto-users");
   for (const page of ADMIN_PAGES) {
     const meta = ADMIN_PAGE_META[page];
     assert.ok(meta.title && meta.subtitle && meta.primary?.label && meta.primary?.action, page);
@@ -118,6 +125,11 @@ check("admin modal integrates router, breadcrumbs and history-backed tab changes
   assert.doesNotMatch(app, /const tabs = \["users"/);
   assert.match(app, /async function loadAdminOverview\(\)/);
   assert.match(app, /async function runAdminPrimaryAction\(\)/);
+  assert.match(app, /async function loadAdminUserDetail\(\)/);
+  assert.match(app, /async function loadAdminProjectDetail\(\)/);
+  assert.match(app, /eventDetailText\(e\)/);
+  assert.match(app, /formatStructuredDetail\(e\.detail\)/);
+  assert.doesNotMatch(app, /escapeHtml\(e\.detail \|\|/);
   const html = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
   assert.match(html, /id="admin-tab-overview"/);
   assert.match(html, /id="admin-panel-overview"/);
@@ -125,6 +137,8 @@ check("admin modal integrates router, breadcrumbs and history-backed tab changes
   assert.match(html, /id="admin-page-subtitle"/);
   assert.match(html, /class="admin-shell"/);
   assert.match(html, /class="admin-sidebar"/);
+  assert.match(html, /id="admin-panel-user-detail"/);
+  assert.match(html, /id="admin-panel-project-detail"/);
 });
 
 await checkAsync("server serves SPA HTML for admin deep links while keeping API and asset 404s", async () => {

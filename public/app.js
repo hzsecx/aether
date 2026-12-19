@@ -6,6 +6,7 @@ import { createApiClient } from "./api-client.js";
 import { filterRuntimeCommands, runtimeCommandGroup } from "./command-policy.js";
 import { createRouter } from "./router.js";
 import { ADMIN_PAGES, ADMIN_PAGE_META, adminPathForTab, resolveAdminRoute } from "./admin-routes.js";
+import { eventDetailText, formatStructuredDetail, parseAdminDetailRoute, projectDetailView, userDetailView } from "./admin-detail.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -2378,6 +2379,8 @@ async function setAdminTab(tab, { fromRoute = false, title = null, subtitle = nu
   const map = {
     overview: [el.adminTabOverview, el.adminPanelOverview],
     pending: [null, $("#admin-panel-pending")],
+    "user-detail": [null, $("#admin-panel-user-detail")],
+    "project-detail": [null, $("#admin-panel-project-detail")],
     users: [el.adminTabUsers, el.adminPanelUsers],
     projects: [el.adminTabProjects, el.adminPanelProjects],
     changes: [el.adminTabChanges, el.adminPanelChanges],
@@ -2407,6 +2410,8 @@ async function setAdminTab(tab, { fromRoute = false, title = null, subtitle = nu
   try {
     if (adminTab === "overview") await loadAdminOverview();
     else if (adminTab === "pending") renderAdminPending();
+    else if (adminTab === "user-detail") await loadAdminUserDetail();
+    else if (adminTab === "project-detail") await loadAdminProjectDetail();
     else if (adminTab === "users") await loadAdminUsers();
     else if (adminTab === "projects") await loadAdminProjects();
     else if (adminTab === "changes") await loadAdminChanges();
@@ -2535,6 +2540,7 @@ async function runAdminPrimaryAction() {
   try {
     if (action === "goto-changes") await setAdminTab("changes");
     else if (action === "goto-users") await setAdminTab("users");
+    else if (action === "goto-projects") await setAdminTab("projects");
     else if (action === "focus-new-user") focusField("#new-user-username");
     else if (action === "focus-new-project") focusField("#new-project-name");
     else if (action === "refresh-changes") await loadAdminChanges();
@@ -2548,6 +2554,284 @@ async function runAdminPrimaryAction() {
   } catch (err) {
     toast(err.message || "Admin əməliyyatı uğursuz oldu", true);
   }
+}
+
+function updateAdminDetailHeading(label, subtitle = null, crumb = label) {
+  const heading = $("#admin-modal-title");
+  if (heading) heading.textContent = label;
+  const crumbNode = $("#admin-breadcrumb-current");
+  if (crumbNode) crumbNode.textContent = crumb;
+  if (el.adminPageSubtitle && subtitle !== null) el.adminPageSubtitle.textContent = subtitle;
+  document.title = `${label} · Aether Admin Center`;
+}
+
+function navigateAdminPath(path) {
+  const raw = String(path || "");
+  const match = resolveAdminRoute(raw);
+  if (!match) {
+    toast("Admin route tanınmadı", true);
+    return;
+  }
+  appRouter.navigate(raw);
+  adminTab = match.tab;
+  applyAdminRoute({ path: match.path });
+}
+
+function adminDetailPathList(values) {
+  const list = Array.isArray(values) ? values.filter((v) => v != null && String(v) !== "") : [];
+  if (!list.length) return `<span class="muted small">—</span>`;
+  return list.map((v) => `<code class="admin-detail-code">${escapeHtml(String(v))}</code>`).join(" ");
+}
+
+async function loadAdminUserDetail() {
+  const root = $("#admin-user-detail");
+  if (!root) return;
+  const detail = parseAdminDetailRoute(window.location.pathname);
+  if (!detail || detail.kind !== "user") {
+    root.innerHTML = `<div class="empty-state-sm">İstifadəçi detalı üçün route tanınmadı.</div>`;
+    return;
+  }
+  const expectedPath = window.location.pathname;
+  root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+  const month = currentMonth();
+  const [usersR, projectsR, changesR, usageR] = await Promise.allSettled([
+    api("/api/users"),
+    api("/api/projects"),
+    api("/api/change-requests"),
+    api(`/api/usage?month=${encodeURIComponent(month)}&userId=${encodeURIComponent(detail.id)}`),
+  ]);
+  if (window.location.pathname !== expectedPath || adminTab !== "user-detail") return;
+  if (usersR.status === "rejected") {
+    updateAdminDetailHeading("İstifadəçi detalı", "İstifadəçi məlumatları əlçatan deyil.", "İstifadəçi detalı");
+    root.innerHTML = `<div class="unavailable-state"><div class="state-title">İstifadəçi məlumatları əlçatan deyil</div><div>${escapeHtml(usersR.reason?.message || "İstifadəçilər yüklənmədi")}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-route="users">İstifadəçilərə qayıt</button></div></div>`;
+    return;
+  }
+  const users = Array.isArray(usersR.value) ? usersR.value : [];
+  const user = users.find((u) => u.id === detail.id);
+  if (!user) {
+    updateAdminDetailHeading("İstifadəçi tapılmadı", `“${detail.id}” ID-si ilə istifadəçi tapılmadı.`, "İstifadəçi tapılmadı");
+    root.innerHTML = `<div class="unavailable-state"><div class="state-title">İstifadəçi tapılmadı</div><div class="muted small">ID: ${escapeHtml(detail.id)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-route="users">İstifadəçilərə qayıt</button></div></div>`;
+    return;
+  }
+  const projects = projectsR.status === "fulfilled" && Array.isArray(projectsR.value) ? projectsR.value : [];
+  const changes = changesR.status === "fulfilled" && Array.isArray(changesR.value) ? changesR.value : [];
+  let permissions = [];
+  let permissionFailures = 0;
+  if (projects.length) {
+    const permissionResults = await Promise.allSettled(
+      projects.map((p) => api(`/api/projects/${encodeURIComponent(p.id)}/permissions`)),
+    );
+    permissionResults.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        const entries = Array.isArray(result.value) ? result.value : [];
+        for (const entry of entries) permissions.push({ ...entry, projectId: entry.projectId || projects[index].id });
+      } else {
+        permissionFailures++;
+      }
+    });
+  }
+  if (window.location.pathname !== expectedPath || adminTab !== "user-detail") return;
+  const view = userDetailView({ user, users, permissions, projects, changes });
+  updateAdminDetailHeading(view.username, `${roleLabel(view.role)} · ${view.active ? "aktiv" : "deaktiv"}`, view.username);
+
+  const roleBadge = view.role === "admin" ? `<span class="badge badge-info">${escapeHtml(roleLabel(view.role))}</span>` : `<span class="badge">${escapeHtml(roleLabel(view.role))}</span>`;
+  const statusBadge = view.active ? `<span class="badge badge-ok">aktiv</span>` : `<span class="badge badge-warn">deaktiv</span>`;
+  const mfaBadge = view.mfaEnabled ? `<span class="badge badge-ok">aktiv</span>` : `<span class="badge badge-warn">aktiv deyil</span>`;
+  const kpis = [
+    adminOverviewKpi("İcazəli layihələr", view.accessibleProjectCount, `${view.permissionEntries.length} icazə qeydi`),
+    adminOverviewKpi("Gözləyən rəylər", view.pendingChangeCount, "bu istifadəçinin sorğuları"),
+    adminOverviewKpi("MFA", view.mfaEnabled ? "aktiv" : "deyil", view.mfaEnabled ? "TOTP qorunur" : "TOTP aktiv edilməyib"),
+    adminOverviewKpi("Status", view.active ? "aktiv" : "deaktiv", view.lastLoginAt ? `son giriş ${formatTimestamp(view.lastLoginAt)}` : "son giriş yoxdur"),
+  ].join("");
+
+  const usageRow = usageR.status === "fulfilled" && Array.isArray(usageR.value?.users)
+    ? usageR.value.users.find((row) => row.userId === detail.id)
+    : null;
+  const usageError = usageR.status === "rejected"
+    ? usageR.reason?.message || "İstifadə məlumatı yüklənmədi"
+    : usageR.status === "fulfilled" && !usageRow
+      ? "Bu ay üçün istifadə qeydi tapılmadı"
+      : "";
+  const tokenLimit = usageRow?.limit?.aiMonthlyTokenLimit ?? user.aiMonthlyTokenLimit ?? null;
+  const costLimit = usageRow?.limit?.aiMonthlyCostLimit ?? user.aiMonthlyCostLimit ?? null;
+  const usageHtml = usageRow
+    ? `<div class="system-grid">
+        <div class="system-card">
+          <div class="system-kv"><span>Cəmi token</span><span>${escapeHtml(formatNumber(usageRow.totalTokens || 0))}</span></div>
+          <div class="system-kv"><span>Sorğular</span><span>${escapeHtml(String(usageRow.requests || 0))}</span></div>
+          <div class="system-kv"><span>Giriş / çıxış</span><span>${escapeHtml(formatNumber(usageRow.inputTokens || 0))} / ${escapeHtml(formatNumber(usageRow.outputTokens || 0))}</span></div>
+          <div class="system-kv"><span>Keş oxuma / yazma</span><span>${escapeHtml(formatNumber(usageRow.cachedReadTokens || 0))} / ${escapeHtml(formatNumber(usageRow.cachedWriteTokens || 0))}</span></div>
+        </div>
+        <div class="system-card">
+          <div class="system-kv"><span>Ay</span><span>${escapeHtml(usageRow.month || month)}</span></div>
+          <div class="system-kv"><span>Təxmini xərc</span><span>${usageRow.costUsd != null ? escapeHtml(fmtUsd(usageRow.costUsd)) : "—"}</span></div>
+          <div class="system-kv"><span>Token limiti</span><span>${tokenLimit != null ? escapeHtml(formatNumber(tokenLimit)) : "təyin edilməyib"}</span></div>
+          <div class="system-kv"><span>Xərc limiti</span><span>${costLimit != null ? escapeHtml(fmtUsd(costLimit)) : "təyin edilməyib"}</span></div>
+        </div>
+      </div>`
+    : `<div class="empty-state-sm">${escapeHtml(usageError || "Bu ay üçün istifadə məlumatı yoxdur.")}</div>`;
+
+  const permissionsHtml = view.permissionEntries.length
+    ? `<div class="admin-detail-list">${view.permissionEntries.map((entry) => `<div class="admin-detail-card">
+        <div class="admin-detail-card-head">
+          <strong>${escapeHtml(entry.projectName || entry.projectId)}</strong>
+          <button class="btn-ghost btn-sm" type="button" data-admin-path="/admin/projects/${encodeURIComponent(entry.projectId)}/permissions">Layihə icazələri</button>
+        </div>
+        <div class="admin-detail-row"><span class="muted small">İcazəli yollar</span><span>${adminDetailPathList(entry.paths)}</span></div>
+        <div class="admin-detail-row"><span class="muted small">Qadağan yollar</span><span>${adminDetailPathList(entry.denyPaths)}</span></div>
+      </div>`).join("")}</div>`
+    : `<div class="empty-state-sm">${permissionFailures ? "Layihə icazələri yüklənmədi." : "Bu istifadəçi üçün yol icazəsi qeydə alınmayıb."}</div>`;
+
+  root.innerHTML = `<div class="admin-detail-content">
+    <div class="kpi-strip">${kpis}</div>
+    <div class="admin-detail-grid">
+      <div class="card">
+        <div class="overview-panel-head"><h2>Profil</h2><button class="btn-ghost btn-sm" type="button" data-admin-route="users">İstifadəçilər siyahısı</button></div>
+        <div class="system-grid">
+          <div class="system-card">
+            <div class="system-kv"><span>İstifadəçi adı</span><span>${escapeHtml(view.username)} ${roleBadge} ${statusBadge}</span></div>
+            <div class="system-kv"><span>MFA</span><span>${mfaBadge}</span></div>
+            <div class="system-kv"><span>ID</span><span class="mono small">${escapeHtml(view.userId)}</span></div>
+            <div class="system-kv"><span>Yaradıldı</span><span>${escapeHtml(formatTimestamp(view.createdAt))}</span></div>
+          </div>
+          <div class="system-card">
+            <div class="system-kv"><span>Son giriş</span><span>${view.lastLoginAt ? escapeHtml(formatTimestamp(view.lastLoginAt)) : "—"}</span></div>
+            <div class="system-kv"><span>Token limiti</span><span>${tokenLimit != null ? escapeHtml(formatNumber(tokenLimit)) : "təyin edilməyib"}</span></div>
+            <div class="system-kv"><span>Xərc limiti</span><span>${costLimit != null ? escapeHtml(fmtUsd(costLimit)) : "təyin edilməyib"}</span></div>
+            <div class="system-kv"><span>İcazəli layihələr</span><span>${escapeHtml(String(view.accessibleProjectCount))}</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="overview-panel-head"><h2>${escapeHtml(month)} istifadəsi</h2></div>
+        ${usageHtml}
+      </div>
+      <div class="card admin-detail-span">
+        <div class="overview-panel-head"><h2>Layihə icazələri</h2><span class="muted small">${view.permissionEntries.length} qeyd</span></div>
+        ${permissionFailures ? `<div class="settings-note">${permissionFailures} layihənin icazə məlumatı yüklənmədi.</div>` : ""}
+        ${permissionsHtml}
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderAdminProjectMembers(view, { compact = false } = {}) {
+  if (!view.members.length) return `<div class="empty-state-sm">Bu layihə üçün üzv icazəsi qeydə alınmayıb.</div>`;
+  if (compact) {
+    return `<div class="admin-detail-list">${view.members.slice(0, 4).map((member) => `<div class="admin-detail-row admin-detail-row-between">
+      <span><strong>${escapeHtml(member.username || member.userId)}</strong></span>
+      <span class="muted small">${member.paths.length} yol · ${member.denyPaths.length} qadağan</span>
+    </div>`).join("")}</div>`;
+  }
+  return `<div class="data-table-wrap"><table class="data-table">
+    <thead><tr><th>İstifadəçi</th><th>İcazəli yollar</th><th>Qadağan yollar</th><th></th></tr></thead>
+    <tbody>${view.members.map((member) => `<tr>
+      <td class="cell-main">${escapeHtml(member.username || "—")}<div class="mono small muted">${escapeHtml(member.userId)}</div></td>
+      <td>${adminDetailPathList(member.paths)}</td>
+      <td>${adminDetailPathList(member.denyPaths)}</td>
+      <td class="cell-actions"><button class="btn-ghost btn-sm" type="button" data-admin-path="/admin/users/${encodeURIComponent(member.userId)}">İstifadəçiyə bax</button></td>
+    </tr>`).join("")}</tbody>
+  </table></div>`;
+}
+
+async function loadAdminProjectDetail() {
+  const root = $("#admin-project-detail");
+  if (!root) return;
+  const detail = parseAdminDetailRoute(window.location.pathname);
+  if (!detail || detail.kind !== "project") {
+    root.innerHTML = `<div class="empty-state-sm">Layihə detalı üçün route tanınmadı.</div>`;
+    return;
+  }
+  const expectedPath = window.location.pathname;
+  root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+  const [projectsR, usersR, permissionsR] = await Promise.allSettled([
+    api("/api/projects"),
+    api("/api/users"),
+    api(`/api/projects/${encodeURIComponent(detail.id)}/permissions`),
+  ]);
+  if (window.location.pathname !== expectedPath || adminTab !== "project-detail") return;
+  if (projectsR.status === "rejected") {
+    updateAdminDetailHeading("Layihə detalı", "Layihə məlumatları əlçatan deyil.", "Layihə detalı");
+    root.innerHTML = `<div class="unavailable-state"><div class="state-title">Layihə məlumatları əlçatan deyil</div><div>${escapeHtml(projectsR.reason?.message || "Layihələr yüklənmədi")}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-route="projects">Layihələrə qayıt</button></div></div>`;
+    return;
+  }
+  const projects = Array.isArray(projectsR.value) ? projectsR.value : [];
+  const project = projects.find((p) => p.id === detail.id);
+  if (!project) {
+    updateAdminDetailHeading("Layihə tapılmadı", `“${detail.id}” ID-si ilə layihə tapılmadı.`, "Layihə tapılmadı");
+    root.innerHTML = `<div class="unavailable-state"><div class="state-title">Layihə tapılmadı</div><div class="muted small">ID: ${escapeHtml(detail.id)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-admin-route="projects">Layihələrə qayıt</button></div></div>`;
+    return;
+  }
+  const users = usersR.status === "fulfilled" && Array.isArray(usersR.value) ? usersR.value : [];
+  const rawPermissions = permissionsR.status === "fulfilled" && Array.isArray(permissionsR.value) ? permissionsR.value : [];
+  const permissions = rawPermissions.map((entry) => ({ ...entry, projectId: entry.projectId || detail.id }));
+  const view = projectDetailView({ project, permissions, users });
+  const displayName = view.name || `${view.owner}/${view.repo}`;
+  const sectionLabels = { overview: "", members: " · Üzvlər", permissions: " · İcazələr" };
+  const heading = `${displayName}${sectionLabels[detail.section] || ""}`;
+  updateAdminDetailHeading(heading, null, displayName);
+  const basePath = `/admin/projects/${encodeURIComponent(detail.id)}`;
+  const navItems = [
+    ["overview", "Geniş baxış", basePath],
+    ["members", "Üzvlər", `${basePath}/members`],
+    ["permissions", "İcazələr", `${basePath}/permissions`],
+  ];
+  const nav = `<nav class="admin-detail-nav" aria-label="Layihə bölmələri">${navItems.map(([key, label, path]) => `<button class="admin-detail-nav-item ${detail.section === key ? "active" : ""}" type="button" data-admin-path="${path}"${detail.section === key ? ` aria-current="page"` : ""}>${label}</button>`).join("")}</nav>`;
+  const workspaceReady = Boolean(view.workspaceReady);
+  const kpis = [
+    adminOverviewKpi("Üzvlər", view.memberCount, "icazə qeydi olan istifadəçilər"),
+    adminOverviewKpi("İcazəli yollar", view.totalPathCount, "bütün üzvlər üzrə"),
+    adminOverviewKpi("Qadağan yollar", view.totalDenyCount, "bütün üzvlər üzrə"),
+    adminOverviewKpi("İş sahəsi", workspaceReady ? "hazır" : "yoxdur", workspaceReady ? "server tərəfindən bildirilib" : "yaradılmayıb"),
+  ].join("");
+  const headerCard = `<div class="card">
+    <div class="overview-panel-head"><h2>${escapeHtml(displayName)}</h2><span class="badge ${workspaceReady ? "badge-ok" : "badge-warn"}">${workspaceReady ? "iş sahəsi hazır" : "iş sahəsi yoxdur"}</span></div>
+    <div class="system-grid">
+      <div class="system-card">
+        <div class="system-kv"><span>Repo</span><span class="mono">${escapeHtml(`${view.owner || ""}/${view.repo || ""}`)}</span></div>
+        <div class="system-kv"><span>Standart budaq</span><span>${escapeHtml(view.defaultBranch || "—")}</span></div>
+        <div class="system-kv"><span>Base SHA</span><span class="mono small">${escapeHtml(view.baseSha ? String(view.baseSha).slice(0, 12) : "—")}</span></div>
+      </div>
+      <div class="system-card">
+        <div class="system-kv"><span>Layihə ID</span><span class="mono small">${escapeHtml(view.projectId)}</span></div>
+        <div class="system-kv"><span>İş sahəsi yolu</span><span class="mono small">${escapeHtml(project.workspace?.exists && project.workspace.path ? project.workspace.path : "—")}</span></div>
+        <div class="system-kv"><span>Yaradıldı</span><span>${escapeHtml(formatTimestamp(project.createdAt))}</span></div>
+        <div class="system-kv"><span>Yeniləndi</span><span>${escapeHtml(formatTimestamp(project.updatedAt))}</span></div>
+      </div>
+    </div>
+  </div>`;
+  let sectionHtml = "";
+  if (detail.section === "members") {
+    sectionHtml = `<div class="card"><div class="overview-panel-head"><h2>Layihə üzvləri</h2><span class="muted small">${view.memberCount}</span></div>${renderAdminProjectMembers(view)}</div>`;
+  } else if (detail.section === "permissions") {
+    const permissionCards = view.members.length
+      ? `<div class="admin-detail-list">${view.members.map((member) => `<div class="admin-detail-card">
+          <div class="admin-detail-card-head">
+            <strong>${escapeHtml(member.username || member.userId)}</strong>
+            <button class="btn-ghost btn-sm" type="button" data-admin-path="/admin/users/${encodeURIComponent(member.userId)}">İstifadəçiyə bax</button>
+          </div>
+          <div class="admin-detail-row"><span class="muted small">İcazəli yollar</span><span>${adminDetailPathList(member.paths)}</span></div>
+          <div class="admin-detail-row"><span class="muted small">Qadağan yollar</span><span>${adminDetailPathList(member.denyPaths)}</span></div>
+        </div>`).join("")}</div>`
+      : `<div class="empty-state-sm">Bu layihə üçün yol icazəsi qeydə alınmayıb.</div>`;
+    sectionHtml = `<div class="card"><div class="overview-panel-head"><h2>Layihə icazələri</h2><button class="btn-ghost btn-sm" type="button" data-admin-route="projects">Layihələr bölməsində redaktə et</button></div>
+      <div class="settings-note">Bu detal səhifəsi real icazələri read-only göstərir. Dəyişikliklər üçün Layihələr bölməsindəki icazə formasından istifadə edin.</div>${permissionCards}</div>`;
+  } else {
+    sectionHtml = `<div class="overview-grid">
+      <div class="card"><div class="overview-panel-head"><h2>Üzvlər</h2><button class="btn-ghost btn-sm" type="button" data-admin-path="${basePath}/members">Bütün üzvlər</button></div>${renderAdminProjectMembers(view, { compact: true })}</div>
+      <div class="card"><div class="overview-panel-head"><h2>İcazə xülasəsi</h2><button class="btn-ghost btn-sm" type="button" data-admin-path="${basePath}/permissions">İcazələrə bax</button></div>
+        <div class="system-kv"><span>İcazəli yol qaydaları</span><span>${escapeHtml(String(view.totalPathCount))}</span></div>
+        <div class="system-kv"><span>Qadağan yol qaydaları</span><span>${escapeHtml(String(view.totalDenyCount))}</span></div>
+        <div class="system-kv"><span>Üzv sayı</span><span>${escapeHtml(String(view.memberCount))}</span></div>
+      </div>
+    </div>`;
+  }
+  root.innerHTML = `<div class="admin-detail-content">
+    <div class="kpi-strip">${kpis}</div>
+    ${nav}
+    ${headerCard}
+    ${sectionHtml}
+  </div>`;
 }
 
 function renderAdminEmergency(data) {
@@ -2697,6 +2981,7 @@ function renderAdminUsers() {
           ${u.aiMonthlyCostLimit ? `<span class="muted small">xərc limiti $${escapeHtml(String(u.aiMonthlyCostLimit))}</span>` : ""}
         </div>
         <div class="admin-row-actions">
+          <button class="btn-ghost btn-sm" type="button" data-admin-path="/admin/users/${encodeURIComponent(u.id)}">Detallar</button>
           <button class="btn-ghost btn-sm" type="button" data-user-action="role">${u.role === "admin" ? "Tərtibatçı et" : "Admin et"}</button>
           <button class="btn-ghost btn-sm" type="button" data-user-action="active">${u.active ? "Deaktiv et" : "Aktivləşdir"}</button>
           <button class="btn-ghost btn-sm" type="button" data-user-action="password">Şifrəni sıfırla</button>
@@ -2818,6 +3103,7 @@ function renderAdminProjects() {
           <span class="admin-row-sub">${escapeHtml(`${p.owner}/${p.repo}`)} · ${escapeHtml(p.defaultBranch || "main")} · ${escapeHtml(String(p.baseSha || "baza yoxdur").slice(0, 10))}</span>
         </div>
         <div class="admin-row-actions">
+          <button class="btn-ghost btn-sm" type="button" data-admin-path="/admin/projects/${encodeURIComponent(p.id)}">Detallar</button>
           <button class="btn-ghost btn-sm" type="button" data-project-action="permissions">İcazələr</button>
           <button class="btn-ghost btn-sm" type="button" data-project-action="sync">Sinxronlaşdır</button>
           <button class="btn-ghost btn-sm danger" type="button" data-project-action="delete">Sil</button>
@@ -4474,6 +4760,8 @@ el.adminModal.addEventListener("click", (event) => {
   }
   const routeBtn = event.target.closest("[data-admin-route]");
   if (routeBtn) setAdminTab(routeBtn.dataset.adminRoute).catch(() => {});
+  const pathBtn = event.target.closest("[data-admin-path]");
+  if (pathBtn) navigateAdminPath(pathBtn.dataset.adminPath);
 });
 el.adminTabOverview.addEventListener("click", () => setAdminTab("overview"));
 el.adminTabUsers.addEventListener("click", () => setAdminTab("users"));
@@ -7320,7 +7608,7 @@ function renderAdminSecurity() {
   const events = st.events.filter((e) => {
     if (st.filterSeverity && e.severity !== st.filterSeverity) return false;
     if (st.filterType && !String(e.type || "").startsWith(st.filterType)) return false;
-    if (q && !`${e.type || ""} ${e.username || ""} ${e.ip || ""} ${e.detail || ""}`.toLowerCase().includes(q)) return false;
+    if (q && !`${e.type || ""} ${e.username || ""} ${e.ip || ""} ${formatStructuredDetail(e.detail)}`.toLowerCase().includes(q)) return false;
     return true;
   });
   const eventHtml = st.eventsError
@@ -7331,7 +7619,7 @@ function renderAdminSecurity() {
             <span class="audit-time">${escapeHtml(formatTimestamp(e.at))}</span>
             <span class="sec-sev ${escapeHtml(e.severity || "info")}">${escapeHtml(severityLabel(e.severity || "info"))}</span>
             <span class="truncate"><strong>${escapeHtml(eventTypeLabel(e.type || ""))}</strong> · ${escapeHtml(e.username || "—")}</span>
-            <span class="truncate muted">${escapeHtml(e.detail || e.ip || "")}</span>
+            <span class="truncate muted">${escapeHtml(eventDetailText(e))}</span>
           </div>
           ${st.expanded === i ? `<div class="card" style="margin:4px 0 8px">
             <div class="system-kv"><span>Hadisə</span><span>${escapeHtml(eventTypeLabel(e.type || ""))}</span></div>
@@ -7340,7 +7628,7 @@ function renderAdminSecurity() {
             <div class="system-kv"><span>IP</span><span>${escapeHtml(e.ip || "—")}</span></div>
             <div class="system-kv"><span>Brauzer agenti</span><span>${escapeHtml(e.userAgent || "—")}</span></div>
             <div class="system-kv"><span>Vaxt</span><span>${escapeHtml(formatTimestamp(e.at))} (${escapeHtml(String(e.at || ""))})</span></div>
-            <div class="system-kv"><span>Detal</span><span>${escapeHtml(e.detail || "—")}</span></div>
+            <div class="system-kv"><span>Detal</span><span>${escapeHtml(formatStructuredDetail(e.detail))}</span></div>
             <div class="system-kv"><span>Hadisə ID</span><span>${escapeHtml(e.id || "—")}</span></div>
           </div>` : ""}
         </div>`).join("")}</div>`

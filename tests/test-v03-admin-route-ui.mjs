@@ -71,6 +71,8 @@ try {
     activeTab: (document.querySelector('#admin-modal .admin-nav-item.active')?.id || '').replace(/^admin-tab-/, '') || null,
     projectsVisible: !document.getElementById('admin-panel-projects')?.classList.contains('hidden'),
     usageVisible: !document.getElementById('admin-panel-usage')?.classList.contains('hidden'),
+    projectDetailVisible: !document.getElementById('admin-panel-project-detail')?.classList.contains('hidden'),
+    userDetailVisible: !document.getElementById('admin-panel-user-detail')?.classList.contains('hidden'),
     breadcrumb: document.getElementById('admin-breadcrumb-current')?.textContent || '',
     heading: document.getElementById('admin-modal-title')?.textContent || '',
     subtitle: document.getElementById('admin-page-subtitle')?.textContent || '',
@@ -156,15 +158,24 @@ try {
   current = await state();
   check("browser Back after close reopens the Admin Center section", !current.modalHidden && current.activeTab === "usage", JSON.stringify(current));
 
-  // Nested project route maps to projects until detail pages exist.
+  // Nested project route opens the real project detail page; missing IDs stay honest.
   await browser.navigate(BASE + "/admin/projects/demo/permissions");
   await browser.waitFor(
-    `location.pathname === '/admin/projects/demo/permissions' && !document.getElementById('admin-modal')?.classList.contains('hidden') && !document.getElementById('admin-panel-projects')?.classList.contains('hidden')`,
+    `location.pathname === '/admin/projects/demo/permissions' && !document.getElementById('admin-modal')?.classList.contains('hidden') && !document.getElementById('admin-panel-project-detail')?.classList.contains('hidden') && /tapılmadı/.test(document.getElementById('admin-project-detail')?.textContent || '')`,
     20000,
     "nested project admin route",
   );
   current = await state();
-  check("nested project URL preserves its path and opens projects section", !current.modalHidden && current.activeTab === "projects" && current.path === "/admin/projects/demo/permissions", JSON.stringify(current));
+  check("nested project URL opens detail page and reports missing project honestly", !current.modalHidden && current.projectDetailVisible && current.path === "/admin/projects/demo/permissions" && current.heading === "Layihə tapılmadı" && current.primaryAction === "goto-projects", JSON.stringify(current));
+
+  await browser.navigate(BASE + "/admin/users/missing-user-id");
+  await browser.waitFor(
+    `location.pathname === '/admin/users/missing-user-id' && !document.getElementById('admin-modal')?.classList.contains('hidden') && !document.getElementById('admin-panel-user-detail')?.classList.contains('hidden') && /tapılmadı/.test(document.getElementById('admin-user-detail')?.textContent || '')`,
+    20000,
+    "missing user detail route",
+  );
+  current = await state();
+  check("user detail URL reports missing user honestly and keeps path", !current.modalHidden && current.userDetailVisible && current.path === "/admin/users/missing-user-id" && current.heading === "İstifadəçi tapılmadı" && current.primaryAction === "goto-users", JSON.stringify(current));
 
   // Admin overview uses real API-backed counts and quick links.
   await browser.navigate(BASE + "/admin");

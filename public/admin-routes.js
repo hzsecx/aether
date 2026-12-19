@@ -2,6 +2,7 @@
 // Paths map to existing admin sections until each full page is extracted.
 
 import { normalizePath } from "./router.js";
+import { parseAdminDetailRoute } from "./admin-detail.js";
 
 export const ADMIN_TABS = Object.freeze([
   "users",
@@ -94,10 +95,22 @@ export const ADMIN_PAGE_META = Object.freeze({
     subtitle: "Bu Admin Center bölməsi hələ hazırlanmayıb. Route qorunur, funksionallıq sonrakı mərhələdə əlavə olunacaq.",
     primary: { label: "İstifadəçilərə keç", action: "goto-users" },
   },
+  "user-detail": {
+    title: "İstifadəçi detalı",
+    path: "/admin/users",
+    subtitle: "İstifadəçinin real profil, giriş və icazə məlumatları.",
+    primary: { label: "İstifadəçilərə qayıt", action: "goto-users" },
+  },
+  "project-detail": {
+    title: "Layihə detalı",
+    path: "/admin/projects",
+    subtitle: "Layihənin real repozitoriya, iş sahəsi və üzv icazələri.",
+    primary: { label: "Layihələrə qayıt", action: "goto-projects" },
+  },
   ...ADMIN_TAB_META,
 });
 
-export const ADMIN_PAGES = Object.freeze(["overview", "pending", ...ADMIN_TABS]);
+export const ADMIN_PAGES = Object.freeze(["overview", "pending", "user-detail", "project-detail", ...ADMIN_TABS]);
 
 export const ADMIN_PENDING_ROUTES = Object.freeze({
   "/admin/teams": {
@@ -166,6 +179,47 @@ export function resolveAdminRoute(pathname) {
       pending: true,
       nested: false,
       params: {},
+    };
+  }
+  const detail = parseAdminDetailRoute(path);
+  if (detail?.kind === "user") {
+    const meta = ADMIN_PAGE_META["user-detail"];
+    return {
+      tab: "user-detail",
+      path,
+      canonicalPath: meta.path,
+      title: meta.title,
+      subtitle: meta.subtitle,
+      primary: meta.primary,
+      pending: false,
+      nested: true,
+      params: { id: detail.id },
+      resource: detail,
+    };
+  }
+  if (detail?.kind === "project") {
+    const meta = ADMIN_PAGE_META["project-detail"];
+    const sectionTitle = {
+      overview: "Layihə detalı",
+      members: "Layihə üzvləri",
+      permissions: "Layihə icazələri",
+    }[detail.section] || "Layihə detalı";
+    const sectionSubtitle = {
+      overview: "Layihənin real repozitoriya, iş sahəsi və üzv icazələri.",
+      members: "Bu layihəyə çıxışı olan istifadəçilər və icazə xülasəsi.",
+      permissions: "Layihənin yol icazələri və qadağan olunmuş şablonları.",
+    }[detail.section] || meta.subtitle;
+    return {
+      tab: "project-detail",
+      path,
+      canonicalPath: meta.path,
+      title: sectionTitle,
+      subtitle: sectionSubtitle,
+      primary: meta.primary,
+      pending: false,
+      nested: true,
+      params: { id: detail.id, section: detail.section },
+      resource: detail,
     };
   }
   const tab = adminTabFromPath(path);
