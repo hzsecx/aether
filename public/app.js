@@ -4,6 +4,8 @@
 import { createLayoutController } from "./layout-controller.js";
 import { createApiClient } from "./api-client.js";
 import { filterRuntimeCommands, runtimeCommandGroup } from "./command-policy.js";
+import { createRouter } from "./router.js";
+import { ADMIN_TABS, ADMIN_TAB_META, adminPathForTab, resolveAdminRoute } from "./admin-routes.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -131,6 +133,15 @@ const el = {
 const RING_C = 2 * Math.PI * 52;
 el.ringFill.style.strokeDasharray = String(RING_C);
 const layout = createLayoutController();
+const appRouter = createRouter({
+  win: window,
+  routes: [
+    { name: "admin-root", path: "/admin" },
+    { name: "admin", path: "/admin/*" },
+  ],
+  fallback: { name: "app", path: "*" },
+  onRoute: (route) => handleAppRoute(route),
+});
 
 /** @type {Array<{id:string,title:string,cwd:string,createdAt:number,updatedAt:number}>} */
 let metaSessions = [];
@@ -2270,22 +2281,82 @@ function setChangeActionStatus(message, isError = false) {
   el.changeActionStatus.className = `ws-status${isError ? " error" : ""}`;
 }
 
-function openAdminModal() {
+let routeApplying = false;
+let routerStarted = false;
+
+function updateAdminRouteUi(tab, title = null) {
+  const meta = ADMIN_TAB_META[tab] || ADMIN_TAB_META.users;
+  const label = title || meta.title;
+  const crumb = $("#admin-breadcrumb-current");
+  if (crumb) crumb.textContent = label;
+  document.title = `${label} · Aether Admin Center`;
+}
+
+function applyAdminRoute(route) {
+  const match = resolveAdminRoute(route?.path || window.location.pathname);
+  if (!match) {
+    if (adminOpen) {
+      routeApplying = true;
+      try {
+        closeAdminModal({ fromRoute: true });
+      } finally {
+        routeApplying = false;
+      }
+    }
+    return;
+  }
+  if (!isAdmin()) {
+    appRouter.replace("/");
+    if (authState.user) toast("Admin Center üçün admin icazəsi tələb olunur", true);
+    return;
+  }
+  routeApplying = true;
+  let pending = null;
+  try {
+    adminOpen = true;
+    el.adminModal.classList.remove("hidden");
+    adminTab = match.tab;
+    pending = setAdminTab(match.tab, { fromRoute: true, title: match.title });
+  } finally {
+    routeApplying = false;
+  }
+  pending?.catch((err) => toast(err.message || "Admin məlumatları yüklənmədi", true));
+}
+
+function handleAppRoute(route) {
+  applyAdminRoute(route);
+}
+
+function startAppRouter() {
+  if (routerStarted) return;
+  routerStarted = true;
+  appRouter.start();
+}
+
+function openAdminModal(tab = null) {
   if (!isAdmin()) return;
   adminOpen = true;
   el.adminModal.classList.remove("hidden");
-  setAdminTab(adminTab);
+  if (tab) adminTab = ADMIN_TABS.includes(tab) ? tab : "users";
+  return setAdminTab(adminTab).catch((err) => toast(err.message || "Admin məlumatları yüklənmədi", true));
 }
 
-function closeAdminModal() {
+function closeAdminModal({ fromRoute = false } = {}) {
   if (!adminOpen) return;
   adminOpen = false;
   el.adminModal.classList.add("hidden");
+  document.title = "Aether";
+  if (!fromRoute && !routeApplying && resolveAdminRoute(window.location.pathname)) {
+    appRouter.navigate("/");
+  }
 }
 
-async function setAdminTab(tab) {
-  const tabs = ["users", "projects", "changes", "audit", "security", "github", "usage", "system", "settings", "emergency"];
-  adminTab = tabs.includes(tab) ? tab : "users";
+async function setAdminTab(tab, { fromRoute = false, title = null } = {}) {
+  adminTab = ADMIN_TABS.includes(tab) ? tab : "users";
+  updateAdminRouteUi(adminTab, title);
+  if (!fromRoute && !routeApplying) {
+    appRouter.navigate(adminPathForTab(adminTab));
+  }
   const map = {
     users: [el.adminTabUsers, el.adminPanelUsers],
     projects: [el.adminTabProjects, el.adminPanelProjects],
@@ -2298,7 +2369,7 @@ async function setAdminTab(tab) {
     settings: [$("#admin-tab-settings"), $("#admin-panel-settings")],
     emergency: [$("#admin-tab-emergency"), $("#admin-panel-emergency")],
   };
-  for (const key of tabs) {
+  for (const key of ADMIN_TABS) {
     const [btn, panel] = map[key];
     if (!btn || !panel) continue;
     const on = key === adminTab;
@@ -4610,6 +4681,7 @@ async function startApp() {
     renderAllForActive(null, { rebuildMessages: true });
     updateWorkspaceLabel();
   }
+  startAppRouter();
 }
 
 async function boot() {
@@ -5391,7 +5463,7 @@ function handleNotificationNavigation(link, id) {
   if (!link) return;
   const l = String(link);
   if (l === "changes") {
-    if (isAdmin()) { switchView("chat"); openAdminModal(); setAdminTab("changes"); }
+    if (isAdmin()) { switchView("chat"); openAdminModal("changes"); }
     else switchView("changes");
   } else if (l === "tasks") switchView("tasks");
   else if (l === "usage") switchView("usage");
@@ -5399,8 +5471,7 @@ function handleNotificationNavigation(link, id) {
     const crId = l.slice("review:".length);
     switchView("chat");
     if (isAdmin()) {
-      openAdminModal();
-      setAdminTab("changes").then(() => {
+      openAdminModal("changes").then(() => {
         selectedChangeId = crId;
         renderAdminChanges();
         loadChangeDetail(crId).catch(() => {});
@@ -5526,8 +5597,7 @@ function collectSearchResults(qRaw) {
         push("İstifadəçilər", u.username, `${roleLabel(u.role)}${u.active ? "" : " · deaktiv"}`, () => {
           adminUiState.users.q = u.username;
           switchView("chat");
-          openAdminModal();
-          setAdminTab("users");
+          openAdminModal("users");
         });
       }
     }
@@ -5621,7 +5691,7 @@ function buildPaletteCommands() {
   add("open-admin", "İdarəetmə", "İdarəetmə panelini aç", "İstifadəçilər, layihələr, rəylər…", "", () => openAdminModal(), isAdmin());
   const adminPaletteTabs = { users: "İstifadəçilər", projects: "Layihələr", changes: "Rəylər", audit: "Audit", security: "Təhlükəsizlik", github: "GitHub", usage: "İstifadə", system: "Sistem", settings: "Sistem Tənzimləmələri", emergency: "Fövqəladə" };
   for (const tab of Object.keys(adminPaletteTabs)) {
-    add(`admin-${tab}`, "İdarəetmə", `İdarəetmə · ${adminPaletteTabs[tab]}`, "İdarəetmə bölməsini aç", "", () => { openAdminModal(); setAdminTab(tab); }, isAdmin());
+    add(`admin-${tab}`, "İdarəetmə", `İdarəetmə · ${adminPaletteTabs[tab]}`, "İdarəetmə bölməsini aç", "", () => { openAdminModal(tab); }, isAdmin());
   }
   for (const v of VIEW_NAMES) {
     add(`view-${v}`, "Naviqasiya", viewLabel(v), "Görünüşü dəyiş", "", () => switchView(v));
@@ -7454,8 +7524,7 @@ function initFeatureUi() {
         return;
       }
       switchView("chat");
-      openAdminModal();
-      setAdminTab(tab).catch(() => {});
+      openAdminModal(tab);
     });
   });
   $("#notif-btn")?.addEventListener("click", () => switchView("notifications"));
@@ -7718,15 +7787,15 @@ function initFeatureUi() {
     if (actBtn) {
       const act = actBtn.dataset.overviewAction;
       if (act === "new-session") { switchView("chat"); createSession(); }
-      else if (act === "new-project") { openAdminModal(); setAdminTab("projects"); }
-      else if (act === "changes") { if (isAdmin()) { openAdminModal(); setAdminTab("changes"); } else switchView("changes"); }
+      else if (act === "new-project") { openAdminModal("projects"); }
+      else if (act === "changes") { if (isAdmin()) { openAdminModal("changes"); } else switchView("changes"); }
       else if (act === "tasks") switchView("tasks");
       else if (act === "usage") switchView("usage");
       else if (act === "settings") openSettingsModal();
-      else if (act === "system") { openAdminModal(); setAdminTab("system"); }
-      else if (act === "audit") { openAdminModal(); setAdminTab("audit"); }
-      else if (act === "security") { openAdminModal(); setAdminTab("security"); }
-      else if (act === "github") { openAdminModal(); setAdminTab("github"); }
+      else if (act === "system") { openAdminModal("system"); }
+      else if (act === "audit") { openAdminModal("audit"); }
+      else if (act === "security") { openAdminModal("security"); }
+      else if (act === "github") { openAdminModal("github"); }
       return;
     }
     const sessBtn = event.target.closest("[data-overview-session]");
@@ -7810,8 +7879,7 @@ function initFeatureUi() {
     const review = event.target.closest('[data-changes-action="review-admin"]');
     if (review) {
       const id = review.dataset.crId;
-      openAdminModal();
-      setAdminTab("changes").then(() => {
+      openAdminModal("changes").then(() => {
         selectedChangeId = id;
         renderAdminChanges();
         loadChangeDetail(id).catch(() => {});

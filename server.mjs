@@ -3059,6 +3059,27 @@ const MIME = {
   ".ico": "image/x-icon",
 };
 
+function isSpaRoutePath(urlPath) {
+  const p = String(urlPath || "/");
+  if (/\.[A-Za-z0-9]+$/.test(p)) return false;
+  return p === "/admin" || p.startsWith("/admin/");
+}
+
+function serveSpaIndex(res) {
+  fs.readFile(path.join(PUBLIC_DIR, "index.html"), (err, data) => {
+    if (err) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("not found");
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": MIME[".html"],
+      "cache-control": "no-store",
+    });
+    res.end(data);
+  });
+}
+
 function serveStatic(res, urlPath) {
   const rel = urlPath === "/" ? "/index.html" : urlPath;
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
@@ -3067,6 +3088,10 @@ function serveStatic(res, urlPath) {
   }
   fs.readFile(file, (err, data) => {
     if (err) {
+      if (isSpaRoutePath(urlPath)) {
+        serveSpaIndex(res);
+        return;
+      }
       res.writeHead(404, { "content-type": "text/plain" });
       res.end("not found");
       return;
