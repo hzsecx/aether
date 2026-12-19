@@ -1024,6 +1024,14 @@ function notifyForSession(sessionId, method, params = {}) {
 async function boot() {
   assertRuntimePolicy({ multiUser: MULTI_USER });
   assertSecretVaultPolicy();
+  const skipAcpBoot = /^(1|true|on|yes)$/i.test(String(process.env.AETHER_SKIP_ACP_BOOT || "").trim());
+  if (skipAcpBoot) {
+    childReady = false;
+    acpInfo = null;
+    console.log("Aether: ACP boot skipped (AETHER_SKIP_ACP_BOOT=1).");
+    broadcast({ type: "ready", agentInfo: undefined, workspace: MULTI_USER ? undefined : WORKSPACE });
+    return;
+  }
   const runtime = await acpManager.bootDefault();
   acpInfo = runtime.info;
   childReady = true;

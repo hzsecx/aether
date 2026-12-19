@@ -317,3 +317,11 @@ Not verified or not claimed:
 - `public/index.html`/`public/app.js`: "Fövqəladə" admin tab (`#admin-panel-emergency`), status renderer, action buttons, RECOVER confirmation, localized labels/errors, palette entry.
 - Added `docs/audit/EMERGENCY_CONTROLS.md`, `tests/test-v02-emergency.mjs`.
 - Limits: no break-glass recovery token/quorum, no per-project freeze, in-flight streams not cancelled, no UI confirm for every action.
+
+## v0.2 CI workflow (2026-12-19)
+
+- Added `.github/workflows/ci.yml`: `permissions: contents: read`, SHA-pinned `actions/checkout` (`v4.2.2`) and `actions/setup-node` (`v4.4.0`), Node 24, syntax checks across `public/`, `src/`, `tests/`, `tools/`, `scripts/`, then `node scripts/run-ci-tests.mjs`.
+- Added `scripts/run-ci-tests.mjs`: discovers `tests/test-*.mjs`, excludes `*-ui.mjs` by default (`--include-ui` opt-in), per-file timeout, detects `jcode`, sets `AETHER_SKIP_ACP_BOOT=1` and skips `test-v02-filesystem-api.mjs` when unavailable.
+- `server.mjs`: `boot()` handles `AETHER_SKIP_ACP_BOOT=1` (test/CI only, broadcasts `ready` with no agent, keeps `childReady=false`).
+- Added `docs/audit/CI.md`; env example documents `AETHER_SKIP_ACP_BOOT`. Runner verified locally both ways: 27/27 with 1 skipped (no-jcode simulation) and 28/28 with jcode present.
+- Limits: no lint/secret/dependency/container scanning or build step; browser tests not in CI; data/ tests not moved; workflow not executed on GitHub-hosted runner yet.

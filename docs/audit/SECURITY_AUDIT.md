@@ -650,6 +650,12 @@ Tests executed after this update:
 - Tests: `tests/test-v02-emergency.mjs` 6/6, browser `tests/test-v02-emergency-ui.mjs` 1/1; `tests/test-v02-step-up.mjs` adds `403 STEP_UP_REQUIRED` for emergency action; `tests/test-v02-admin-mfa.mjs` path matrix adds emergency endpoints; regressions localization 7/7, optionc-api 28/28, acp-manager 9/9, optionc-ui 50/50.
 - Limits: recovery requires current admin session (no break-glass token/quorum), non-admin GET reads remain open during lockdown, no per-project freeze granularity, in-flight prompts are not cancelled when AI is disabled, UI confirmation only for lockdown.
 
+## v0.2 CI workflow (2026-12-19, root agent)
+
+- Added least-privilege GitHub Actions CI (`.github/workflows/ci.yml`): read-only repository permissions, SHA-pinned checkout/setup-node actions, concurrency cancellation, 30-minute timeout, no secrets, syntax validation then `scripts/run-ci-tests.mjs` over tracked non-UI tests.
+- Test runner detects a missing `jcode` binary and runs API/integration tests with `AETHER_SKIP_ACP_BOOT=1`; `test-v02-filesystem-api.mjs` (requires real isolated ACP runtimes) is reported as skipped. No-jcode branch verified locally: 27/27 files passed, 1 skipped.
+- Limits: no lint/secret/dependency/container image scanning or build verification; browser/UI and data/ suites still outside CI; workflow not yet executed on GitHub-hosted Ubuntu.
+
 Remaining gaps: approvals remain mutable JSON records (signed/expiring, not append-only), no separate report artifact, execution-dependent validation checks skipped.
 
 ## v0.2 Argon2id password hashing update (2026-12-19, root agent)

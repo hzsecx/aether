@@ -279,3 +279,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Admin emergency panel and API (`/api/emergency/*`) provide idempotent stop agents/runtimes, freeze workspace, disable GitHub push, disable AI access, suspend user, revoke sessions, lockdown and RECOVER recovery with real enforcement, persistence, audit/security events, and step-up gating. Tests: `tests/test-v02-emergency.mjs` 6/6, browser `tests/test-v02-emergency-ui.mjs` 1/1, optionc-ui 50/50.
 - Remaining gaps: break-glass recovery token/quorum, lockdown read-only handling for non-admin GETs, per-project freeze, cancelling in-flight prompts on AI disable, confirm dialogs for all destructive actions.
+
+## v0.2 CI workflow (2026-12-19)
+
+- Added GitHub Actions CI with read-only permissions, SHA-pinned actions and `scripts/run-ci-tests.mjs` running tracked non-UI tests (27/27 pass locally in no-jcode simulation, 1 skipped). `docs/audit/CI.md` records workflow and gaps.
+- Remaining gaps: browser UI tests, data/ suite migration, lint/static/secret/dependency/container scans, release/deploy workflows, actual GitHub-hosted run verification.
