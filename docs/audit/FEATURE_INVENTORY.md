@@ -163,3 +163,9 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 - MFA TOTP secrets are now encrypted at rest with AES-256-GCM via `src/auth/secret-vault.mjs`, with key-id envelopes, rotation support, boot-time legacy plaintext migration, production fail-closed setup when no key is configured, and documented deployment key settings in `deploy/aether.env.example`.
 - Tests: `tests/test-v02-secret-vault.mjs` 6/6, `tests/test-v02-mfa-vault-api.mjs` 5/5.
 - Remaining gaps after this update: container isolation, OS-level key/agent separation, Argon2id, recovery codes, step-up authentication, strict CSRF, webhook dedup, SSE replay, budget reservation, PostgreSQL migration, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI workflows.
+
+## v0.2 webhook dedup and auth throttle update (2026-12-19)
+
+- GitHub webhook deliveries are deduplicated persistently (`webhook-deliveries.json`, 24h TTL, 5000 cap, payload-hash fallback) and PR state updates are idempotent (`duplicate`/`unchanged` responses skip duplicate notifications/audit/broadcast). Tests: `tests/test-v02-webhook-dedup.mjs` 7/7.
+- Auth throttling maps are pruned periodically and on insertion with a 5000 entry cap; unknown-username logins perform a dummy scrypt check.
+- Remaining gaps: strict CSRF, SSE replay, budget reservation, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI.

@@ -122,3 +122,8 @@ Risks and gaps:
 
 - `src/auth/secret-vault.mjs` uses only Node built-ins (`node:crypto`, `node:fs`, `node:os`, `node:path`). Design borrows only cryptographic primitives available in Node >=20 (AES-256-GCM, scrypt-free random key material); no npm packages or lockfile were added.
 - Key storage configuration supports environment variables and a key file outside `AETHER_DATA_DIR`; production deployments should treat `AETHER_ENCRYPTION_KEY` and `AETHER_ENCRYPTION_KEY_FILE` as secrets deliverable via systemd `EnvironmentFile` or root-only file.
+
+## v0.2 webhook dedup dependency update (2026-12-19)
+
+- `src/gateway/webhook-dedup.mjs` uses only Node built-ins (`node:crypto`, `node:fs`, `node:path`); persistence is a local JSON file with mode `600` atomic writes. No new npm packages or external services were added.
+- Webhook dedup state is single-instance only; a multi-instance deployment will require a shared store such as PostgreSQL in a later phase.

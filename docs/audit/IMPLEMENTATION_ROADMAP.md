@@ -331,3 +331,18 @@ Tests executed after this update:
 - `data/test-multiuser-api.mjs`: 41/41
 
 Still not implemented or not verified: production multi-user boot (blocked on container isolation), OS-level key separation from a same-UID agent, Argon2id, recovery codes, step-up authentication, strict CSRF, webhook dedup, SSE replay, budget reservation, PostgreSQL migration, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, browser rerun after this vault slice. No phase is marked PASS.
+
+## Webhook dedup and auth throttle verification addendum (2026-12-19, root agent)
+
+Implemented `src/gateway/webhook-dedup.mjs` and wired it into `POST /api/github/webhook`: delivery id tracking with 24 hour TTL, 5000 entry cap, payload-hash fallback, duplicate 200 responses, idempotent unchanged PR state handling, and signature verification before tracking. Also added dummy scrypt verification for unknown usernames and periodic/insertion-time pruning of `loginAttempts` and `mfaChallenges` with a 5000 entry cap and 60 second unref sweep.
+
+Tests executed after this update:
+
+- `tests/test-v02-webhook-dedup.mjs`: 7/7
+- `data/test-optionc-api.mjs`: 28/28
+- `data/test-multiuser-api.mjs`: 41/41
+- `data/test-deploy-modes.mjs`: 11/11
+- `tests/test-v02-mfa-vault-api.mjs`: 5/5
+- `tests/test-v02-auth-hardening.mjs`: 4/4
+
+Remaining gaps: webhook replay after 24h TTL or across multiple instances, out-of-order events, strict CSRF, SSE replay, budget reservation, PostgreSQL migration, Argon2id, recovery codes, step-up auth, container isolation, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.

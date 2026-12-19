@@ -193,3 +193,11 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - MFA challenge login and disable accept encrypted secrets; existing plaintext secrets are migrated at boot or on successful verification. No new endpoint was added.
 - Production boot fails before serving when an explicitly provided encryption key is invalid or when MFA-enabled users exist without a usable key.
 - Source module (not a route): `src/auth/secret-vault.mjs`.
+
+## v0.2 webhook dedup additions (2026-12-19)
+
+- `POST /api/github/webhook` accepts optional `x-github-delivery` (validated id chars/length; fallback to `sha256(event + raw)` when missing or malformed).
+- Duplicate delivery id returns HTTP 200 `{ok: true, duplicate: true}` before payload processing. Distinct delivery id with unchanged PR state returns HTTP 200 `{ok: true, unchanged: true}` without notification, audit or broadcast.
+- Invalid signatures still return HTTP 401 `{error: "invalid webhook signature"}` and are not recorded. `ping` returns `{ok: true}` without delivery tracking.
+- Delivery ids persist in `DATA_DIR/webhook-deliveries.json` (24 hour TTL, 5000 entry cap). No other API shapes changed.
+- Source module (not a route): `src/gateway/webhook-dedup.mjs`.

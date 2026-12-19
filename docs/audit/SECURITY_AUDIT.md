@@ -416,3 +416,24 @@ Tests run after this update:
 - `tests/test-v02-secret-vault.mjs`: 6/6 (roundtrip/random IV, tamper/malformed/unknown key rejection, rotation and key ids, legacy migration, production fail-closed and dev key outside data dir, key validation/file location)
 - `tests/test-v02-mfa-vault-api.mjs`: 5/5 (encrypted storage assertion, encrypted challenge login, plaintext migration at boot, production MFA setup refusal, invalid production key boot failure)
 - Regression: `tests/test-localization-az.mjs` 7/7 (82/82 backend errors, 102 entries), `tests/test-v02-auth-hardening.mjs` 4/4, `tests/test-v02-acp-manager.mjs` 9/9, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41.
+
+## v0.2 webhook replay and auth throttle hardening update (2026-12-19, root agent)
+
+S-11 (webhook replay and duplicate delivery handling) is partially mitigated:
+
+- Added `src/gateway/webhook-dedup.mjs` (zero dependencies): persistent delivery id tracker at `DATA_DIR/webhook-deliveries.json` with 24 hour default TTL, 5000 entry cap, mode `600` atomic writes, duplicate detection and `forget`/`sweep` helpers.
+- `POST /api/github/webhook` verifies HMAC-SHA256 before any tracking; invalid signatures are rejected with 401 and never recorded. `x-github-delivery` is used when valid; missing or malformed ids fall back to `fallback:sha256(event + raw)` so unsigned-id replays of the same payload are still deduplicated. `ping` still returns 200 without tracking.
+- Duplicate deliveries return HTTP 200 `{ok:true, duplicate:true}` before payload processing: no notification, audit entry, state write or broadcast. Distinct deliveries with unchanged PR state (`prState`, `prMerged`, `prNumber`) return `{ok:true, unchanged:true}` without repeating notifications or audit. Real state transitions still notify, audit and broadcast.
+- Added `tests/test-v02-webhook-dedup.mjs`: 7/7 (tracker dedup/trim/TTL/persistence, first delivery, duplicate id, unchanged state idempotency, real transition, invalid signature not recorded, missing header fallback).
+
+S-20 (login timing enumeration) and S-21 (unbounded auth throttle maps) are partially mitigated:
+
+- Unknown username login now performs a dummy scrypt verification (`dummyPasswordCheck`) so unknown-user and wrong-password attempts share the same expensive password check. Password policy (10 chars, scrypt) and lack of Argon2id/recovery codes/step-up remain unchanged.
+- `loginAttempts` and `mfaChallenges` are pruned every 60 seconds by an unref timer, on insertion when over 5000 entries, and expired entries are removed. This bounds memory and clears expired challenges; throttles still reset on process restart.
+- Regression after these changes: `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `data/test-deploy-modes.mjs` 11/11, `tests/test-v02-mfa-vault-api.mjs` 5/5, `tests/test-v02-webhook-dedup.mjs` 7/7, `tests/test-v02-auth-hardening.mjs` 4/4.
+
+Remaining gaps:
+
+- GitHub webhook signatures carry no timestamp; a captured delivery can be replayed after the 24 hour TTL expires. Delivery dedup is local to one data directory and not shared across multiple server instances; PostgreSQL/shared store is needed for horizontal scale.
+- No ordering guarantee for out-of-order PR events; last received state wins.
+- No dedicated timing-distribution measurement test for unknown vs wrong password; dummy scrypt check is verified by code inspection and regression suite only. Rate limits are still in-memory only and reset on restart. Argon2id, account-based throttling beyond IP+username, recovery codes and step-up authentication remain open.

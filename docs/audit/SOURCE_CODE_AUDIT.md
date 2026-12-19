@@ -154,3 +154,11 @@ Not verified or not claimed:
 - `decryptUserMfaSecret` migrates legacy/rotated secrets without logging them; undecryptable secrets return null and fail MFA closed. User serializers never expose `mfaSecret`.
 - Added tests: `tests/test-v02-secret-vault.mjs` (6), `tests/test-v02-mfa-vault-api.mjs` (5). `deploy/aether.env.example` documents key configuration and rotation. `public/app.js` maps the new error string.
 - Limits: same-UID agent isolation depends on deployment/container separation; no KMS, backup encryption procedure, Argon2id, recovery codes or step-up authentication.
+
+## v0.2 webhook dedup and auth throttle update (2026-12-19)
+
+- Added `src/gateway/webhook-dedup.mjs`: persistent delivery tracker with `deriveDeliveryId`, TTL/entry trimming, atomic `600` writes, duplicate detection, `forget` and `sweep`.
+- `server.mjs` creates `webhookDeliveries` from `DATA_DIR/webhook-deliveries.json`; `handleGithubWebhook` verifies HMAC, returns early on duplicate delivery id, and returns `unchanged:true` without duplicate notifications when PR state does not change. Webhook responses keep status 200 and add `duplicate`/`unchanged` flags.
+- Added `dummyPasswordCheck` to equalize unknown-user login cost, plus `pruneLoginAttempts`/`pruneMfaChallenges` helpers, a 60 second unref sweep timer, insertion-time caps (5000 entries) and expired-entry cleanup for both auth maps.
+- Added `tests/test-v02-webhook-dedup.mjs` (7 checks).
+- Limits: dedup store is local to one data dir; replay after TTL or across instances is possible; no timestamped signature scheme; auth throttle still resets on restart; no timing distribution test.

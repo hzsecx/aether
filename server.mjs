@@ -19,6 +19,7 @@ import { assertRuntimePolicy, getRuntimePolicy } from "./src/runtime/runtime-pol
 import { clientIp, requestProto } from "./src/security/proxy-trust.mjs";
 import { createAcpManager } from "./src/runtime/acp-manager.mjs";
 import { createSecretVault } from "./src/auth/secret-vault.mjs";
+import { createDeliveryTracker, deriveDeliveryId } from "./src/gateway/webhook-dedup.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -43,6 +44,9 @@ const secretVault = createSecretVault({
   env: process.env,
   production: isProductionMode(),
   dataDir: DATA_DIR,
+});
+const webhookDeliveries = createDeliveryTracker({
+  file: path.join(DATA_DIR, "webhook-deliveries.json"),
 });
 
 /** @type {{id:string,title:string,cwd:string,createdAt:number,updatedAt:number}[]} */
@@ -995,6 +999,8 @@ const SESSION_IDLE_MS = 30 * 60 * 1000;
 const SESSION_ABS_MS = 12 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 10;
+const AUTH_THROTTLE_MAX_ENTRIES = 5000;
+const AUTH_THROTTLE_SWEEP_MS = 60 * 1000;
 const loginAttempts = new Map();
 const AUDIT_LIMIT = 5000;
 const MAX_WORKSPACE_FILE_BYTES = 1024 * 1024;
@@ -1025,6 +1031,38 @@ const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const MFA_CHALLENGE_MAX_ATTEMPTS = 5;
 const securityEventThrottle = new Map();
 const mfaChallenges = new Map();
+
+function pruneLoginAttempts(now = Date.now()) {
+  for (const [key, list] of loginAttempts) {
+    const fresh = (Array.isArray(list) ? list : []).filter(
+      (stamp) => Number.isFinite(stamp) && now - stamp < LOGIN_WINDOW_MS,
+    );
+    if (fresh.length) loginAttempts.set(key, fresh);
+    else loginAttempts.delete(key);
+  }
+  while (loginAttempts.size > AUTH_THROTTLE_MAX_ENTRIES) {
+    const oldest = loginAttempts.keys().next().value;
+    if (oldest === undefined) break;
+    loginAttempts.delete(oldest);
+  }
+}
+
+function pruneMfaChallenges(now = Date.now()) {
+  for (const [key, challenge] of mfaChallenges) {
+    if (!challenge || !(challenge.expiresAt > now)) mfaChallenges.delete(key);
+  }
+  while (mfaChallenges.size > AUTH_THROTTLE_MAX_ENTRIES) {
+    const oldest = mfaChallenges.keys().next().value;
+    if (oldest === undefined) break;
+    mfaChallenges.delete(oldest);
+  }
+}
+
+const authThrottleSweepTimer = setInterval(() => {
+  pruneLoginAttempts();
+  pruneMfaChallenges();
+}, AUTH_THROTTLE_SWEEP_MS);
+authThrottleSweepTimer.unref?.();
 
 function readJsonFile(file, fallback) {
   try {
@@ -1165,6 +1203,13 @@ function verifyPassword(password, stored) {
   } catch {
     return false;
   }
+}
+let dummyPasswordHash = null;
+function dummyPasswordCheck(password) {
+  if (!dummyPasswordHash) {
+    dummyPasswordHash = hashPassword(crypto.randomBytes(32).toString("hex"));
+  }
+  return verifyPassword(password, dummyPasswordHash);
 }
 function publicUser(u) {
   if (!u) return null;
@@ -2717,6 +2762,11 @@ async function handleGithubWebhook(req, res) {
   }
   const event = String(req.headers["x-github-event"] || "").toLowerCase();
   if (event === "ping") return json(res, 200, { ok: true });
+  const deliveryId = deriveDeliveryId(req.headers["x-github-delivery"], raw, event);
+  const delivery = webhookDeliveries.begin(deliveryId, event);
+  if (delivery.duplicate) {
+    return json(res, 200, { ok: true, duplicate: true });
+  }
   if (event === "pull_request") {
     const pr = payload.pull_request && typeof payload.pull_request === "object" ? payload.pull_request : {};
     const repoObj = payload.repository && typeof payload.repository === "object" ? payload.repository : {};
@@ -2747,9 +2797,17 @@ async function handleGithubWebhook(req, res) {
     if (cr) {
       const state = pr.state === "closed" ? "closed" : "open";
       const merged = Boolean(pr.merged || pr.merged_at);
+      const number = typeof pr.number === "number" ? pr.number : cr.prNumber ?? null;
+      if (
+        cr.prState === state &&
+        Boolean(cr.prMerged) === merged &&
+        (cr.prNumber ?? null) === number
+      ) {
+        return json(res, 200, { ok: true, unchanged: true });
+      }
       cr.prState = state;
       cr.prMerged = merged;
-      cr.prNumber = typeof pr.number === "number" ? pr.number : cr.prNumber ?? null;
+      cr.prNumber = number;
       cr.prUpdatedAt = Date.now();
       cr.updatedAt = Date.now();
       saveChangeRequests();
@@ -3004,9 +3062,13 @@ async function handleApi(req, res, url) {
         return json(res, 429, { error: "Too many failed login attempts", retryAfter });
       }
       const found = users.find((u) => u.username.toLowerCase() === username.toLowerCase());
-      if (!found || !verifyPassword(password, found.passwordHash)) {
+      let passwordValid = false;
+      if (found) passwordValid = verifyPassword(password, found.passwordHash);
+      else dummyPasswordCheck(password);
+      if (!found || !passwordValid) {
         attempts.push(now);
         loginAttempts.set(key, attempts);
+        if (loginAttempts.size > AUTH_THROTTLE_MAX_ENTRIES) pruneLoginAttempts(now);
         recordSecurityEvent("auth.login.failed", { req, userId: found?.id || null, username: username || null });
         return json(res, 401, { error: "Invalid username or password" });
       }
@@ -3026,6 +3088,7 @@ async function handleApi(req, res, url) {
           userAgent: req.headers?.["user-agent"] ? String(req.headers["user-agent"]).slice(0, 512) : null,
           rateKey: key,
         });
+        if (mfaChallenges.size > AUTH_THROTTLE_MAX_ENTRIES) pruneMfaChallenges(now);
         recordSecurityEvent("auth.login.mfa_required", { req, userId: found.id, username: found.username });
         return json(res, 200, {
           mfaRequired: true,
