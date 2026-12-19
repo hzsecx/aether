@@ -35,7 +35,7 @@ import {
   hashRecoveryCodes,
 } from "./src/auth/recovery-codes.mjs";
 import { isAdminMfaBlocked, isAdminMfaGuardedRequest, isAdminMfaRequired } from "./src/auth/admin-mfa.mjs";
-import { runValidationPreflight } from "./src/validation/preflight.mjs";
+import { runValidationPreflight, verifyValidationReportHash } from "./src/validation/preflight.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -4634,12 +4634,27 @@ async function handleApi(req, res, url) {
       if (parts.length === 4 && parts[3] === "approve" && method === "POST") {
         if (!isAdmin) return adminDenied();
         if (cr.status !== "pending") return json(res, 409, { error: `Cannot approve a ${cr.status} change request` });
+        const approveSnapshot = readJsonFile(snapshotPathFor(cr.id), null);
+        if (!approveSnapshot || approveSnapshot.id !== cr.id || computeSnapshotDiffHash(approveSnapshot.files) !== cr.diffHash) {
+          return json(res, 409, { error: "Change request snapshot integrity check failed" });
+        }
+        if (cr.validation && !verifyValidationReportHash(cr.validation)) {
+          return json(res, 409, { error: "Validation report integrity check failed" });
+        }
         const body = await readBody(req);
+        const approvedAt = Date.now();
         cr.status = "approved";
         cr.reviewComment = typeof body.comment === "string" ? body.comment : "";
         cr.reviewedBy = user.username;
-        cr.reviewedAt = Date.now();
-        cr.updatedAt = Date.now();
+        cr.reviewedAt = approvedAt;
+        cr.updatedAt = approvedAt;
+        cr.approval = {
+          approvedBy: user.id,
+          approvedByUsername: user.username,
+          approvedAt,
+          diffHash: cr.diffHash,
+          validationReportHash: cr.validation?.reportHash ?? null,
+        };
         saveChangeRequests();
         if (cr.userId) {
           createNotification(cr.userId, {
@@ -4651,7 +4666,11 @@ async function handleApi(req, res, url) {
             meta: { changeRequestId: cr.id },
           });
         }
-        auditAction(user, "change.approve", cr.projectId, cr.id, { comment: cr.reviewComment }, req);
+        auditAction(user, "change.approve", cr.projectId, cr.id, {
+          comment: cr.reviewComment,
+          diffHash: cr.diffHash,
+          validationReportHash: cr.validation?.reportHash ?? null,
+        }, req);
         return json(res, 200, cr);
       }
       if (parts.length === 4 && parts[3] === "push" && method === "POST") {
@@ -4666,6 +4685,16 @@ async function handleApi(req, res, url) {
         if (!snapshot) return json(res, 500, { error: "change request snapshot is missing" });
         if (snapshot.id !== cr.id || computeSnapshotDiffHash(snapshot.files) !== cr.diffHash) {
           return json(res, 409, { error: "Change request snapshot integrity check failed" });
+        }
+        if (cr.validation && !verifyValidationReportHash(cr.validation)) {
+          return json(res, 409, { error: "Validation report integrity check failed" });
+        }
+        if (
+          cr.approval &&
+          (cr.approval.diffHash !== cr.diffHash ||
+            (cr.approval.validationReportHash !== null && cr.approval.validationReportHash !== (cr.validation?.reportHash ?? null)))
+        ) {
+          return json(res, 409, { error: "Approval is no longer valid for this change request" });
         }
         try {
           const pushed = await pushChangeRequest(cr, project, snapshot);

@@ -462,3 +462,14 @@ Tests executed after this update:
 - Regressions: `tests/test-localization-az.mjs` 7/7.
 
 Blocked/remaining: self-service password reset, Argon2id, WebAuthn, step-up auth, complexity/breach checks, persistent rate limits, validation container/tool execution, artifact/approval hash binding, validation detail UI, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## Validation approval binding addendum (2026-12-19, root agent)
+
+Bound approvals and pushes to validation report integrity: `approve` verifies snapshot/report hashes and stores `approval`; `push` verifies report hash and approval binding; report hash helpers added.
+
+Tests executed after this update:
+
+- `tests/test-v02-validation-pipeline.mjs`: 4/4
+- Regressions: `tests/test-localization-az.mjs` 7/7, `data/test-multiuser-api.mjs` 41/41, `data/test-multiuser-e2e.mjs` 24/24.
+
+Blocked/remaining: append-only/signed approvals and commit/PR binding, validation container/tool execution, validation detail UI, self-service password reset, Argon2id, WebAuthn, step-up auth, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

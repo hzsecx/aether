@@ -5,7 +5,12 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { computeSnapshotHash, runValidationPreflight } from "../src/validation/preflight.mjs";
+import {
+  computeSnapshotHash,
+  computeValidationReportHash,
+  runValidationPreflight,
+  verifyValidationReportHash,
+} from "../src/validation/preflight.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "aether-v02-validation-"));
@@ -111,6 +116,10 @@ try {
       now: 1700000000000,
     });
     assert.equal(again.reportHash, report.reportHash);
+    assert.equal(computeValidationReportHash(report), report.reportHash);
+    assert.equal(verifyValidationReportHash(report), true);
+    assert.equal(verifyValidationReportHash({ ...report, ready: false }), false);
+    assert.equal(verifyValidationReportHash(null), false);
   });
 
   await test("secret scanning blocks high-confidence secrets without echoing values", async () => {
@@ -245,6 +254,18 @@ try {
     const detail = await req(dev, "GET", `/api/change-requests/${clean.data.id}`);
     assert.equal(detail.status, 200);
     assert.equal(detail.data.validation.reportHash, clean.data.validation.reportHash);
+    const approved = await req(admin, "POST", `/api/change-requests/${clean.data.id}/approve`, { comment: "ok" });
+    assert.equal(approved.status, 200, JSON.stringify(approved.data));
+    assert.equal(approved.data.approval.approvedByUsername, "admin");
+    assert.equal(approved.data.approval.diffHash, clean.data.diffHash);
+    assert.equal(approved.data.approval.validationReportHash, clean.data.validation.reportHash);
+    assert.ok(Number.isFinite(approved.data.approval.approvedAt));
+    const approveAudit = await req(admin, "GET", "/api/audit?action=change.approve");
+    assert.equal(approveAudit.status, 200);
+    assert.ok(approveAudit.data.some((e) => e.action === "change.approve" && e.detail?.validationReportHash === clean.data.validation.reportHash));
+    const pushed = await req(admin, "POST", `/api/change-requests/${clean.data.id}/push`, {});
+    assert.equal(pushed.status, 200, JSON.stringify(pushed.data));
+    assert.equal(pushed.data.status, "pushed");
 
     fs.mkdirSync(path.join(wsPath, "deploy"), { recursive: true });
     fs.writeFileSync(path.join(wsPath, "deploy", "app.yml"), "name: demo\n", "utf8");

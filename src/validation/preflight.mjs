@@ -31,6 +31,17 @@ export function computeSnapshotHash(files) {
   return sha256Hex(JSON.stringify(input));
 }
 
+export function computeValidationReportHash(report) {
+  if (!report || typeof report !== "object") return null;
+  const { reportHash, ...rest } = report;
+  return sha256Hex(JSON.stringify(rest));
+}
+
+export function verifyValidationReportHash(report) {
+  if (!report || typeof report !== "object" || typeof report.reportHash !== "string") return false;
+  return computeValidationReportHash(report) === report.reportHash;
+}
+
 function validRelativePath(rel) {
   if (typeof rel !== "string" || !rel.trim()) return false;
   if (rel.includes("\0") || rel.includes("\\")) return false;
@@ -212,6 +223,6 @@ export function runValidationPreflight({
     summary,
     checks,
   };
-  report.reportHash = sha256Hex(JSON.stringify(report));
+  report.reportHash = computeValidationReportHash(report);
   return report;
 }

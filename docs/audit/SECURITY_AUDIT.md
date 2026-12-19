@@ -590,3 +590,16 @@ Tests executed after this update:
 - `tests/test-localization-az.mjs`: 7/7.
 
 Remaining gaps: Argon2id migration, self-service password reset (email/token delivery), password complexity/breach checks, WebAuthn, step-up reauthentication, persistent rate limits; password change does not require step-up beyond knowing the current password.
+
+## v0.2 validation approval binding update (2026-12-19, root agent)
+
+- `POST /api/change-requests/:id/approve` now verifies the on-disk snapshot (`snapshot.id` and `computeSnapshotDiffHash(snapshot.files) === cr.diffHash`) and, when present, `verifyValidationReportHash(cr.validation)` before approving. Failures return `409` with `"Change request snapshot integrity check failed"` or `"Validation report integrity check failed"`. On success it records `approval: { approvedBy, approvedByUsername, approvedAt, diffHash, validationReportHash }` and writes `diffHash`/`validationReportHash` to the `change.approve` audit detail.
+- `POST /api/change-requests/:id/push` now also verifies the validation report hash and that the stored approval binding matches the current `diffHash` and `validationReportHash`; mismatch returns `409 "Approval is no longer valid for this change request"`. Legacy approved change requests without `approval` remain pushable after snapshot verification.
+- Added `computeValidationReportHash` and `verifyValidationReportHash` to `src/validation/preflight.mjs`; new error strings mapped to Azerbaijani (localization test now 89 backend errors / 108 entries).
+
+Tests executed after this update:
+
+- `tests/test-v02-validation-pipeline.mjs`: 4/4 (added report hash verification/tamper unit checks, approval binding fields/audit assertions and push verification in API test).
+- Regressions: `tests/test-localization-az.mjs` 7/7, `data/test-multiuser-api.mjs` 41/41, `data/test-multiuser-e2e.mjs` 24/24.
+
+Remaining gaps: approvals are mutable JSON without signature/append-only history or expiry; pushed commit/PR metadata is not cryptographically bound to the approval record; validation report file is not separately stored outside change request metadata; no UI for validation checks.

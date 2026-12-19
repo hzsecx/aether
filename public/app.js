@@ -1350,6 +1350,8 @@ const SERVER_ERROR_AZ = {
   "Validation failed": "Dəyişiklik yoxlamadan keçmədi",
   "Password change is not available in legacy mode": "Lokal (tək istifadəçili) rejimdə şifrə dəyişmək mümkün deyil",
   "New password must differ from current password": "Yeni şifrə cari şifrədən fərqli olmalıdır",
+  "Validation report integrity check failed": "Yoxlama hesabatının bütövlüyü pozulub",
+  "Approval is no longer valid for this change request": "Təsdiq bu dəyişiklik sorğusu üçün artıq etibarlı deyil",
   "Invalid secret": "Yanlış sirr",
   "Invalid state": "Yanlış vəziyyət",
   "Invalid role": "Yanlış rol",

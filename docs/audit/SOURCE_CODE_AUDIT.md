@@ -237,3 +237,10 @@ Not verified or not claimed:
 - Frontend: `public/index.html` adds settings password form (`#password-current`, `#password-new`, `#password-confirm`, `#password-change-btn`, success/error areas); `public/app.js` adds `changePassword`, message helpers, error mappings, audit/security labels, legacy hide logic, and SSE reconnect after rotation; `public/styles/views.css` reuses panel styling.
 - Added `tests/test-v02-password-change.mjs` (3 checks).
 - Limits: scrypt remains (no Argon2id), no self-service reset flow, no breach/complexity policy, in-memory throttle only.
+
+## v0.2 validation approval binding update (2026-12-19)
+
+- `src/validation/preflight.mjs`: added `computeValidationReportHash` and `verifyValidationReportHash`; report generation uses the same helper.
+- `server.mjs`: approve route verifies snapshot and validation report hashes, stores `cr.approval` binding and audit hashes; push route verifies report hash and approval binding before uploading. `public/app.js` maps the two new errors.
+- `tests/test-v02-validation-pipeline.mjs`: expanded assertions for report hash verification, approval fields/audit and push success.
+- Limits: approvals remain mutable in `change-requests.json`; no separate report file or UI.

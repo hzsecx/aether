@@ -225,3 +225,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Added self-service password change in Settings (`POST /api/auth/password`) with current password verification, 10-character minimum, failed-attempt throttling, full session revocation, current session cookie rotation, SSE reconnect, and audit/security events. Tests: `tests/test-v02-password-change.mjs` 3/3, `tests/test-localization-az.mjs` 7/7.
 - Remaining gaps: self-service password reset, Argon2id, WebAuthn, step-up authentication, complexity/breach checks, persistent rate limits, isolated validation container, artifact/approval hash binding, validation detail UI, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live container/PostgreSQL verification.
+
+## v0.2 validation approval binding update (2026-12-19)
+
+- Approvals now verify snapshot diff hash and validation report hash, record an approval binding (`diffHash`, `validationReportHash`, approver, timestamp), and push re-verifies report integrity and approval binding before upload. Tests: `tests/test-v02-validation-pipeline.mjs` 4/4, `tests/test-localization-az.mjs` 7/7, `data/test-multiuser-api.mjs` 41/41, `data/test-multiuser-e2e.mjs` 24/24.
+- Remaining gaps: append-only/signed approvals with expiry, commit/PR binding, separate report storage, validation detail UI, self-service password reset, Argon2id, WebAuthn, step-up auth, validation container execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live container/PostgreSQL verification.
