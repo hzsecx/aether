@@ -1,0 +1,294 @@
+# Aether Implementation Roadmap (Phase 00)
+
+Date: 2026-12-19
+Source of phases: shared master plan section "42. GELIŞTIRME FAZLARI" (FAZ 00 through FAZ 11), captured at `docs/audit/MASTER_PLAN_V0_2.md`.
+Current repo baseline: `C:\Users\user\jcode-alt-ui` checked statically. No server start/stop, port 8787 untouched.
+Environment facts: Windows x86_64 host, Node v24.18.0, npm 10.8.1, no `.git` directory in checkout, Docker not installed, Podman not installed, PostgreSQL not installed and migration not started. `package.json` version is still `0.1.0` while target is v0.2.0.
+
+Status legend (no PASS claims without evidence):
+- **Complete (audit only)**: deliverable written and source-grounded, not a production quality pass.
+- **Partial**: some code exists, but phase acceptance is not met.
+- **Blocked**: required environment/inputs unavailable on this host.
+- **Not started**: no implementation evidence found.
+- **Unverified**: code exists; this audit did not execute live verification.
+
+## Phase status summary
+
+| Phase | Name | Status | Honest basis |
+|---|---|---|---|
+| FAZ 00 | Repository Audit & Baseline | Partial (audit docs written; baseline git check blocked) | Seven `docs/audit/*.md` written. Existing test suites are present and prior reports claim results, but not re-run here. `.git` absent so commit `e9c68b3` and branch `aether-v0.2.0` could not be verified. No branch created because repo has no git metadata in this checkout and only docs/audit edits are allowed. |
+| FAZ 01 | Runtime Security | Blocked / Partial (P0 not met) | Global shared Jcode ACP still exists; terminal runtime optional and disabled; Docker/Podman missing on host; secret isolation incomplete; OS-level ACL absent. |
+| FAZ 02 | Backend Architecture | Partial (not complete) | Monolithic `server.mjs` (5071 lines); no `src/` modularization; authorization helpers partial; structured errors partial; API unversioned. |
+| FAZ 03 | Database | Not started | JSON files only; no PostgreSQL schema, migration, transactions, or DB dependency. PostgreSQL migration not started. |
+| FAZ 04 | Identity & Security | Partial (unverified live) | Multi-user auth, TOTP MFA, sessions, rate limit, audit, SSE filtering exist; several P1/P2 gaps open (S-05, S-06, S-07, S-10, S-20, S-21). |
+| FAZ 05 | GitHub & Validation | Partial (unverified live) | GitHub App/PAT, REST push, signed webhook, snapshot hash check exist; no validation pipeline, no delivery dedup, approval state machine incomplete (S-11, S-16, S-19). |
+| FAZ 06 | Frontend Architecture | Partial (unverified live) | UI/themes/i18n/CSP/escaping present; `public/app.js` still monolithic; i18n is hardcoded maps, not `public/i18n`; no modular services structure; performance/virtualization gaps. |
+| FAZ 07 | Professional Developer Tools | Not started / Partial | Textarea editor only (no Monaco/CodeMirror); no interactive PTY terminal/xterm/Jupyter; advanced chat partial; advanced review/diff partial. Must follow successful P0 isolation for interactive terminal. |
+| FAZ 08 | Workspace & Collaboration | Partial / Not started | Workspace copies and baseline diff, tasks, notifications exist; snapshot engine, version history/restore, live preview, task subtasks/dependencies/comments absent. |
+| FAZ 09 | Observability | Partial / Not started | Real `/api/system/metrics` and local security center/audit exist; no Prometheus/OTel/Pino, quotas, alerting, emergency controls. |
+| FAZ 10 | Testing & CI/CD | Partial (not complete) | Two `tests/*.mjs` plus many `data/` ad-hoc suites exist per prior reports; no GitHub Actions/CI config, no automated security scanning, no load/accessibility tooling; not re-run here. |
+| FAZ 11 | Production Readiness | Not complete / Unverified | `deploy/` files exist; no recovery drill, no independent security review closure, no final regression run in this audit; host is Windows dev host, not production target. |
+
+No phase is marked PASS.
+
+## Implementation update (first v0.2 slice, 2026-12-19)
+
+- GitHub branch `aether-v0.2.0` was created from `main` commit `e9c68b3` through the GitHub API (verified; this checkout still has no local `.git`).
+- Master plan source captured at `docs/audit/MASTER_PLAN_V0_2.md`.
+- New modules: `src/security/filesystem-policy.mjs`, `src/runtime/env-policy.mjs`, `src/runtime/runtime-policy.mjs`, `src/security/proxy-trust.mjs`. Zero npm dependencies added.
+- Implemented: central path policy with optional `denyPaths` and protected paths; workspace materialization/listing/diff/read/write/delete/revert enforcement; Jcode env allowlist; fail-closed runtime policy and `/api/runtime/status` policy report; production/setup-token bootstrap gate; trusted proxy IP/proto policy with Nginx overwrite; 2 MiB JSON body cap; session/SSE revocation on password change, MFA reset and deactivation.
+- Not implemented yet: multi-ACP per-workspace process manager, container isolation (host has no Docker/Podman), PostgreSQL migration, backend/frontend module split, validation pipeline, Monaco/CodeMirror, interactive terminal, observability stack, CI.
+- Verification is listed below; FAZ 00 audit deliverables are complete except independent review, FAZ 01/02/04/10 remain Partial, container isolation remains Blocked.
+
+
+## FAZ 00 - Repository Audit & Baseline
+
+Required items from master plan: source analysis, existing tests run, threat model, feature inventory, git branch creation.
+
+Status and evidence:
+- Source analysis, threat model, feature inventory, API inventory, security audit, dependency audit written under `docs/audit/`.
+- Existing tests were not executed because starting/stopping servers and touching port 8787 were prohibited. Prior results are recorded in `docs/ui/TEST_REPORT.md` and referenced only as prior claims.
+- Git branch creation not performed: checkout has no `.git`, and worker scope was limited to `docs/audit/*.md`.
+- Baseline identity (`main` `e9c68b3`, branch `aether-v0.2.0`) is taken from the task brief, not locally verified.
+
+Acceptance gate before leaving FAZ 00:
+1. Restore/verify git metadata and confirm commit/branch outside this restricted audit environment.
+2. Run existing test suites in an isolated environment (no production data, no port 8787).
+3. Accept these audit docs as baseline and record open P0/P1 findings.
+
+## FAZ 01 - Runtime Security
+
+Plan items: Jcode container isolation, multi-ACP manager, container lifecycle, secret isolation, filesystem ACL.
+
+Current implementation:
+- Existing: single `jcode acp` child (`server.mjs:846-915`), optional one-shot Docker/Podman terminal console (`terminal-runtime.mjs`), API write ACL, symlink/traversal checks, partial secret deletion from child env, optional HTTPS deployment docs.
+- Missing/blocked:
+  - Per-user Jcode runtime/container and multi-ACP manager do not exist. No `RuntimeManager`, `ContainerManager`, `AgentManager`, runtime registry, or policy version.
+  - Per-user `JCODE_HOME`, socket isolation, lifecycle states, orphan reconciliation do not exist.
+  - Secret isolation incomplete: only `GITHUB_TOKEN` and admin password stripped; GitHub App key/webhook secret inherited; data files readable by same-uid child (S-02, S-08).
+  - Filesystem ACL is API write-only, not OS-level, no `denyPaths`, read path unrestricted (S-04).
+  - Docker and Podman are not installed on this Windows host (`docker --version`, `podman --version` failed), so terminal container execution and escape/lifecycle checks are blocked and unverified.
+  - Fail-closed production behavior does not exist; legacy default is open (S-17).
+- Existing terminal runtime defaults: disabled, read-only workspace, network none, caps dropped, limits (`terminal-runtime.mjs:39-67`, `73-124`). Writable opt-in bypasses ACL (S-18).
+
+Roadmap:
+1. Design and implement runtime manager registry (`userId`, `projectId`, `workspaceId`, `runtimeId`, `containerId`, `sessionId`, `policyVersion`) and one runtime per user/workspace.
+2. Build explicit env allowlist for Jcode and secret broker/encryption at rest.
+3. Implement container lifecycle and startup reconciliation, digest-pinned image, rootless runtime, preflight capability checks.
+4. Move path policy into shared policy engine with READ_ONLY, READ_WRITE, ACCESS_DENIED, deny precedence, applied at OS/container level.
+5. Fail closed in production multi-user mode when isolation is unavailable.
+
+Acceptance gate: container escape/negative tests pass on Linux with rootless Podman or Docker; agent cannot read another workspace, data files, or secrets; crash/timeout cleanup leaves no orphan; no shared Jcode process in multi-user production.
+
+## FAZ 02 - Backend Architecture
+
+Plan items: modularization, central authorization, secure configuration, structured errors, API contracts.
+
+Current implementation:
+- Monolithic `server.mjs` holds config, storage, ACP bridge, GitHub, auth, API router, static server. `handleApi` is one large function (`2910-5026`).
+- Authorization is scattered helper functions (`isAdmin`, `requireProjectAccess`, `canAccessSession`, `isPathAllowed`) rather than a central policy engine. `isPathAllowed` is write-only.
+- Structured errors partially exist (`workspaceError`, `statusCode`, JSON error shape) but no shared error class hierarchy and some messages are lost in `readBody`.
+- API is unversioned (`/api/...`), no formal schema validation layer, no `src/` directory.
+- Config comes from env read at module load; secrets and proxy settings are not validated centrally.
+
+Roadmap:
+1. Incrementally extract modules into `src/` (config, auth, users, permissions, projects, workspaces, filesystem, acp, github, changes, tasks, usage, security, audit) while preserving API contract and running regression tests after each move.
+2. Introduce central authorization engine with default deny, read/write/deny path policy, project/session ownership checks, and policy versioning.
+3. Add schema validation and explicit error classes with stable error codes.
+4. Keep zero-dependency production unless a technical need is proven and reviewed.
+
+Acceptance gate: existing API contract and UI pass regression tests; every endpoint goes through central authorization; no behavioral regressions in legacy mode.
+
+## FAZ 03 - Database
+
+Plan items: PostgreSQL schema, JSON migration, transactions, backup, data integrity.
+
+Current implementation:
+- JSON files only under `AETHER_DATA_DIR` (`server.mjs:998-1117`, `1062-1072`). No PostgreSQL driver/ORM, no migration scripts, no schema, no transaction layer, no backup automation.
+- Some writes are atomic with mode `0600`; some plain writes remain (`sessions.json`, `workspaces.json`, model cache).
+- In-memory state arrays are rewritten whole on change; single Node process assumption.
+
+Status: Not started. PostgreSQL migration not started.
+
+Roadmap:
+1. Define schema for users, roles, permissions, sessions, MFA credentials, projects, repositories, path permissions, workspaces, change requests/files, approvals, GitHub installations/webhooks, tasks, notifications, security events, audit, usage, settings.
+2. Build idempotent JSON migration with dry-run, backup, count/integrity checks, rollback plan.
+3. Separate DB roles (app, migration, audit writer, read-only monitoring, backup) and use parameterized queries/transactions.
+4. Move in-memory rate limits/challenges to persistent TTL store or document single-instance limit.
+
+Acceptance gate: migration dry-run and rollback tested on copy of data; record counts match; app works on PostgreSQL with transaction tests; JSON write path disabled or controlled.
+
+## FAZ 04 - Identity & Security
+
+Plan items: authentication V2, MFA hardening, session management, SSE security, audit engine.
+
+Current implementation:
+- Present: scrypt password hashing, HttpOnly/SameSite/Secure cookies, hashed session tokens, idle/absolute expiry, login rate limit (spoofable IP), first-run setup (open takeover risk), TOTP MFA with replay protection, admin MFA reset, security events, active-session revoke, audit filters, SSE per-user caps and session filtering.
+- Gaps: S-05 open setup, S-06 XFF trust, S-07 password reset leaves sessions, S-08 plaintext TOTP at rest, S-10 conditional CSRF, S-12 SSE unscoped events/replay, S-20 policy/timing, S-21 in-memory maps, S-23 audit sink. No self-service password reset/change, WebAuthn, recovery codes, step-up auth, 6-role RBAC, IP/account-based combined throttles.
+- No live verification of MFA/login/session flows in this audit.
+
+Roadmap:
+1. Close P1 auth/session gaps (bootstrap trust, proxy IP, session revocation on password change, body limits, CSRF hardening).
+2. Add self-service password change with current password, recovery codes, optional WebAuthn, step-up reauth for sensitive actions.
+3. Harden MFA secret storage and move throttles/challenges to persistent TTL store.
+4. Upgrade SSE with event visibility classes, sequence ids, replay boundary, user revocation enforcement.
+5. Upgrade audit to append-only/tamper-evident store and external export.
+
+Acceptance gate: security tests for setup, XFF spoof, password reset revocation, CSRF, SSE isolation, MFA replay, rate limit, audit tamper; penetration review of auth flows.
+
+## FAZ 05 - GitHub & Validation
+
+Plan items: GitHub App, immutable approvals, webhook security, validation pipeline, conflict management.
+
+Current implementation:
+- Present: PAT and GitHub App JWT/installation token cache, repo create/sync via codeload zip, branch/PR listing, REST push creating `aether/<user>/<cr-id>` branch and PR, remote compare conflict detection, raw-body HMAC webhook with PR state/merge notifications, immutable change-request snapshot files and `diffHash` verification at push.
+- Gaps: no webhook delivery-id dedup/replay store (S-11), no validation pipeline/secret scanning/static analysis/test execution (S-19), approval not bound to validation report or policy version, limited CR state machine and no concurrent push lock (S-16), GitHub App key/webhook secret inherited by Jcode child (S-02), branch protection/ruleset automation absent, real GitHub unverified.
+
+Roadmap:
+1. Harden GitHub secret isolation and webhook delivery idempotency.
+2. Implement validation pipeline in isolated containers (secret scan, SAST, dependency scan, tests, build), store signed/hashed report.
+3. Extend CR state machine and approval tuple binding; add push locking and approval invalidation.
+4. Add branch protection verification and GitHub API rate-limit/retry handling.
+
+Acceptance gate: mock and real GitHub integration tests; duplicate webhook delivery ignored; invalid transition rejected; validation report mismatch blocks push; concurrent push blocked; no secrets in agent env.
+
+## FAZ 06 - Frontend Architecture
+
+Plan items: JavaScript modularization, state management, i18n, security hardening, performance.
+
+Current implementation:
+- Present: vanilla ES module UI in `public/app.js` (7516 lines), `public/index.html` (924 lines), layered CSS in `public/styles/*` (tokens, base, components, layout, views), 7 themes, Azerbaijani interface and error translation, local Markdown renderer with escaping, CSP self-only, no external dependencies, incremental rendering features, responsive layout and accessibility basics per existing reports.
+- Gaps: no `public/core`, `public/services`, `public/components`, `public/features` module split; i18n text and error map are hardcoded in `app.js`, not `public/i18n/{index.js,az.json,en.json,tr.json}`; no virtualization; no DOMPurify (local renderer used); localStorage drafts/pins need documented shared-device caveat; prior UI test claims not re-run here.
+
+Roadmap:
+1. Extract modules without changing DOM IDs/behavior, keeping Azerbaijani default.
+2. Move strings to centralized i18n JSON with az default and en/tr options, stable backend error codes for frontend translation.
+3. Add virtualization for large transcripts, performance tests with synthetic 10k messages, memory/listener cleanup.
+4. Keep escaping discipline and CSP; evaluate nonce/hash for styles.
+
+Acceptance gate: existing IDs and localization tests pass; no regression in UI E2E; 10k-message performance target; zero unexpected console errors.
+
+## FAZ 07 - Professional Developer Tools
+
+Plan items: Monaco or CodeMirror, interactive terminal, advanced AI chat, advanced diff, code review.
+
+Current implementation:
+- Editor: textarea-based file editor with line numbers, save/revert/delete, binary/too-large states, write ACL enforced server-side, unsaved guard. Monaco/CodeMirror not present.
+- Terminal: optional one-shot container command console only; no xterm.js, WebSocket, or PTY. Plan says interactive terminal only after P0 isolation succeeds; P0 is not complete.
+- Chat: streaming renderer, Markdown, tool cards, reasoning, plan/subagents, command palette, fork/export per source and existing reports; advanced caching/prompt history/draft recovery partial; virtualization absent; live provider unverified.
+- Diff/code review: unified diff with line numbers, markers, collapse, file filter; no side-by-side diff, inline comments, multi-reviewer, validation results UI.
+- No LSP/IntelliSense.
+
+Roadmap:
+1. Do not enable interactive terminal until FAZ 01 P0 gates pass.
+2. Choose editor approach (self-hosted CodeMirror or Monaco with CSP review), implement tabs, find/replace, diff view, read-only policy from backend.
+3. Expand diff/review UI with side-by-side, inline comments, viewed state, validation report display.
+4. Improve chat with large transcript virtualization, prompt history, reconnect improvements, safe rendering.
+
+Acceptance gate: editor write attempts on read-only paths rejected by server; terminal WebSocket auth/origin/ownership checks pass if added; review UI matches server state; CSP preserved.
+
+## FAZ 08 - Workspace & Collaboration
+
+Plan items: snapshot engine, task management, application preview, notifications.
+
+Current implementation:
+- Present: per-user workspace copies with baseline manifest, workspace diff, immutable change-request snapshots, tasks with CRUD/assignment/status/priority/due date/labels/project and assignment notifications, in-app notification center with read state, SSE notifications.
+- Missing: manual/automatic snapshots, before-agent/before-revert snapshots, version history/restore, retention/storage quotas, snapshot integrity checks; task subtasks/dependencies/comments/attachments/acceptance criteria/per-task ACL narrowing; task-linked workspace flow; live application preview; notification preferences/desktop delivery verified.
+
+Roadmap:
+1. Implement workspace snapshot engine with hashes, retention, restore, ACL reapplication on restore.
+2. Extend task model and API; link tasks to workspaces/change requests; enforce per-task narrowing.
+3. Evaluate application preview in isolated runtime with port policy and auth.
+4. Expand notification delivery and preferences.
+
+Acceptance gate: snapshot restore respects ACL and integrity; task permission never expands user rights; preview cannot expose host services; notifications survive reload.
+
+## FAZ 09 - Observability
+
+Plan items: metrics, runtime monitoring, resource quotas, security center, emergency controls.
+
+Current implementation:
+- Present: `/api/system/metrics` with real CPU/load/memory/disk/process/uptime; local security events and active session UI; audit UI; runtime status endpoint honest about disabled terminal.
+- Missing: Prometheus/OpenTelemetry/Pino integration, runtime health monitoring per user container, resource quotas/cgroups, alerting, emergency lockdown/kill switch, external audit export/SIEM, structured correlation IDs.
+- Existing metrics are local-process only and admin-gated.
+
+Roadmap:
+1. Add structured logs with correlation/request IDs and secret masking.
+2. Add runtime/container health monitoring and lifecycle reconciliation.
+3. Enforce CPU/memory/disk quotas for runtimes and workspaces.
+4. Add alerting, emergency disable/revoke controls, external metrics/log sink.
+
+Acceptance gate: metrics/logs do not leak secrets; alerting works on failed runtimes/auth spikes; emergency lockdown revokes sessions and agents; quota enforcement tested.
+
+## FAZ 10 - Testing & CI/CD
+
+Plan items: repository test migration, automated security testing, browser testing, accessibility, load testing, GitHub Actions.
+
+Current implementation:
+- `tests/test-terminal-runtime.mjs` and `tests/test-localization-az.mjs` exist. Many ad-hoc suites under `data/` (`test-multiuser-api.mjs`, `test-optionc-api.mjs`, `test-deploy-modes.mjs`, `test-multiuser-e2e.mjs`, `test-optionc-ui.mjs`, mock GitHub, CDP helpers) are present according to directory listing and prior reports.
+- No `package.json` test script, no CI workflow (`.github/` absent), no Playwright/axe-core/k6/autocannon dependencies, no semgrep/gitleaks/trivy/OSV/ZAP configs.
+- Tests were not re-run in this audit.
+
+Roadmap:
+1. Move/keep deterministic tests in `tests/`, remove dependence on production `data/`, use isolated `AETHER_DATA_DIR` and ephemeral ports.
+2. Add CI workflow with syntax checks, unit/API tests, isolated browser tests, and security scans (gitleaks, semgrep, OSV/Trivy for images).
+3. Add accessibility scan (axe-core) and load tests (k6/autocannon) for SSE and API.
+4. Add container escape/lifecycle tests on Linux runner with rootless Podman/Docker.
+5. Add restore/backup tests.
+
+Acceptance gate: CI green on clean checkout; no test touches port 8787 or real data; security scans configured; coverage includes P0 isolation and negative auth/ACL cases.
+
+## FAZ 11 - Production Readiness
+
+Plan items: secure deployment, recovery testing, independent security review, final regression testing, documentation.
+
+Current implementation:
+- `deploy/aether.env.example`, `deploy/aether.service`, `deploy/nginx-aether.conf`, `deploy/README.md` exist and document systemd hardening, TLS proxy, env, backup tar example, security notes.
+- Missing/blocked: no recovery drill evidence, no independent security review closure, no final regression run in this audit, no CI/CD, no PostgreSQL, no per-user runtime isolation, no scheduled backups, package version still 0.1.0, checkout lacks `.git`, Windows dev host lacks Docker/Podman/PostgreSQL.
+- `docs/enterprise-gap.md` and `docs/ui/TEST_REPORT.md` record known gaps; audit findings S-01 to S-24 remain open unless separately fixed.
+
+Roadmap:
+1. Complete FAZ 01-05 P0/P1 gates first; do not expose production multi-user without them.
+2. Add automated backup/restore drill and document RPO/RTO.
+3. External/independent security review and penetration test; close P0/P1 findings.
+4. Final regression across API, browser, container, real GitHub mock/live, localization, accessibility, load.
+5. Update version metadata to v0.2.0 only when release gates pass; finalize runbooks and incident/emergency procedures.
+
+Acceptance gate: all P0 closed with evidence; P1 accepted or closed; restore tested; penetration review documented; CI green; deployment validated on Linux VPS with HTTPS and multi-user mode; no open secret/isolation gaps.
+
+## Cross-phase dependencies and immediate next priorities
+
+1. FAZ 01 P0 (per-user runtime isolation, secret isolation, fail-closed startup) is the hard blocker for production multi-user and for interactive terminal; it is currently blocked on this Windows host due to missing Docker/Podman and requires Linux verification.
+2. FAZ 04 P1 fixes (setup takeover, XFF trust, password-reset session revocation, body caps, CSRF) are low-cost and should precede any external exposure.
+3. FAZ 02 central authorization/read ACL and FAZ 05 validation pipeline are the next core security milestones.
+4. FAZ 03 PostgreSQL migration has not started and can proceed in parallel with modularization once contracts are stable.
+5. FAZ 06/07/08 feature work should not jump ahead of P0 security gates; no P2 feature should be enabled in production while P0 phases fail.
+6. FAZ 10 CI and security scanning should be added early enough to verify every later phase.
+
+## Audit honesty statement
+
+- No phase is recorded as PASS.
+- No live server, test suite, container, GitHub call, PostgreSQL database, or browser session was executed during this audit.
+- Prior test claims from `docs/ui/TEST_REPORT.md` are annotated as prior records, not current verification.
+- Git baseline commit `e9c68b3` and branch `aether-v0.2.0` should be verified in an environment with `.git` metadata before merging or release tagging.
+- Only files written by this worker: `docs/audit/SOURCE_CODE_AUDIT.md`, `SECURITY_AUDIT.md`, `API_INVENTORY.md`, `DEPENDENCY_AUDIT.md`, `THREAT_MODEL.md`, `FEATURE_INVENTORY.md`, `IMPLEMENTATION_ROADMAP.md`.
+
+## First-slice verification addendum (2026-12-19, root agent)
+
+Branch: `aether-v0.2.0` created on GitHub from `main` `e9c68b3` (API status 201, same SHA). Pushed changes stay on the development branch; `main` is unchanged.
+
+Tests executed after the first slice on this host:
+
+- `tests/test-localization-az.mjs`: 7/7 (includes 81/81 backend error mappings)
+- `tests/test-v02-filesystem-policy.mjs`: 7/7
+- `tests/test-v02-runtime-policy.mjs`: 4/4
+- `tests/test-v02-filesystem-api.mjs`: 8/8
+- `tests/test-v02-proxy-trust.mjs`: 4/4
+- `tests/test-v02-auth-hardening.mjs`: 4/4
+- `data/test-optionc-api.mjs`: 28/28
+- `data/test-multiuser-api.mjs`: 41/41
+- `data/test-deploy-modes.mjs`: 11/11
+- `data/test-az-ui.mjs`: 38/38
+- `data/test-optionc-ui.mjs`: 50/50
+
+Not run or blocked for this slice: container lifecycle/isolation tests (Docker/Podman absent on host), PostgreSQL migration tests (not implemented), and the local `e2e-multiuser`, `multiuser-e2e`, `legacy-smoke-isolated`, `ui-smoke` and `test-terminal-runtime` suites were not rerun after this slice. Live server process on port 8787 was left running the pre-slice process; v0.2 changes were verified with isolated servers only.

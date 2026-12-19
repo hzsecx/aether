@@ -1,0 +1,154 @@
+# Aether Feature Inventory (Phase 00)
+
+Date: 2026-12-19
+Basis: static source inspection of `server.mjs`, `terminal-runtime.mjs`, `public/*`, `deploy/*`, `tests/*`, and existing docs. Existing QA results in `docs/ui/TEST_REPORT.md` are prior records and were not re-run during this audit.
+
+Legend: **Implemented** = code path exists and is reachable; **Partial** = exists with known limits; **Disabled by default** = exists behind env/config; **Not implemented** = no code found; **Unverified** = code exists but this audit did not execute it live.
+
+## 1. Interface and UX
+
+| Feature | Status | Location / evidence | Notes |
+|---|---|---|---|
+| Azerbaijani interface (`lang="az"`) | Implemented (source) | `public/index.html:1-18`; `public/app.js:1343-1470`; `tests/test-localization-az.mjs` | Server error translation map; dates use `az-AZ`; not re-run in this audit |
+| Dark-first 7-theme design system | Implemented (source) | `public/style.css`, `public/styles/{tokens,base,components,layout,views}.css`; docs `docs/ui/DESIGN_SYSTEM.md` | Themes persisted via localStorage and `/api/settings` |
+| App shell views (Overview, Chat, Files/Editor, Changes, Tasks, Usage, Terminal, Notifications, Settings, Admin) | Implemented (source) | `public/index.html`, `public/app.js` | Prior UI QA report claims 50/50; not re-run here |
+| Responsive drawers / mobile layout | Implemented (source) | `public/styles/*`, prior QA report | Cross-browser/real device not verified in this audit |
+| Accessibility foundations (landmarks, skip link, focus trap, labels) | Partial | `public/index.html`, `public/app.js`; `docs/ui/ACCESSIBILITY_REPORT.md` | No axe-core/WAVE/screen-reader run in this audit |
+| Command palette (`Ctrl/Cmd+K`) | Implemented (source) | `public/app.js:5156-5262` | Local UI actions/search; no server execution |
+| Global search over authorized data | Implemented (source) | `public/app.js:5053-5124` | Fetches projects/sessions/CRs/tasks/users (admin); client-filtered |
+| Settings UI + server persistence | Implemented (source) | `/api/settings` (`server.mjs:3348-3357`), `/api/auth/mfa/*`, `public/app.js:4362-4602` | System announcement/defaultTheme admin endpoint |
+
+## 2. Authentication, users, sessions, security
+
+| Feature | Status | Location / evidence | Notes |
+|---|---|---|---|
+| Legacy single-user mode | Implemented, default | `server.mjs:13`, `server.mjs:1156-1158` | No auth; local admin pseudo-user; loopback default |
+| Multi-user accounts (admin/developer) | Implemented | `server.mjs:3197-3316`, auth `server.mjs:2948-3181` | Two roles only; plan's six roles not implemented |
+| First-run setup | Implemented | `POST /api/auth/setup` (`server.mjs:2971-3002`) | Open while user count zero; takeover risk S-05 |
+| Password hashing | Implemented | scrypt `server.mjs:1162-1179` | Min length 10; Argon2id not implemented |
+| Web sessions, idle/absolute expiry | Implemented | `server.mjs:1018-1019`, `1903-1921` | Cookie HttpOnly/SameSite/Lax/Secure opt-in; token hash stored |
+| Login rate limit | Partial | `server.mjs:3008-3024` | IP+username key; XFF spoofable per S-06 |
+| TOTP MFA (setup/enable/disable/login) | Implemented | `server.mjs:1464-1541`, `3029-3103`, `3112-3180` | Replay protected; secret plaintext in users.json; UI in Settings; real authenticator device unverified |
+| Admin MFA reset | Implemented | `PATCH /api/users/:id` `resetMfa` (`server.mjs:3270-3289`) | Audit + security event recorded |
+| Active web-session list and revoke | Implemented | `/api/security/sessions` (`server.mjs:3524-3578`) | Revocation closes matching SSE clients |
+| Security events log | Implemented | `recordSecurityEvent` (`server.mjs:1243-1287`) | Capped 2000; no external sink |
+| Audit log with filters | Implemented | `auditAction` (`server.mjs:1923-1937`), `/api/audit` (`3319-3344`) | Capped 5000; mutable JSON |
+| Self-service password change/reset | Not implemented | No route found | Admin PATCH only; no email/recovery |
+| WebAuthn/passkey, recovery codes, invites | Not implemented | No code found | Plan future items |
+| Step-up reauthentication for sensitive ops | Partial | Disable MFA requires password+code; role changes do not require step-up | No general step-up engine |
+| AI monthly token/cost limits | Implemented | `computeUserUsage` (`server.mjs:1638-1685`), prompt check (`4880-4894`) | Enforced per user before prompt; pre-check race S-14; cost null when prices unset |
+
+## 3. Sessions, chat, ACP, workspaces
+
+| Feature | Status | Location / evidence | Notes |
+|---|---|---|---|
+| Single global Jcode ACP runtime | Implemented (current limitation) | `startAcp` (`server.mjs:846-915`), `boot` (`977-990`) | Shared by all users; P0 gaps |
+| Session create/load/history/fork/close/cancel | Implemented | `server.mjs:382-390`, `4790-5023`, ACP calls | Owned sessions filtered in multi-user |
+| Streaming chat, reasoning, tool cards, plan, subagents | Implemented (source/prior QA) | `public/app.js:278-336`, `304`, event reducer around `3494` | Live provider streaming not verified in this audit |
+| Session history normalization from Jcode transcript | Implemented | `normalizeJcodeHistory` (`server.mjs:601-765`) | Reads `JCODE_HOME/sessions/<id>.json` |
+| Session image attachment endpoint | Implemented | `server.mjs:4801-4818` | Session access checked |
+| Message markdown and escaping | Implemented | `escapeHtml` (`public/app.js:278`), `renderMarkdown` (`304`) | Local allowlist renderer; no DOMPurify |
+| Transcript virtualization / large history perf | Partial / Not implemented | No virtualization library found | Incremental render exists; 10k-message test not found |
+| Session SSE reconnect/replay | Partial | `EventSource` client `app.js:3504`; heartbeat server | No sequence IDs/Last-Event-ID replay |
+| Fork session | Implemented | `/api/sessions/:id/fork` (`server.mjs:4984-5013`) | Inherits ownership/project/workspace |
+| Export transcript as Markdown | Implemented (frontend) | Existing docs/UI code; not line-verified in this audit | Client-side action |
+| Project workspace copies | Implemented | `ensureUserWorkspace` (`server.mjs:2486-2519`), baseline manifest | Private copy from base snapshot |
+| Workspace file listing/read | Implemented | `server.mjs:3903-3995` | Read not path-ACL restricted; symlink/traversal checks |
+| Workspace file write/delete/revert | Implemented | `server.mjs:3997-4086` | Write ACL enforced; 1 MiB limit; `.git`/ignored/symlink rejected |
+| Workspace diff vs baseline | Implemented | `computeWorkspaceDiff` (`server.mjs:2520-2574`) | Includes unauthorized path list; simple LCS diff |
+| Workspace snapshots/version history/restore | Not implemented | No snapshot engine found | Only immutable change-request snapshots exist |
+| Local folder browser / recent workspaces / clone / reveal | Implemented (legacy/admin) | `/api/workspaces*`, `/api/fs/list` (`server.mjs:4538-4769`) | Admin-only in multi-user; no auth in legacy |
+| GitHub repo snapshot download without local git | Implemented | `parseGitHubRepo` (`191-217`), `downloadProjectSnapshot` (`2115-2136`), zip extract (`271-380`) | Pure Node; size/path protections |
+
+## 4. Multi-user projects, ACL, change review, GitHub
+
+| Feature | Status | Location / evidence | Notes |
+|---|---|---|---|
+| Projects list/create/sync/delete | Implemented | `server.mjs:3656-3798` | Admin create/sync/delete; snapshot from codeload |
+| Path permissions editor/API | Implemented | `server.mjs:3799-3864`, `docs/multiuser-api.md` | Glob allowlist write-only; no denyPaths; read gap S-04 |
+| Project-scoped session creation | Implemented | `server.mjs:4172-4184`, `4490-4535` | Developer requires projectId; no arbitrary cwd |
+| Change request submit | Implemented | `server.mjs:4185-4291` | Immutable snapshot + diffHash; unauthorized paths 403 for non-admin |
+| Change review list/detail | Implemented | `server.mjs:4296-4313`; `public/app.js:5929-5951` | Admin sees all; developer own only |
+| Approve/reject | Implemented | `server.mjs:4314-4361` | Statuses limited; no validation report binding |
+| Push to GitHub branch + pull request | Implemented | `pushChangeRequest` (`server.mjs:2607-2725`), `/push` (`4362-4419`) | Requires PAT/App config; mock-tested per existing reports; real GitHub unverified here |
+| Conflict detection vs remote | Implemented | compare call and 409 conflicts (`server.mjs:2626-2640`, `4395-4400`) | No concurrent push lock |
+| GitHub App auth + token cache | Implemented | `server.mjs:1972-2076` | Env configured; no install UI |
+| GitHub PAT auth | Implemented | `GITHUB_TOKEN` usage (`server.mjs:1999-2001`, `2077-2104`) | Never sent to browser; partially leaked to Jcode env only for other App secrets (S-02) |
+| Branch/PR listing endpoints | Implemented | `server.mjs:4087-4143` | Requires project access |
+| Signed PR webhook updates | Implemented | `server.mjs:2730-2830` | HMAC verified; no delivery dedup; no timestamp |
+| Validation pipeline (secret scan, SAST, tests, build) | Not implemented | No code/config found | Change review has no automated evidence |
+| Immutable approval engine per master plan | Partial | Snapshot hash check | Missing full state machine, multi-reviewer, validation binding |
+
+## 5. Task management
+
+| Feature | Status | Location / evidence | Notes |
+|---|---|---|---|
+| Task CRUD and board/list views | Implemented | `server.mjs:3381-3484`, `public/app.js:6059-6311` | Admin creates/edits/deletes; developer assignee status-only |
+| Assignment notifications | Implemented | `server.mjs:3419-3428`, `3463-3472` | Azerbaijani notification strings; SSE live |
+| Task priorities/status/due date/labels/project | Implemented | `validateTaskField`/`cleanTaskFields` (`server.mjs:1370-1462`) | Statuses backlog/todo/in_progress/review/done/cancelled; priorities low/medium/high/urgent |
+| Task AI token budget field | Implemented metadata | `aiTokenBudget` in task fields (`server.mjs:1451-1460`) | Not enforced anywhere found; global user limit enforced |
+| Subtasks, dependencies, comments, attachments, acceptance criteria, per-task ACL narrowing | Not implemented | No code found | Plan future items |
+| Task-linked workspace creation flow | Not implemented | No code found | Plan future item |
+
+## 6. Terminal and sandbox
+
+| Feature | Status | Location / evidence | Notes |
+|---|---|---|---|
+| Optional one-shot Docker/Podman command console | Implemented, disabled by default | `terminal-runtime.mjs`, `POST /api/projects/:id/terminal/exec` (`server.mjs:4144-4171`) | Config `AETHER_TERMINAL_RUNTIME=disabled|auto|docker|podman`; host lacks Docker/Podman |
+| Container hardening flags (read-only, caps drop, no-new-privs, limits, no network default) | Implemented in args | `buildContainerArgs` (`terminal-runtime.mjs:73-124`) | Mutable image tag; timeout only kills CLI; not verified live |
+| Writable workspace mount option | Implemented opt-in | `AETHER_TERMINAL_WRITABLE=1` (`terminal-runtime.mjs:83`, `122`) | Bypasses per-path ACL inside container |
+| Interactive PTY terminal / xterm.js / WebSocket | Not implemented | No WebSocket/xterm usage found | Plan P2 after P0 isolation |
+| Terminal lifecycle manager (orphan cleanup, reconciliation) | Not implemented | No container state tracking | Only one-shot spawn with timeout |
+
+## 7. Notifications, settings, usage, observability, operations
+
+| Feature | Status | Location / evidence | Notes |
+|---|---|---|---|
+| Notifications API + unread count + mark read | Implemented | `server.mjs:1207-1240`, `3486-3520`; `public/app.js:4841-4939` | Per-user; capped 500; SSE targeted |
+| In-app notification center | Implemented (source) | `public/app.js:4841-4913` | Prior QA tested mark read/all |
+| Server-persisted per-user settings | Implemented | `server.mjs:1307-1356`, `3348-3357` | Theme, accent, density, sizes, toggles |
+| System admin settings (announcement, defaultTheme) | Implemented | `server.mjs:3358-3378` | Audit recorded |
+| Usage accounting from transcripts | Implemented | `recordUsageFromSession` (`server.mjs:1687-1760`) | Dedup by ref; monthly views; cost only with configured prices |
+| Cost pricing configuration | Implemented env-only | `loadModelPrices` (`server.mjs:1545-1570`) | No UI for prices; never invents prices |
+| System metrics endpoint | Implemented | `computeSystemMetrics` (`server.mjs:1762-1832`), `3624-3627` | Real os metrics + disk statfs; admin-only |
+| External metrics/logging/tracing (Prometheus/OTel/Pino) | Not implemented | No integration found | Built-in endpoint only |
+| Resource quotas / cgroups for agent/workspaces | Not implemented | No quota code found | Plan FAZ 09 |
+| Emergency lockdown / kill switch | Not implemented | No code found | Plan section 20 |
+| Backup/restore automation/recovery drills | Not implemented (manual docs only) | `deploy/README.md` tar example | No scheduled/offsite/testing |
+
+## 8. Deployment, i18n, tests, docs
+
+| Feature | Status | Location / evidence | Notes |
+|---|---|---|---|
+| systemd unit with hardening | Implemented (file) | `deploy/aether.service` | `NoNewPrivileges`, `ProtectSystem=strict`, `ReadWritePaths=/var/lib/aether`; not installed/verified on Linux here |
+| Nginx TLS + SSE config | Implemented (file) | `deploy/nginx-aether.conf` | XFF append issue per S-06; not verified live |
+| Env example | Implemented (file) | `deploy/aether.env.example` | Documents multi-user, secrets, terminal runtime |
+| Azerbaijani localization tests | Implemented (test file) | `tests/test-localization-az.mjs` | Not re-run in this audit |
+| Terminal runtime unit tests | Implemented (test file) | `tests/test-terminal-runtime.mjs` | Mocked CLI, 9 checks per prior report; not re-run |
+| Other API/UI test suites under `data/` | Present as test artifacts | `data/test-*.mjs`, mock GitHub, CDP helpers | Not wired to package scripts; mixed with runtime data; not re-run |
+| CI (GitHub Actions) | Not implemented | No `.github/` found | No automated pipeline |
+| Security scanning (semgrep/gitleaks/trivy/osv/ZAP) | Not implemented | No configs found | Plan FAZ 10 |
+| PostgreSQL database | Not implemented | JSON storage only | Migration not started |
+| Modular backend `src/` and modular frontend | Not implemented | Monolithic `server.mjs` and `public/app.js` | Plan FAZ 02/06 |
+| Monaco/CodeMirror editor | Not implemented | Textarea editor found | Plan FAZ 07 |
+| Live application preview | Not implemented | No code found | Plan FAZ 08 |
+| Master plan roles (6 roles) and policy versions | Not implemented | Only admin/developer; no policy version field | Plan FAZ 04/15 |
+| Interactive terminal, LSP, advanced code review UI | Not implemented | No WebSocket/LSP; diff viewer partial | Plan FAZ 07 |
+
+## 9. Known unverified or intentionally not claimed
+
+- Live Jcode model/provider streaming, prompt injection resistance, automatic usage recording after a real prompt.
+- Real GitHub API/App pushes, branch protection behavior, real webhook delivery, duplicate delivery handling.
+- Real Docker/Podman container execution, escape tests, network isolation, lifecycle cleanup. Host lacks Docker/Podman.
+- Real authenticator app/device TOTP; prior QA used independent RFC 6238 calculation.
+- PostgreSQL migration, load tests, penetration tests, axe-core/WAVE accessibility, cross-browser/device testing.
+- Git baseline commit `e9c68b3` and branch `aether-v0.2.0` local state (no `.git` in this checkout).
+- Any fix or PASS status where the source still shows the gap listed in `docs/audit/SECURITY_AUDIT.md`.
+
+## v0.2 first-slice implementation (2026-12-19)
+
+- Added central filesystem policy (`READ_ONLY` outside writable allowlist, `READ_WRITE` allowlist, protected/denied paths, optional per-permission `denyPaths` with deny precedence) and wired it into workspace materialization, listing, read/write/delete/revert and diff/submit paths.
+- Added per-runtime environment allowlist for Jcode (`src/runtime/env-policy.mjs`), fail-closed runtime policy guard (`src/runtime/runtime-policy.mjs`), and trusted proxy IP/proto handling (`src/security/proxy-trust.mjs`).
+- Added setup bootstrap token gate (`AETHER_SETUP_TOKEN`), body size cap, and session/SSE revocation on password change, MFA reset and deactivation.
+- Added repository tests under `tests/`: `test-v02-filesystem-policy.mjs` (7), `test-v02-runtime-policy.mjs` (4), `test-v02-filesystem-api.mjs` (8), `test-v02-proxy-trust.mjs` (4), `test-v02-auth-hardening.mjs` (4).
+- Still not implemented: per-workspace multi-ACP manager, container isolation, OS-level path ACL, PostgreSQL migration, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal.

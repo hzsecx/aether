@@ -1,0 +1,371 @@
+# Aether Security Audit (Phase 00)
+
+Date: 2026-12-19
+Scope: `server.mjs`, `terminal-runtime.mjs`, `public/app.js`, `public/index.html`, `public/styles` (not exhaustively reviewed), `deploy/`, `tests/`, `docs/`
+Method: static code review only. No server start/stop, no port 8787 access, no live probing, no source edits. Only `docs/audit/*.md` was written.
+
+Severity scale:
+
+- P0: blocks production multi-user deployment or breaks a core security boundary.
+- P1: serious security weakness that should be fixed before exposure to untrusted users.
+- P2: meaningful hardening gap, defense-in-depth issue, or availability risk.
+- P3: minor hardening, hygiene, or policy improvement.
+
+No finding below is presented as a verified exploit beyond what the source shows. Container, GitHub, and live-provider behavior was not executed.
+
+> **Implementation update (first v0.2 slice, 2026-12-19):** The findings below are the pre-implementation audit baseline. The first slice on branch `aether-v0.2.0` added `src/security/filesystem-policy.mjs`, `src/runtime/env-policy.mjs`, `src/runtime/runtime-policy.mjs` and `src/security/proxy-trust.mjs`, and changed `server.mjs` as follows:
+>
+> - S-02 partially mitigated: Jcode child receives an explicit allowlist env (`PATH`/system vars, `JCODE_*`, known provider credentials); Aether, GitHub, webhook, database, session/encryption/signing secrets are stripped. Same-uid filesystem access remains open until container isolation.
+> - S-04 mitigated at the API/application layer: one central policy engine handles path normalization, symlink checks, READ_ONLY/READ_WRITE semantics, protected paths (`.env`, `.env.*` except examples, private keys, `.git`, ignored dirs) and optional `denyPaths` (deny wins). Denied/protected files are excluded from workspace materialization, listings, diffs, reads, writes, deletes and reverts. Admin is also blocked from protected files. OS-level enforcement inside the Jcode process is still missing.
+> - S-05 mitigated: when `AETHER_SETUP_TOKEN` is configured or the server runs in production, `POST /api/auth/setup` requires a matching `x-aether-setup-token` header or `body.setupToken`; otherwise setup is refused.
+> - S-06 fixed: forwarded headers are trusted only from a loopback proxy or when `AETHER_TRUST_PROXY=1`; `X-Real-IP` and valid `X-Forwarded-For` are validated, invalid values ignored; bundled Nginx overwrites `X-Forwarded-For` with `$remote_addr`; cookie `Secure` proto uses the same trust policy.
+> - S-07 fixed: admin password change, MFA reset and deactivation now revoke all web sessions for the target user, clear MFA challenges and close that user's SSE clients.
+> - S-09 fixed: JSON request bodies are capped at 2 MiB with HTTP 413.
+> - S-01/S-03 remain open P0: Jcode still runs as one shared process in development/legacy mode and container isolation is not implemented (Docker/Podman absent on this host). A fail-closed guard now refuses multi-user production boot without container isolation and refuses unimplemented `AETHER_RUNTIME_ISOLATION=container`; `/api/runtime/status` reports the active policy.
+> - Remaining open: S-08 plaintext TOTP/JSON file modes, S-10 strict CSRF, S-11 webhook dedup, S-12 SSE sequence/replay, S-13 multi-ACP request timeouts/reconnect, S-14 budget reservation, S-15 container lifecycle and image pinning, S-16 approval state machine, S-17 legacy exposure, S-18 mount-level ACL, S-19 validation pipeline, S-20 Argon2id migration, S-21 rate-limit pruning, S-23 audit sink.
+>
+> Verification for this slice is recorded in `docs/audit/IMPLEMENTATION_ROADMAP.md`; no production-readiness PASS is claimed.
+
+## Summary
+
+| ID | Severity | Finding | Primary location |
+|---|---|---|---|
+| S-01 | P0 | One shared Jcode ACP process for all users; agent tools run as the Aether service user | `server.mjs:846-865`, `server.mjs:977-990` |
+| S-02 | P0 | Jcode child inherits most server env; only two secrets are deleted; same-uid access to data files | `server.mjs:850-860`, `server.mjs:14`, `server.mjs:998-1117` |
+| S-03 | P0 (blocked) | Per-user container isolation for Jcode not implemented or verified; host has no Docker/Podman | `terminal-runtime.mjs:39-45`, host check |
+| S-04 | P1 | Workspace file GET/listing does not enforce path ACL; ACL is write-only allowlist, no denyPaths | `server.mjs:3903-3960`, `server.mjs:3966-3995`, `server.mjs:2138-2214` |
+| S-05 | P1 | First-run admin setup is unauthenticated while zero users exist | `server.mjs:2971-3002` |
+| S-06 | P1 | Client-supplied X-Forwarded-For is trusted; rate limit and audit IP can be spoofed behind default Nginx config | `server.mjs:1855-1862`, `deploy/nginx-aether.conf` |
+| S-07 | P1 | Admin password reset does not revoke existing web sessions | `server.mjs:3257-3262`, `server.mjs:3306-3311` |
+| S-08 | P1 | TOTP secrets and state files readable by same-uid Jcode child; some writes are non-atomic/default mode | `server.mjs:1464-1541`, `server.mjs:38-40`, `server.mjs:1062-1072` |
+| S-09 | P2 | JSON request bodies have no size cap; `readBody` buffers unbounded data | `server.mjs:2842-2861` |
+| S-10 | P2 | CSRF check only runs when Origin is present; no strict cookie-auth origin requirement | `server.mjs:2925-2939` |
+| S-11 | P2 | GitHub webhook has HMAC verification but no delivery-id deduplication/replay store | `server.mjs:2730-2830` |
+| S-12 | P2 | Unscoped SSE broadcasts can reach every authenticated client; no sequence IDs or replay boundary | `server.mjs:799-835`, `server.mjs:2820` |
+| S-13 | P2 | ACP RPC has no request timeout or reconnect; one hung or crashed shared runtime affects all users | `server.mjs:837-844`, `server.mjs:908-915`, `server.mjs:964-975` |
+| S-14 | P2 | Budget check is pre-prompt only, no reservation; concurrent prompts can exceed limit | `server.mjs:1663-1676`, `server.mjs:4880-4894` |
+| S-15 | P2 | Terminal runtime timeout kills CLI, not guaranteed container; mutable image tag; no custom seccomp/AppArmor | `terminal-runtime.mjs:53`, `terminal-runtime.mjs:84-122`, `terminal-runtime.mjs:329-336` |
+| S-16 | P2 | Change approval is snapshot-hash checked but lacks validation report binding and full state machine | `server.mjs:2607-2725`, `server.mjs:4314-4418` |
+| S-17 | P2 | Legacy single-user mode is unauthenticated admin by default if exposed | `server.mjs:13`, `server.mjs:1156-1158`, `server.mjs:1903-1905` |
+| S-18 | P2 | `AETHER_TERMINAL_WRITABLE=1` mounts workspace rw and bypasses per-path ACL inside container | `terminal-runtime.mjs:83`, `terminal-runtime.mjs:122` |
+| S-19 | P2 | No validation pipeline, secret scanning, or automated test execution on submitted changes | `server.mjs:4204-4290` (submit path only) |
+| S-20 | P3 | Login user-enumeration timing; password min length 10 and scrypt instead of Argon2id policy | `server.mjs:3018-3023`, `server.mjs:1162-1179`, `server.mjs:2977`, `server.mjs:3206` |
+| S-21 | P3 | In-memory rate-limit and MFA challenge maps lack full expiry pruning | `server.mjs:1022`, `server.mjs:1052`, `server.mjs:3030-3040` |
+| S-22 | P3 | `workspaceDirWritable` is an approximation of actual path policy | `server.mjs:2428-2441` |
+| S-23 | P3 | Audit log is mutable JSON capped at 5000 with no external append-only sink | `server.mjs:1923-1937` |
+| S-24 | P3 | Repo hygiene: stray root files and `data/` filled with test artifacts/profiles | workspace root, `data/` |
+
+## Findings
+
+### S-01 (P0) Shared Jcode process and host-user agent tools
+
+File/function/lines: `server.mjs:846-865` (`startAcp`), `server.mjs:382-390` (`createSessionForCwd`), `server.mjs:977-990` (`boot`), `server.mjs:4790-5023` (session routes).
+
+Evidence: `startAcp` spawns one `jcode acp` child for the whole server. All sessions, including sessions owned by different developers, use that same process and its `-C WORKSPACE` root. Session creation passes arbitrary `cwd` to `session/new`. The ACP capability block disables ACP `fs` and `terminal` client capabilities (`server.mjs:981-987`), but Jcode's own `bash`/file tools run inside the child as the Aether service user. `docs/jcode-notes.md` states the same.
+
+Risk: A developer can use the agent's tools to read or modify any file the Aether OS user can access, including other users' workspace copies, `data/users.json`, `data/web-sessions.json`, `data/change-requests/`, and environment secrets. API-level path ACL is only checked on API writes and later diff/submit, not while the agent runs. One user's long-running or crashing prompt also affects everyone through the shared process and `pending` map.
+
+Suggested fix: one isolated runtime per user/workspace (container or separate OS user) with its own `JCODE_HOME`, `--socket`, state, and mounts; fail closed if isolation cannot be created. Never start Jcode on the host in production multi-user mode. Add the runtime registry (`userId`, `projectId`, `workspaceId`, `runtimeId`, `containerId`, `sessionId`, `policyVersion`) required by the master plan.
+
+Acceptance test: with two developer accounts, run a prompt asking the agent to list or read the other user's workspace and the server `data/` directory; both attempts must fail in the sandbox. Verify one runtime crash does not affect the other user.
+
+### S-02 (P0) Secret isolation incomplete in Jcode child environment
+
+File/function/lines: `server.mjs:850-860` (`startAcp` env), `server.mjs:14` (`DATA_DIR`), `server.mjs:1974-1995` (GitHub App key env), `server.mjs:1016-1017` (admin bootstrap env), `terminal-runtime.mjs:127-149` (good allowlist pattern for terminal CLI).
+
+Evidence: `acpEnv` spreads `...process.env`, then deletes only `GITHUB_TOKEN` and `AETHER_ADMIN_PASSWORD`. Other secrets remain inherited when configured, including `GITHUB_APP_PRIVATE_KEY` (inline PEM), `GITHUB_APP_PRIVATE_KEY_PATH`, `GITHUB_WEBHOOK_SECRET`, `AETHER_MODEL_PRICES`, and any deployment-injected secrets. The same OS user can also read files under `AETHER_DATA_DIR` (TOTP secrets in `users.json`, web session hashes, permissions, change-request snapshots). Only `GITHUB_TOKEN` and admin password are stripped.
+
+Risk: Agent tool output can read environment variables or files as the service user. The source comment says "Never leak Aether's GitHub/admin secrets into the agent runtime", but the implementation does not meet that claim for GitHub App keys or webhook secrets.
+
+Suggested fix: build the child env from an explicit allowlist (same approach as `buildCliEnv`), not a denylist; keep secrets out of same-uid reachable files, or run Jcode under a different UID/container with a secret broker; encrypt TOTP secrets and session data at rest.
+
+Acceptance test: set `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, and a dummy `GITHUB_TOKEN` in the server environment; from a Jcode-driven command print the environment and read `/var/lib/aether/data/users.json`; none of the secret values or user data may be reachable.
+
+### S-03 (P0, blocked on host) Container isolation for the agent runtime absent
+
+File/function/lines: `terminal-runtime.mjs:39-45` (default disabled), `terminal-runtime.mjs:47-67` (config), `terminal-runtime.mjs:73-124` (`buildContainerArgs`).
+
+Evidence: Container use exists only for the optional one-shot terminal command API (`POST /api/projects/:id/terminal/exec`, `server.mjs:4144-4171`). Jcode itself is never containerized. `AETHER_TERMINAL_RUNTIME` defaults to `disabled`; this host does not have `docker` or `podman`. The plan's P0 features (per-user runtime, lifecycle reconciliation, fail closed, digest pinning) are not implemented.
+
+Risk: Production multi-user isolation cannot be claimed. Container lifecycle and escape resistance are unverified on this host.
+
+Suggested fix: implement FAZ 01 runtime/container manager, digest-pinned image, rootless runtime, preflight capability verification, and refuse multi-user production start when isolation is unavailable. Keep terminal runtime disabled until verified.
+
+Acceptance test: preflight rejects production startup without a verified runtime; container escape checks (host filesystem, network none, dropped caps, non-root UID, PID/CPU/memory limits) pass in a real environment.
+
+### S-04 (P1) Read path not covered by ACL; no denyPaths
+
+File/function/lines: `server.mjs:2186-2203` (`permissionFor`, `allowedPathsFor`, `isPathAllowed`, `canAccessProject`), `server.mjs:3903-3960` (workspace files list), `server.mjs:3962-3995` (workspace file GET), `server.mjs:3987-3995` (writable flag).
+
+Evidence: `allowedPaths` is a write allowlist. `GET /api/projects/:id/workspace/file` verifies `requireProjectAccess` and path normalization (`normalizeWorkspaceRelPath`) and symlink checks, but never calls `isPathAllowed`. Any developer with project access can read any non-ignored, non-`.git` file in their workspace copy. Directory listing similarly exposes entries without read policy. There is no `denyPaths` concept. This is the current known behavior, not a regression.
+
+Risk: A developer allowed to edit only `src/**` can still read `config/` or `.env` if present in the repository snapshot or workspace. The UI's writable flags do not enforce read policy.
+
+Suggested fix: centralize access rules as explicit `READ_ONLY`, `READ_WRITE`, `ACCESS_DENIED` with deny precedence; enforce on read/list/write/delete and in the future OS-level policy engine; apply a default deny for files not explicitly readable; keep `.git` and ignore rules.
+
+Acceptance test: with permission `paths: ["src/**"]`, GET on `config/secret.txt` and `docs/guide.md` returns 403; GET on `src/a.txt` succeeds; directory listing omits or marks denied entries consistently; deny pattern overrides broader allow pattern.
+
+### S-05 (P1) First-run setup takeover window
+
+File/function/lines: `server.mjs:2971-3002` (`POST /api/auth/setup`), `server.mjs:2966` (`needsSetup` status).
+
+Evidence: When multi-user mode is on and `users.length === 0`, any caller can POST a username/password and become admin with a session cookie. There is no bootstrap token, loopback-only restriction, or CLI-only path. The API is public before auth (`server.mjs:2948-3181`). If the deployment is reachable before the owner completes setup (or `AETHER_ADMIN_USER`/password was not preconfigured), an attacker can claim the instance. `deploy/README.md` relies on either env bootstrap or interactive setup.
+
+Risk: Instance takeover before legitimate setup; also a race if two setup requests arrive.
+
+Suggested fix: require an env bootstrap secret (or admin password), or disable network setup in production multi-user mode and create the first admin via CLI/offline command; at minimum restrict setup to trusted local proxy request and document fail-closed start.
+
+Acceptance test: with multi-user enabled and zero users, remote setup without bootstrap credential returns 403; setup with valid bootstrap credential succeeds once; second attempt returns 409.
+
+### S-06 (P1) X-Forwarded-For spoofing bypasses login limits and audit IP
+
+File/function/lines: `server.mjs:1855-1862` (`clientIp`), `server.mjs:3008-3024` (login rate limit key), `server.mjs:1270-1280` (security event IP), `server.mjs:1923-1936` (audit IP), `deploy/nginx-aether.conf` (proxy header config).
+
+Evidence: `clientIp` takes the first comma-separated value of `x-forwarded-for` from any request. The provided Nginx config sets `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`, which preserves a client-supplied header chain and appends the real peer address. An attacker can therefore vary the first value per request and bypass the `ip|username` login attempt key; audit and security event IPs can also be forged. Node's own socket address is not used when the header is present.
+
+Risk: Brute-force rate limiting and forensic IP data are unreliable in the documented default deployment.
+
+Suggested fix: use a trusted-proxy configuration; ignore client-supplied XFF unless the direct peer is a trusted proxy, and derive the client IP from `X-Real-IP` or the rightmost trusted hop; in Nginx overwrite rather than append (`proxy_set_header X-Forwarded-For $remote_addr`) for this single-proxy deployment. Add per-account login throttling independent of IP.
+
+Acceptance test: ten failed logins with rotating X-Forwarded-For values still trigger 429 for the username; audit events record the real socket/proxy IP.
+
+### S-07 (P1) Password reset leaves existing sessions valid
+
+File/function/lines: `server.mjs:3242-3298` (`PATCH /api/users/:id`), especially `server.mjs:3257-3262` password change, and `server.mjs:3159-3181` (MFA disable). `DELETE /api/users/:id` removes sessions (`server.mjs:3306-3311`), but PATCH password change does not.
+
+Evidence: When an admin sets `body.password`, only `target.passwordHash` is updated. Web sessions are purged only when `nextActive` is false. There is no self-service password change endpoint, so password rotation only exists via admin PATCH. A stolen cookie remains usable after password reset until idle/absolute expiry (up to 12 h) and SSE streams are not closed.
+
+Risk: Credential compromise response is incomplete; an attacker with a stolen session survives password rotation.
+
+Suggested fix: when password changes, revoke all `webSessions` for that user, close SSE clients for those token hashes, and clear MFA challenges; require reauthentication; add audit and security event. For self-service change, require current password and rotate session.
+
+Acceptance test: log in in two sessions; admin resets password; old cookies return 401 and SSE streams close; new login with new password works.
+
+### S-08 (P1) TOTP secrets and state at rest readable by same-uid agent; write mode inconsistency
+
+File/function/lines: `server.mjs:1464-1541` (TOTP helpers), `server.mjs:1111-1116` (`mfaSecret` field), `server.mjs:1062-1072` (`writeJsonAtomic`), `server.mjs:38-40` (`saveMeta`), `server.mjs:142-148` (`saveRecentWorkspaces`), `server.mjs:404-414` (`rememberModelOptions`).
+
+Evidence: TOTP secrets are stored as plain base32 text in `users.json` (not encrypted). `writeJsonAtomic` sets mode `0600` where supported, but `saveMeta`, `saveRecentWorkspaces`, and `rememberModelOptions` use plain `fs.writeFileSync` without explicit mode or atomic rename. Even with `0600`, the Jcode child runs as the same Aether OS user and can read all data files. `docs/enterprise-gap.md` already acknowledges this same-uid limitation.
+
+Risk: A compromised or malicious agent, or any same-uid process, can read TOTP secrets (allowing second-factor bypass) and session/workspace metadata; a crash during plain writes can corrupt JSON state.
+
+Suggested fix: encrypt MFA secrets at rest with an authenticated key stored outside the data directory or in a secret manager; move Jcode to a different UID/container; use atomic writes for every JSON store with `0600`; document backup protection.
+
+Acceptance test: inspect `users.json` and confirm no plaintext TOTP secret; run a Jcode tool reading the data directory from its runtime and confirm access denied; kill during writes leaves valid prior JSON.
+
+### S-09 (P2) Unbounded JSON request body buffering
+
+File/function/lines: `server.mjs:2842-2861` (`readBody`), `server.mjs:2862-2876` (`readRawBody`), callers such as `server.mjs:2974`, `server.mjs:3005`, `server.mjs:4003`, `server.mjs:4877`.
+
+Evidence: `readRawBody` enforces a byte cap (used by the 2 MB webhook), but `readBody` has no limit and accumulates all chunks in memory before parsing. Most JSON routes use `readBody`, including login and prompt. There is also a catch block that replaces the "request body must be a JSON object" 400 with "invalid JSON body" (`server.mjs:2850-2859`), losing error precision.
+
+Risk: Memory exhaustion DoS from large POST/PUT bodies in multi-user deployments; no per-request body limit or timeout configuration on the HTTP server.
+
+Suggested fix: enforce a global max body size (for example 1 to 2 MB for JSON, with explicit per-route exceptions) and reject early with 413; use `readRawBody(req, limit)` inside `readBody`; configure `server.headersTimeout`, `requestTimeout`, `keepAliveTimeout`; preserve distinct validation messages.
+
+Acceptance test: POST 50 MB JSON to `/api/auth/login` and `/api/sessions/:id/prompt` returns 413 without high memory growth; body just over limit returns 413; malformed shape returns 400 with the intended message.
+
+### S-10 (P2) CSRF protection conditional on Origin presence
+
+File/function/lines: `server.mjs:2924-2939` (CSRF check), `server.mjs:1863-1869` (cookie attributes), `deploy/nginx-aether.conf`.
+
+Evidence: In multi-user mode, mutating methods are checked only if `Origin` header exists. Requests without Origin are allowed by design for curl/tests. The cookie is SameSite=Lax, which blocks cross-site POST cookies in modern browsers, but there is no Referer check, no Fetch Metadata (`Sec-Fetch-Site`) check, and no CSRF token. Proxied deployments that rewrite headers or older clients reduce confidence. Webhook is correctly exempted because it authenticates by HMAC (`server.mjs:2920-2922`).
+
+Risk: Defense-in-depth gap; any browser/header edge case could allow cross-site state changes with the session cookie. Also logout and some destructive actions rely primarily on SameSite.
+
+Suggested fix: for cookie-authenticated mutating requests, require same-origin Origin/Referer or `Sec-Fetch-Site: same-origin`; allow missing Origin only for explicitly authenticated non-browser APIs such as webhook with its own HMAC; keep SameSite=Lax/Strict.
+
+Acceptance test: cross-origin POST with browser Origin is 403; same-origin succeeds; webhook with valid HMAC succeeds; missing Origin + cookie on a mutating route is rejected in strict mode.
+
+### S-11 (P2) Webhook replay and duplicate delivery handling missing
+
+File/function/lines: `server.mjs:2730-2830` (`handleGithubWebhook`).
+
+Evidence: HMAC-SHA256 verification uses raw body and `timingSafeEqual` (good, `server.mjs:2738-2744`). There is no storage or check of `x-github-delivery` id, no processed-delivery set, and no expiration/retry dedup. Repeated deliveries of the same `pull_request` event reapply state and send duplicate notifications (`createNotification` at `server.mjs:2794`, broadcast at `server.mjs:2820`).
+
+Risk: Duplicate or replayed deliveries cause repeated notifications/state writes; replay of an old signed delivery within HMAC validity is possible if captured (GitHub signatures do not carry a timestamp). No idempotency for webhook effects.
+
+Suggested fix: record `x-github-delivery` ids with timestamps and reject/skip duplicates; make PR state updates idempotent (compare existing state before notifying); consider timestamped signature verification if provider allows; keep raw-body verification.
+
+Acceptance test: deliver the same signed payload twice with the same delivery id; second call returns 200 without duplicate notification/state change; distinct ids process normally.
+
+### S-12 (P2) SSE broadcast scope gaps and missing replay controls
+
+File/function/lines: `server.mjs:799-835` (`broadcast`), `server.mjs:917-957` (`handleAcpMessage`), `server.mjs:2820` (`change_request_updated`), `server.mjs:4424-4465` (`/api/events`), `public/app.js:3494-3504`.
+
+Evidence: Session-scoped broadcasts are filtered by ownership when payload has `sessionId` and multi-user mode is active. Broadcasts without `sessionId` go to all authenticated clients unless `userId` is set. `change_request_updated` has neither, so every authenticated user receives the change-request id; `ready` and `acp_exit` are global. There are per-user connection caps (5) and buffer cap (2 MB) with heartbeat and live-user recheck (good), but no event sequence ids, `Last-Event-ID` replay, or explicit event visibility classes.
+
+Risk: Minor cross-user metadata leakage; clients cannot detect dropped events or recover deterministically after reconnect; revocation closes streams only on explicit logout/token close paths that use token hash (`clearWebSession`, `closeSseClientsForTokenHash`).
+
+Suggested fix: require every event to carry a scope/visibility (`public`, `user`, `project`, `workspace`, `session`, `admin`); default deny unscoped events; include a sequence id and per-user replay boundary; add user-scoped filtering for change-request refresh events or send only to owner/admin.
+
+Acceptance test: developer A must not receive developer B change-request/notification events; reconnect with `Last-Event-ID` either replays from a valid boundary or explicitly signals reset; expired/revoked session cannot reconnect.
+
+### S-13 (P2) ACP RPC reliability and isolation of failures
+
+File/function/lines: `server.mjs:837-844` (pending map), `server.mjs:908-915` (child exit), `server.mjs:964-975` (`rpc`), `server.mjs:977-990` (`boot`).
+
+Evidence: `rpc` has no timeout. Pending requests can accumulate if Jcode hangs; all users share the same child. On child exit, pending requests reject and `acp_exit` is broadcast, but no restart occurs until the process manager restarts the Node server. `stdoutBuf` accumulates until newline (`server.mjs:891-906`); a huge non-newline output could grow memory.
+
+Risk: Availability and denial of service; one stuck ACP call or a crashed child affects all sessions and leaves the UI without recovery until restart. Also no request/response validation beyond JSON parsing.
+
+Suggested fix: per-runtime ACP connection with independent pending maps, request timeouts, cancellation propagation, health checks, reconnect/backoff, bounded stdout buffer, and structured error mapping; isolate users' runtimes as in S-01.
+
+Acceptance test: simulate a hung prompt; other users' sessions continue; request times out with a clear error; killing the child triggers controlled restart with no cross-session attachment.
+
+### S-14 (P2) Budget enforcement race and missing cost when unconfigured
+
+File/function/lines: `server.mjs:1638-1685` (`computeUserUsage`, limit logic), `server.mjs:4880-4894` (prompt-time check), `server.mjs:1543-1586` (pricing).
+
+Evidence: The prompt route checks current monthly usage and rejects if `limit.exceeded`. There is no reservation or concurrency lock; simultaneous prompts can all pass before usage is recorded (usage is recorded after prompt completion from transcript in `.then`, `server.mjs:4924-4934`). Cost is null when `AETHER_MODEL_PRICES` is unset, which is honest and does not invent prices. Token limits still work from transcripts once recorded.
+
+Risk: A user with concurrent sessions can exceed token/cost budgets; budgets are approximate under concurrency. This is a P1-item in the master plan (AI gateway reservation).
+
+Suggested fix: reserve estimated tokens/cost per request in a transaction, settle actuals on completion, reject when reserved plus actual reaches limit; enforce per-user concurrency limits; keep honest null cost behavior.
+
+Acceptance test: fire concurrent prompts near the token limit; total accepted work must not exceed the configured budget (within documented estimation tolerance); reservations are released on error.
+
+### S-15 (P2) Terminal container lifecycle and hardening gaps
+
+File/function/lines: `terminal-runtime.mjs:53` (image default), `terminal-runtime.mjs:73-124` (`buildContainerArgs`), `terminal-runtime.mjs:255-356` (`runCommand`), `terminal-runtime.mjs:329-336` (timeout).
+
+Evidence: Default flags include `--rm`, `--network none`, memory swap equal to memory, cpus, pids limit, `--cap-drop ALL`, `no-new-privileges`, `--read-only`, tmpfs `/tmp` `noexec,nosuid`, non-root UID fallback, workspace-only mount, env allowlist for CLI. Good baseline. Gaps: timeout sends SIGKILL to the CLI child only; Docker/Podman container may continue running if the CLI is killed; no `docker rm -f` by name, no startup reconciliation or orphan cleanup; image is a mutable tag (`node:22-bookworm-slim`); no explicit seccomp/AppArmor profile, no digest pin, no gVisor/microVM option; process spawn uses host binary from PATH or env `AETHER_TERMINAL_BIN`. Also network `bridge` is allowed via env though default none.
+
+Risk: When enabled, orphan containers, unverified image content, and container-escape surface beyond CLI flags. Host lacks Docker/Podman so real behavior is untested.
+
+Suggested fix: track container ids/names, implement lifecycle states, force removal on timeout and startup reconciliation, digest-pin and scan images, explicit seccomp/AppArmor, rootless runtime, verify capabilities at startup, fail closed if unavailable; keep disabled default.
+
+Acceptance test: on a Linux host with rootless Podman/Docker, timeout/abort leaves no running container; restart reconciles stale containers; image digest matches; `network none` blocks egress; dropped caps and non-root verified inside container.
+
+### S-16 (P2) Approval binding and state machine incomplete
+
+File/function/lines: `server.mjs:2580-2599` (snapshot hash), `server.mjs:4204-4250` (submit snapshot/diffHash), `server.mjs:4314-4418` (approve/reject/push), `server.mjs:4362-4374` (push integrity check).
+
+Evidence: Submitted snapshots are immutable files and push recomputes `diffHash` and checks snapshot id (good). Approval updates metadata only. The status set is limited to `pending`, `approved`, `rejected`, `pushed`, `push_failed`; no `CHANGES_REQUESTED`, `CONFLICT` stored state, `CANCELLED`, `EXPIRED`, validation states, approval binding to validation report hash, approver identity/timestamp fields explicit beyond `reviewedBy`/`reviewedAt`, no two-reviewer rule, no approval invalidation when new content appears. Concurrent pushes for the same CR are not locked; two requests could both see `approved` and push.
+
+Risk: Weak approval integrity under concurrent or validating workflows; no automated checks before human approval; not yet enterprise review-ready.
+
+Suggested fix: implement explicit transition table and server-side rejection of invalid transitions; bind approval tuple (cr id, project/repo, workspace, author, base SHA, candidate digest, snapshot hash, policy version, validation report hash, approver, timestamp); lock CR during push; invalidate approvals on content change.
+
+Acceptance test: invalid transitions return 409; concurrent push attempts allow only one; changing snapshot after approval makes push fail; validation report mismatch blocks push.
+
+### S-17 (P2) Legacy default is unauthenticated admin
+
+File/function/lines: `server.mjs:13` (`MULTI_USER`), `server.mjs:1156-1158` (`localUser`), `server.mjs:1903-1905` (`authenticate`), `server.mjs:3184-3186`.
+
+Evidence: When `AETHER_MULTI_USER` is unset, every request authenticates as local admin, auth endpoints are no-ops, workspace file operations and admin endpoints are available. Binding defaults to `127.0.0.1`, which limits exposure on a correctly configured host, but any proxy, port forward, or misconfigured `HOST` exposes full admin. The UI calls this legacy mode.
+
+Risk: Fail-open if deployed publicly without enabling multi-user. The master plan requires fail-closed production behavior.
+
+Suggested fix: refuse to bind non-loopback or start in production mode without `AETHER_MULTI_USER=1`; add an explicit `AETHER_LEGACY_SINGLE_USER=1` opt-in; require auth regardless in production; document and enforce in deployment checks.
+
+Acceptance test: starting with default env and `HOST=0.0.0.0` either refuses or requires explicit legacy flag; legacy mode is only allowed on loopback.
+
+### S-18 (P2) Writable terminal mount bypasses per-path ACL
+
+File/function/lines: `terminal-runtime.mjs:83` (`mountMode`), `terminal-runtime.mjs:122` (mount), `deploy/aether.env.example` comment, `deploy/README.md`.
+
+Evidence: With `AETHER_TERMINAL_WRITABLE=1`, the whole user workspace is mounted `rw`; commands can write anywhere in that workspace regardless of per-path ACL through the terminal endpoint. Change-request submit and diff still detect unauthorized paths, but files can be damaged or secrets written before review. Default is read-only (`false`), so impact only when opted in.
+
+Risk: Policy bypass inside the container and accidental workspace modification if enabled.
+
+Suggested fix: keep read-only default; if writable needed, mount only ACL-allowed subpaths read-write or enforce filesystem policy inside container (read-only bind per path), never bypass per-path rules silently; surface warning in API status.
+
+Acceptance test: with writable mode enabled and permission `src/**`, a terminal command writing `docs/x` must fail at filesystem policy level, not only at submit.
+
+### S-19 (P2) No change validation pipeline or secret scanning
+
+File/function/lines: `server.mjs:4204-4290` (`POST /api/projects/:id/submit`), `server.mjs:2607-2725` (`pushChangeRequest`); `docs/enterprise-gap.md` section 15.
+
+Evidence: Submit computes diff, checks ACL and duplicate diff hash, stores snapshot. No secret scanning, static analysis, dependency scan, test runner, build verification, validation report, or isolated validation container exists. Test/build execution is not performed on host or container.
+
+Risk: Secrets or malicious code can be approved and pushed if an admin is not careful; no evidence artifact bound to approval. Prompt injection could ask the agent to insert credentials, and no scanner warns the reviewer.
+
+Suggested fix: implement validation pipeline in isolated containers (Gitleaks, Semgrep, Trivy, OSV, tests, build), store signed/hashed validation report and bind to approval; never run repository scripts on the host.
+
+Acceptance test: submit a change containing a fake token or failing test; validation fails and blocks approval/push until clean; validation report hash mismatch blocks push.
+
+### S-20 (P3) Authentication policy and timing details
+
+File/function/lines: `server.mjs:3018-3023` (login lookup/hash verify), `server.mjs:1159-1179` (scrypt), `server.mjs:2977`, `server.mjs:3206` (min password 10).
+
+Evidence: When username is unknown, no scrypt computation runs, so response timing differs from wrong password on existing user (user enumeration side channel). Password policy is minimum 10 characters, plan asks 15+ and Argon2id; current hashing is scrypt with sound salt/compare. No WebAuthn/passkey, recovery codes, self-service password reset, or step-up auth for sensitive changes.
+
+Risk: Low-to-moderate account enumeration and policy gap; not currently exploitable beyond username discovery.
+
+Suggested fix: perform a dummy hash verify for unknown users; raise minimum length and add breach checks; evaluate Argon2id migration path; add self-service change with current password, recovery codes, WebAuthn, step-up for MFA/role/GitHub changes.
+
+Acceptance test: login timing distributions for unknown vs wrong password are comparable; weak passwords rejected; step-up required for MFA enable/disable and user role changes.
+
+### S-21 (P3) In-memory throttling maps unbounded growth
+
+File/function/lines: `server.mjs:1020-1022` (`loginAttempts`), `server.mjs:1049-1052` (`mfaChallenges`), `server.mjs:3008-3024`, `server.mjs:3030-3040`.
+
+Evidence: `loginAttempts` entries are only pruned for the key being accessed; `mfaChallenges` entries are deleted on use/expiry check, not globally swept. `securityEventThrottle` is pruned when over 1000 (`server.mjs:1264-1268`), which is good. Many random usernames/IPs or incomplete MFA logins can grow memory over time. On restart all throttles reset, allowing retries.
+
+Risk: Slow memory growth and rate-limit reset on restart; not a high-impact DoS alone.
+
+Suggested fix: periodic sweep job for expired entries, size cap, or move limits/challenges to a persistent store with TTL; consider account-based rate limit in addition to IP.
+
+Acceptance test: create thousands of distinct failed login keys and expired challenges; memory remains bounded and entries expire; restart continues lockout policy if required.
+
+### S-22 (P3) Directory writable approximation
+
+File/function/lines: `server.mjs:2428-2441` (`workspaceDirWritable`), used at `server.mjs:3948` for listing `writable` flags.
+
+Evidence: `workspaceDirWritable` guesses whether a directory is writable based on prefix overlap with allowed patterns; actual writes re-check exact `rel` with `isPathAllowed` (`server.mjs:4000`, `server.mjs:4027`, `server.mjs:4050`). The heuristic can mark a directory writable when no child path is allowed, or the reverse in edge cases, causing UI mismatch only.
+
+Risk: Misleading UI state; server enforcement still protects writes. Low severity.
+
+Suggested fix: compute writable from actual rule evaluation for representative paths or return policy metadata (`READ_WRITE`, `READ_ONLY`, `DENIED`) per entry.
+
+Acceptance test: directory flags match actual PUT results for every listed entry under a permission set with globs and exclusions.
+
+### S-23 (P3) Audit log mutability and retention
+
+File/function/lines: `server.mjs:1923-1937` (`auditAction`), `server.mjs:1023` (`AUDIT_LIMIT`), `server.mjs:3319-3344` (`GET /api/audit`).
+
+Evidence: Audit entries are stored in `data/audit.json` (rewritten atomically), capped at 5000 newest entries. No append-only external sink, no signatures, no correlation IDs, no separate writer role, no SIEM export. Admin can query and filter but there is no tamper evidence. Security events are similarly capped at 2000 (`server.mjs:1027-1032`).
+
+Risk: Audit history can be lost on rollover or modified by same-uid processes; not enterprise compliance-grade.
+
+Suggested fix: append-only external log/SIEM sink, tamper-evident hash chain or signed batches, retention policy, correlation/request ids, separate audit writer identity in PostgreSQL migration.
+
+Acceptance test: audit entries flow to external sink; modifying local file is detectable; retention preserves required window.
+
+### S-24 (P3) Repository and workspace hygiene
+
+File/function/lines: workspace root files, `data/` directory, `README.md` duplicate `deploy/` bullet lines 121 and 131.
+
+Evidence: Root contains stray files `ids.indexOf(x)!`, `x[1])`, `{`. `data/` contains test scripts, test reports, screenshots, browser profiles, and runtime JSON. `.gitignore` ignores `data/`, so it is not tracked, but running the app from the repo defaults `AETHER_DATA_DIR` to this polluted directory. Documentation has a duplicated `deploy/` line in README. No `.git` metadata in this checkout.
+
+Risk: Confusion between test fixtures and production state, accidental exposure of test or live data in backups or shares, disk bloat from browser profiles. Low direct security impact if ignored by git, but operationally risky.
+
+Suggested fix: remove stray root files, keep test artifacts under a separate ignored temp path (for example `data-test/`), use isolated `AETHER_DATA_DIR` for every test and dev run, add a startup warning if `DATA_DIR` contains test markers, clean README duplicates.
+
+Acceptance test: clean checkout has only intended files; default start creates only expected JSON files; test scripts all use temp data dirs.
+
+## Positive controls observed
+
+- HTTPS-oriented security headers and strict CSP on all responses: `server.mjs:5028-5036` (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`, CSP with `frame-ancestors 'none'`, no `unsafe-eval`).
+- Password hashing with scrypt and timing-safe compare: `server.mjs:1162-1179`.
+- Session cookie HttpOnly, SameSite=Lax, optional Secure; server stores only SHA-256 token hash: `server.mjs:1863-1891`, `server.mjs:1903-1921`.
+- Login rate limit (subject to S-06) and security event recording: `server.mjs:3008-3024`, `server.mjs:1243-1287`.
+- TOTP replay protection and challenge attempt cap: `server.mjs:1514-1531`, `server.mjs:3057-3103`.
+- Last active admin protection and self-delete prevention: `server.mjs:3251-3256`, `server.mjs:3302-3305`.
+- Path normalization rejects traversal, absolute paths, `.git`, ignored dirs, NUL; symlink checks: `server.mjs:2139-2153`, `server.mjs:2377-2427`.
+- Zip extraction rejects zip-slip, absolute paths, NUL, encrypted entries, Zip64, unsupported methods; per-entry and total size limits: `server.mjs:271-380`.
+- Webhook raw-body HMAC with `timingSafeEqual`: `server.mjs:2730-2744`.
+- Secrets stripped from Jcode env for `GITHUB_TOKEN` and admin password only (partial, see S-02); terminal CLI env uses explicit allowlist: `server.mjs:857-860`, `terminal-runtime.mjs:127-149`.
+- SSE per-user connection cap, buffer cap, live-user recheck, session ownership filter: `server.mjs:798-835`, `server.mjs:4424-4465`.
+- Final ACL-on-submit and snapshot hash integrity check on push: `server.mjs:4194-4200`, `server.mjs:4370-4374`.
+- Atomic `0600` writes for most JSON stores: `server.mjs:1062-1072`.
+- Frontend escapes interpolated values and has no external CDN dependencies; no `eval`/`new Function` found in inspected source; CSP is set server-side.
+
+## Verification gaps
+
+- No live container execution (Docker/Podman not installed on host). Terminal runtime unit tests exist but were not re-run in this audit.
+- No real GitHub App/PAT push, webhook delivery, or provider streaming verified here.
+- No penetration test, SAST/DAST, dependency scan, load test, or browser accessibility scan was run during this audit.
+- Git baseline commit `e9c68b3` and branch `aether-v0.2.0` could not be verified locally because `.git` is absent.
+- Threat scenarios are in `docs/audit/THREAT_MODEL.md`; roadmap status is in `docs/audit/IMPLEMENTATION_ROADMAP.md`.

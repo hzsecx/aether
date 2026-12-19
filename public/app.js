@@ -1363,6 +1363,9 @@ const SERVER_ERROR_AZ = {
   "AI usage budget exceeded": "AI istifadə büdcəsi aşıldı",
   "Account is disabled": "Hesab deaktivdir",
   "Setup already completed": "Qurulma artıq tamamlanıb",
+  "Setup is disabled until AETHER_SETUP_TOKEN is configured": "Qurulma AETHER_SETUP_TOKEN təyin olunana qədər deaktivdir",
+  "Invalid setup token": "Yanlış qurulma tokeni",
+  "request body too large": "Sorğu məzmunu çox böyükdür",
   "MFA is not available in legacy mode": "MFA köhnə rejimdə əlçatan deyil",
   "MFA is not enabled": "MFA aktiv deyil",
   "file too large": "Fayl çox böyükdür",
@@ -1370,6 +1373,7 @@ const SERVER_ERROR_AZ = {
   "Path not allowed": "Yol icazəli deyil",
   "path not allowed": "Yol icazəli deyil",
   "paths must be an array": "Yollar massiv olmalıdır",
+  "denyPaths must be an array": "Qadağan yollar massiv olmalıdır",
   "path is required": "Yol tələb olunur",
   "path not found": "Yol tapılmadı",
   "path is a directory": "Yol qovluqdur",
@@ -1452,6 +1456,7 @@ function translateServerError(message) {
   if ((m = raw.match(/^Not a directory: (.*)$/))) return "Qovluq deyil: " + m[1];
   if ((m = raw.match(/^Folder already exists: (.*)$/))) return "Qovluq artıq mövcuddur: " + m[1];
   if ((m = raw.match(/^Invalid path pattern: (.*)$/))) return "Yanlış yol şablonu: " + m[1];
+  if ((m = raw.match(/^Invalid deny path pattern: (.*)$/))) return "Yanlış qadağan yol şablonu: " + m[1];
   if ((m = raw.match(/^Could not download repository snapshot: (.*)$/))) return "Repozitoriya snapshot-u yüklənə bilmədi: " + m[1];
   if ((m = raw.match(/^Cannot approve a (.+) change request$/))) return m[1] + " statuslu dəyişiklik sorğusunu təsdiqləmək olmaz";
   if ((m = raw.match(/^Cannot reject a (.+) change request$/))) return m[1] + " statuslu dəyişiklik sorğusunu rədd etmək olmaz";

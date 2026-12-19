@@ -15,7 +15,7 @@ The Aether web interface is localized to Azerbaijani (Latin script: `ə, ğ, ı,
 
 ## Architecture decisions
 
-- API error JSON stays English in `server.mjs` for API-contract and test compatibility. `public/app.js` translates server errors at display time via the `SERVER_ERROR_AZ` dictionary (97 entries covering all 78 unique static backend error strings) plus dynamic prefix patterns in `translateServerError`. `err.status`, `err.data`, and `err.rawMessage` remain unchanged for logic.
+- API error JSON stays English in `server.mjs` for API-contract and test compatibility. `public/app.js` translates server errors at display time via the `SERVER_ERROR_AZ` dictionary (101 entries covering all 81 unique static backend error strings) plus dynamic prefix patterns in `translateServerError`. `err.status`, `err.data`, and `err.rawMessage` remain unchanged for logic.
 - Internal values are never translated: enum values (`admin`, `developer`, `in_progress`, `approved`, `workspace.file.write`, etc.), routes, storage keys, theme/accent IDs, command names, and DOM attributes stay stable.
 - Azerbaijani date/time formatting uses `toLocaleTimeString`/`toLocaleDateString`/`toLocaleString` with `"az-AZ"`.
 
@@ -39,7 +39,7 @@ node data\test-az-ui.mjs
 
 Results on this host (2026-12-18):
 
-- `tests/test-localization-az.mjs`: **7/7 passed**: `lang="az"`, localized title/placeholders/labels, no legacy English labels, unique preserved IDs, localized server notifications, English API error contract retained, syntax checks, 78/78 backend error mapping coverage, `az-AZ` locale wiring.
+- `tests/test-localization-az.mjs`: **7/7 passed**: `lang="az"`, localized title/placeholders/labels, no legacy English labels, unique preserved IDs, localized server notifications, English API error contract retained, syntax checks, 81/81 backend error mapping coverage, `az-AZ` locale wiring.
 - `data/test-az-ui.mjs`: **38/38 passed**: isolated multi-user server plus mock GitHub, fresh setup, admin setup, chat shell, 8 views, 9 admin tabs, 6 settings tabs, MFA setup panel, command palette theme labels (`Mövzu: Gecə yarısı`) and Escape close, global search view result labels (`Fayllar`) and empty state, sign-out/sign-in, wrong-password error in Azerbaijani (`Yanlış istifadəçi adı və ya şifrə`), clean browser console, and a visible English-text audit across every screen. It produces 25 screenshots under `data/ui-screens/az-*.png` and a JSON report at `data/test-reports/az-ui.json`.
 - The visible-English audit excludes runtime slash command/skill entries, raw `.audit-detail` JSON, filesystem paths, and the accepted technical terms/loanwords listed above.
 - QA adapted the local browser suites to the Azerbaijani labels and re-ran them isolated against the final product: `data/test-optionc-ui.mjs` **50/50**, `data/e2e-multiuser.mjs` **23/23**, `data/test-multiuser-e2e.mjs` **24/24**, `data/test-legacy-smoke-isolated.mjs` **7/7**, `data/ui-smoke.mjs` **19/19**. Non-UI regressions: `tests/test-terminal-runtime.mjs` **9/9**, `data/test-optionc-api.mjs` **28/28**, `data/test-multiuser-api.mjs` **41/41**, `data/test-deploy-modes.mjs` **11/11**. All passed; one transient legacy-smoke cleanup EPERM race passed on immediate rerun. Only local `data/` test expectations changed; product files were untouched by QA.

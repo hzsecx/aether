@@ -7,6 +7,16 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createTerminalRuntime } from "./terminal-runtime.mjs";
+import {
+  IGNORED_DIRS,
+  createFilesystemPolicy,
+  normalizeRelPath,
+  resolveFsPath,
+  validateAclPattern,
+} from "./src/security/filesystem-policy.mjs";
+import { buildRuntimeEnv } from "./src/runtime/env-policy.mjs";
+import { assertRuntimePolicy, getRuntimePolicy } from "./src/runtime/runtime-policy.mjs";
+import { clientIp, requestProto } from "./src/security/proxy-trust.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -847,17 +857,7 @@ function startAcp() {
   const allowSelfDev = /^(1|true|on|yes)$/i.test(String(process.env.AETHER_ALLOW_SELFDEV || "").trim());
   const telemetryOptIn = /^(1|true|on|yes)$/i.test(String(process.env.AETHER_JCODE_TELEMETRY || "").trim());
   const acpArgs = ["--no-update", ...(allowSelfDev ? [] : ["--no-selfdev"]), "acp", "-C", WORKSPACE];
-  const acpEnv = {
-    ...process.env,
-    JCODE_NO_AUTO_UPDATE: "1",
-    // Extended profile adds `_jcode/server_event` notifications with the raw
-    // Jcode event stream (reasoning duration, retries, compaction, swarm).
-    JCODE_ACP_PROFILE: process.env.JCODE_ACP_PROFILE || "extended",
-  };
-  // Never leak Aether's GitHub/admin secrets into the agent runtime.
-  delete acpEnv.GITHUB_TOKEN;
-  delete acpEnv.AETHER_ADMIN_PASSWORD;
-  if (!telemetryOptIn) acpEnv.JCODE_NO_TELEMETRY = "1";
+  const acpEnv = buildRuntimeEnv(process.env, { jcodeHome: JCODE_HOME, telemetryOptIn });
   child = spawn(JCODE_BIN, acpArgs, {
     cwd: WORKSPACE,
     stdio: ["pipe", "pipe", "pipe"],
@@ -975,6 +975,7 @@ function rpc(method, params) {
 }
 
 async function boot() {
+  assertRuntimePolicy({ multiUser: MULTI_USER });
   startAcp();
   acpInfo = await rpc("initialize", {
     protocolVersion: 1,
@@ -1021,7 +1022,6 @@ const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 10;
 const loginAttempts = new Map();
 const AUDIT_LIMIT = 5000;
-const IGNORED_DIRS = new Set([".git", "node_modules", ".next", "dist", "build", "__pycache__", ".venv", "venv"]);
 const MAX_WORKSPACE_FILE_BYTES = 1024 * 1024;
 const MAX_WORKSPACE_LIST_ENTRIES = 2000;
 const TELEMETRY_LIMITS = {
@@ -1288,6 +1288,18 @@ function recordSecurityEvent(type, { req = null, userId = null, username = null,
 function closeSseClientsForTokenHash(tokenHash) {
   for (const client of [...sseClients]) {
     if (client.tokenHash === tokenHash) {
+      try {
+        client.res.end();
+      } catch {
+        /* ignore */
+      }
+      sseClients.delete(client);
+    }
+  }
+}
+function closeSseClientsForUser(userId) {
+  for (const client of [...sseClients]) {
+    if (client.user && client.user.id === userId) {
       try {
         client.res.end();
       } catch {
@@ -1852,18 +1864,26 @@ function parseCookies(req) {
   }
   return out;
 }
-function clientIp(req) {
-  const forwarded = req.headers?.["x-forwarded-for"];
-  if (forwarded) {
-    const first = String(forwarded).split(",")[0].trim();
-    if (first) return first;
+function isProductionMode() {
+  return (
+    String(process.env.NODE_ENV || "").trim().toLowerCase() === "production" ||
+    /^(1|true|on|yes)$/i.test(String(process.env.AETHER_PRODUCTION || "").trim())
+  );
+}
+function safeStringEqual(a, b) {
+  const left = Buffer.from(String(a ?? ""));
+  const right = Buffer.from(String(b ?? ""));
+  if (left.length !== right.length) return false;
+  try {
+    return crypto.timingSafeEqual(left, right);
+  } catch {
+    return false;
   }
-  return req.socket?.remoteAddress || "unknown";
 }
 function cookieAttrs(req) {
   let attrs = "HttpOnly; SameSite=Lax; Path=/";
   const forced = /^(1|true|on|yes)$/i.test(String(process.env.AETHER_COOKIE_SECURE || "").trim());
-  const proto = String(req.headers?.["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  const proto = requestProto(req);
   if (forced || proto === "https") attrs += "; Secure";
   return attrs;
 }
@@ -2136,66 +2156,31 @@ async function downloadProjectSnapshot(project, sha) {
 }
 
 // --- Path ACL --------------------------------------------------------------
-function normalizeAclPath(value) {
-  return String(value ?? "").trim().replace(/\\/g, "/").replace(/^\.\/+/, "").replace(/^\/+/, "").replace(/\/+$/, "");
-}
-function validateAclPattern(raw) {
-  if (typeof raw !== "string") return null;
-  let s = raw.trim().replace(/\\/g, "/");
-  if (!s) return null;
-  if (s.startsWith("/") || /^[A-Za-z]:/.test(s)) return null;
-  while (s.startsWith("./")) s = s.slice(2);
-  s = s.replace(/\/+$/, "");
-  if (!s) return null;
-  const segs = s.split("/");
-  if (segs.some((seg) => seg === "" || seg === ".." || seg.includes("\0") || seg === ".")) return null;
-  return s;
-}
-function globToRegExp(pattern) {
-  let re = "^";
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === "*") {
-      if (pattern[i + 1] === "*") {
-        i++;
-        if (pattern[i + 1] === "/") {
-          i++;
-          re += "(?:.*/)?";
-        } else {
-          re += ".*";
-        }
-      } else {
-        re += "[^/]*";
-      }
-    } else if (ch === "?") {
-      re += "[^/]";
-    } else {
-      re += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-    }
-  }
-  re += "$";
-  return new RegExp(re);
-}
-function pathMatchesPattern(relPath, rawPattern) {
-  const rel = normalizeAclPath(relPath);
-  const pattern = validateAclPattern(rawPattern);
-  if (!pattern) return false;
-  if (!/[*?]/.test(pattern)) return rel === pattern || rel.startsWith(pattern + "/");
-  return globToRegExp(pattern).test(rel);
-}
 function permissionFor(user, projectId) {
   return permissions.find((p) => p.projectId === projectId && p.userId === user.id) || null;
 }
 function allowedPathsFor(user, projectId) {
   if (user.role === "admin") return ["**"];
   const perm = permissionFor(user, projectId);
-  return perm ? [...perm.paths] : [];
+  return perm && Array.isArray(perm.paths) ? [...perm.paths] : [];
+}
+function deniedPathsFor(user, projectId) {
+  if (user.role === "admin") return [];
+  const perm = permissionFor(user, projectId);
+  return perm && Array.isArray(perm.denyPaths) ? [...perm.denyPaths] : [];
+}
+function policyFor(user, projectId) {
+  return createFilesystemPolicy({
+    role: user.role,
+    allowedPaths: allowedPathsFor(user, projectId),
+    denyPaths: deniedPathsFor(user, projectId),
+  });
 }
 function isPathAllowed(user, projectId, relPath) {
-  if (user.role === "admin") return true;
-  const perm = permissionFor(user, projectId);
-  if (!perm || !Array.isArray(perm.paths) || perm.paths.length === 0) return false;
-  return perm.paths.some((pat) => pathMatchesPattern(relPath, pat));
+  return policyFor(user, projectId).canWrite(relPath);
+}
+function isPathReadable(user, projectId, relPath) {
+  return policyFor(user, projectId).canRead(relPath);
 }
 function canAccessProject(user, projectId) {
   if (user.role === "admin") return true;
@@ -2214,7 +2199,7 @@ function requireProjectAccess(user, project) {
 }
 
 // --- Workspaces and diffs --------------------------------------------------
-function walkFiles(root) {
+function walkFiles(root, { filter = null, enterDir = null } = {}) {
   const out = new Map();
   if (!root || !fs.existsSync(root)) return out;
   const stack = [""];
@@ -2230,18 +2215,20 @@ function walkFiles(root) {
     for (const entry of entries) {
       const childRel = rel ? `${rel}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
-        if (IGNORED_DIRS.has(entry.name)) continue;
+        if (IGNORED_DIRS.has(entry.name.toLowerCase())) continue;
+        if (enterDir && !enterDir(childRel)) continue;
         stack.push(childRel);
       } else if (entry.isFile()) {
+        if (filter && !filter(childRel)) continue;
         out.set(childRel, path.join(abs, entry.name));
       }
     }
   }
   return out;
 }
-function buildBaselineManifest(dir, baseSha) {
+function buildBaselineManifest(dir, baseSha, options = {}) {
   const files = {};
-  for (const [rel, abs] of walkFiles(dir)) {
+  for (const [rel, abs] of walkFiles(dir, options)) {
     try {
       const buf = fs.readFileSync(abs);
       files[rel] = { sha256: sha256Hex(buf), size: buf.length };
@@ -2375,69 +2362,13 @@ function workspaceDirFor(projectId, userId) {
   return path.join(USER_WORKSPACES_DIR, projectId, userId);
 }
 function normalizeWorkspaceRelPath(raw, { allowRoot = false } = {}) {
-  if (typeof raw !== "string") throw workspaceError(400, "path is required");
-  if (raw.includes("\0")) throw workspaceError(400, "Invalid path");
-  let s = raw.replace(/\\/g, "/");
-  if (s.startsWith("/") || /^[A-Za-z]:/.test(s) || s.startsWith("//")) {
-    throw workspaceError(400, "Invalid path");
-  }
-  const segs = [];
-  for (const seg of s.split("/")) {
-    if (!seg || seg === ".") continue;
-    if (seg === "..") throw workspaceError(400, "Invalid path");
-    if (seg.toLowerCase() === ".git") throw workspaceError(403, "path not allowed");
-    if (IGNORED_DIRS.has(seg)) throw workspaceError(403, "path not allowed");
-    segs.push(seg);
-  }
-  if (!allowRoot && segs.length === 0) throw workspaceError(400, "path is required");
-  return segs.join("/");
+  return normalizeRelPath(raw, { allowRoot });
 }
 function resolveWorkspaceFsPath(root, rel, { allowRoot = false } = {}) {
-  const rootAbs = path.resolve(root);
-  let rootReal;
-  try {
-    rootReal = fs.realpathSync(rootAbs);
-  } catch {
-    throw workspaceError(404, "workspace not found");
-  }
-  const abs = rel ? path.resolve(rootAbs, ...rel.split("/")) : rootAbs;
-  if (!isPathInside(abs, rootAbs) || (!allowRoot && normalizeForCompare(abs) === normalizeForCompare(rootAbs))) {
-    throw workspaceError(400, "Invalid path");
-  }
-  const segs = rel ? rel.split("/") : [];
-  let cur = rootAbs;
-  for (const seg of segs) {
-    cur = path.join(cur, seg);
-    let st = null;
-    try {
-      st = fs.lstatSync(cur);
-    } catch {
-      st = null;
-    }
-    if (!st) continue;
-    if (st.isSymbolicLink()) throw workspaceError(400, "symlinks are not allowed");
-    try {
-      const real = fs.realpathSync(cur);
-      if (!isPathInside(real, rootReal)) throw workspaceError(400, "path escapes workspace");
-    } catch (err) {
-      if (err?.statusCode) throw err;
-    }
-  }
-  return abs;
+  return resolveFsPath(root, rel, { allowRoot });
 }
 function workspaceDirWritable(user, projectId, relDir) {
-  if (user.role === "admin") return true;
-  const paths = allowedPathsFor(user, projectId);
-  if (!paths.length) return false;
-  if (!relDir) return true;
-  if (isPathAllowed(user, projectId, relDir) || isPathAllowed(user, projectId, `${relDir}/x`)) return true;
-  return paths.some((raw) => {
-    const pat = validateAclPattern(raw);
-    if (!pat) return false;
-    const staticPart = pat.split(/[*?]/)[0].replace(/\/+$/, "");
-    if (!staticPart) return true;
-    return pat === relDir || staticPart === relDir || staticPart.startsWith(`${relDir}/`) || relDir.startsWith(`${staticPart}/`) || pat.startsWith(`${relDir}/`);
-  });
+  return policyFor(user, projectId).canWriteDir(relDir);
 }
 function isBinaryContentBuffer(buf) {
   if (!buf) return false;
@@ -2478,6 +2409,7 @@ function projectPublic(project, user) {
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
     allowedPaths: allowedPathsFor(user, project.id),
+    deniedPaths: deniedPathsFor(user, project.id),
     workspace: w
       ? { exists: true, path: w.dir, baseSha: w.baseSha, updatedAt: w.updatedAt }
       : { exists: false },
@@ -2489,9 +2421,25 @@ function ensureUserWorkspace(user, project) {
   const baseDir = projectBaseDir(project.id);
   if (!fs.existsSync(baseDir)) throw workspaceError(409, "Project base snapshot is missing; sync the project first");
   const dir = workspaceDirFor(project.id, user.id);
+  const policy = policyFor(user, project.id);
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
-  fs.cpSync(baseDir, dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.cpSync(baseDir, dir, {
+    recursive: true,
+    filter: (source) => {
+      const rel = path.relative(baseDir, source).split(path.sep).join("/");
+      if (!rel) return true;
+      let st;
+      try {
+        st = fs.lstatSync(source);
+      } catch {
+        return false;
+      }
+      if (st.isSymbolicLink()) return false;
+      return st.isDirectory() ? policy.canReadDir(rel) : policy.canRead(rel);
+    },
+  });
   const now = Date.now();
   let id;
   if (w) {
@@ -2512,17 +2460,30 @@ function ensureUserWorkspace(user, project) {
     userWorkspaces.push(w);
   }
   w.baselineFile = path.join(WORKSPACES_META_DIR, `${id}.json`);
-  writeJsonAtomic(w.baselineFile, buildBaselineManifest(dir, project.baseSha));
+  writeJsonAtomic(
+    w.baselineFile,
+    buildBaselineManifest(dir, project.baseSha, {
+      filter: (rel) => policy.canRead(rel),
+      enterDir: (rel) => policy.canReadDir(rel),
+    }),
+  );
   saveUserWorkspaces();
   auditAction(user, "workspace.create", project.id, w.id, { dir });
   return w;
 }
 function computeWorkspaceDiff(user, project, w) {
+  const policy = policyFor(user, project.id);
   const manifest = readJsonFile(w.baselineFile, { baseSha: w.baseSha, files: {} });
   const manifestFiles = manifest && typeof manifest.files === "object" && manifest.files ? manifest.files : {};
-  const wsFiles = walkFiles(w.dir);
+  const wsFiles = walkFiles(w.dir, {
+    filter: (rel) => policy.canRead(rel),
+    enterDir: (rel) => policy.canReadDir(rel),
+  });
   const baseDir = projectBaseDir(project.id);
-  const allPaths = new Set([...Object.keys(manifestFiles), ...wsFiles.keys()]);
+  const allPaths = new Set([
+    ...Object.keys(manifestFiles).filter((rel) => policy.canRead(rel)),
+    ...wsFiles.keys(),
+  ]);
   const files = [];
   let totalAdditions = 0;
   let totalDeletions = 0;
@@ -2565,7 +2526,7 @@ function computeWorkspaceDiff(user, project, w) {
     totalAdditions += summary.additions;
     totalDeletions += summary.deletions;
   }
-  const unauthorized = files.filter((f) => !isPathAllowed(user, project.id, f.path)).map((f) => f.path);
+  const unauthorized = files.filter((f) => !policy.canWrite(f.path)).map((f) => f.path);
   return {
     files,
     summary: { files: files.length, additions: totalAdditions, deletions: totalDeletions },
@@ -2839,9 +2800,19 @@ function json(res, status, body, extraHeaders) {
   res.end(data);
 }
 
-async function readBody(req) {
+async function readBody(req, maxBytes = 2 * 1024 * 1024) {
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      const err = new Error("request body too large");
+      err.statusCode = 413;
+      throw err;
+    }
+    chunks.push(buf);
+  }
   if (!chunks.length) return {};
   const raw = Buffer.concat(chunks).toString("utf8");
   if (!raw.trim()) return {};
@@ -2972,6 +2943,20 @@ async function handleApi(req, res, url) {
       if (!MULTI_USER) return json(res, 200, { user: authUserSummary(localUser()) });
       if (users.length > 0) return json(res, 409, { error: "Setup already completed" });
       const body = await readBody(req);
+      const configuredSetupToken = String(process.env.AETHER_SETUP_TOKEN || "");
+      if (isProductionMode() || configuredSetupToken) {
+        if (!configuredSetupToken) {
+          return json(res, 403, { error: "Setup is disabled until AETHER_SETUP_TOKEN is configured" });
+        }
+        const suppliedToken = String(req.headers?.["x-aether-setup-token"] || body.setupToken || "");
+        if (!safeStringEqual(suppliedToken, configuredSetupToken)) {
+          recordSecurityEvent("auth.setup.denied", {
+            req,
+            username: typeof body.username === "string" ? body.username.slice(0, 64) : null,
+          });
+          return json(res, 403, { error: "Invalid setup token" });
+        }
+      }
       const username = validateUsername(body.username);
       if (!username) return json(res, 400, { error: "Invalid username" });
       if (typeof body.password !== "string" || body.password.length < 10) {
@@ -3254,11 +3239,14 @@ async function handleApi(req, res, url) {
           (nextRole !== "admin" || !nextActive) &&
           isLastActiveAdmin(target);
         if (losingLastAdmin) return json(res, 409, { error: "Cannot demote or deactivate the last active admin" });
+        let resetMfa = false;
+        let revokeSessions = !nextActive;
         if (body.password !== undefined) {
           if (typeof body.password !== "string" || body.password.length < 10) {
             return json(res, 400, { error: "Password must be at least 10 characters" });
           }
           target.passwordHash = hashPassword(body.password);
+          revokeSessions = true;
         }
         const tokenLimit = parseTaskLimitField(body.aiMonthlyTokenLimit, "aiMonthlyTokenLimit");
         const costLimit = parseTaskLimitField(body.aiMonthlyCostLimit, "aiMonthlyCostLimit");
@@ -3267,22 +3255,23 @@ async function handleApi(req, res, url) {
         }
         if (tokenLimit.present) target.aiMonthlyTokenLimit = tokenLimit.value;
         if (costLimit.present) target.aiMonthlyCostLimit = costLimit.value;
-        let resetMfa = false;
         if (body.resetMfa === true) {
           target.mfaSecret = null;
           target.mfaEnabled = false;
           target.mfaLastStep = 0;
           clearChallengesForUser(target.id);
           resetMfa = true;
+          revokeSessions = true;
         }
         target.role = nextRole;
         target.active = nextActive;
         target.updatedAt = Date.now();
         saveUsers();
-        if (!nextActive) {
+        if (revokeSessions) {
           webSessions = webSessions.filter((s) => s.userId !== target.id);
           saveWebSessions();
           clearChallengesForUser(target.id);
+          closeSseClientsForUser(target.id);
         }
         auditAction(user, "user.update", null, target.id, { role: target.role, active: target.active }, req);
         if (resetMfa) {
@@ -3307,6 +3296,7 @@ async function handleApi(req, res, url) {
         saveUsers();
         webSessions = webSessions.filter((s) => s.userId !== target.id);
         saveWebSessions();
+        closeSseClientsForUser(target.id);
         permissions = permissions.filter((p) => p.userId !== target.id);
         savePermissions();
         auditAction(user, "user.delete", null, target.id, { username: target.username }, req);
@@ -3628,7 +3618,7 @@ async function handleApi(req, res, url) {
 
   // ---- Runtime status ------------------------------------------------------
   if (parts[1] === "runtime" && parts[2] === "status" && parts.length === 3 && method === "GET") {
-    return json(res, 200, await terminalStatus());
+    return json(res, 200, { ...(await terminalStatus()), runtimeIsolation: getRuntimePolicy() });
   }
 
   // ---- GitHub status -------------------------------------------------------
@@ -3806,7 +3796,8 @@ async function handleApi(req, res, url) {
             .map((p) => ({
               userId: p.userId,
               username: users.find((u) => u.id === p.userId)?.username || "",
-              paths: [...p.paths],
+              paths: Array.isArray(p.paths) ? [...p.paths] : [],
+              denyPaths: Array.isArray(p.denyPaths) ? [...p.denyPaths] : [],
               updatedAt: p.updatedAt,
             }));
           return json(res, 200, list);
@@ -3822,13 +3813,26 @@ async function handleApi(req, res, url) {
           if (!pattern) return json(res, 400, { error: `Invalid path pattern: ${raw}` });
           cleanPaths.push(pattern);
         }
+        const cleanDenied = [];
+        let denyProvided = false;
+        if (body.denyPaths !== undefined) {
+          denyProvided = true;
+          if (!Array.isArray(body.denyPaths)) return json(res, 400, { error: "denyPaths must be an array" });
+          for (const raw of body.denyPaths) {
+            const pattern = validateAclPattern(raw);
+            if (!pattern) return json(res, 400, { error: `Invalid deny path pattern: ${raw}` });
+            cleanDenied.push(pattern);
+          }
+        }
         const now = Date.now();
         let entry = permissions.find((p) => p.projectId === projectId && p.userId === userId);
         if (entry) {
           entry.paths = cleanPaths;
+          if (denyProvided) entry.denyPaths = cleanDenied;
+          else if (!Array.isArray(entry.denyPaths)) entry.denyPaths = [];
           entry.updatedAt = now;
         } else {
-          entry = { projectId, userId, paths: cleanPaths, createdAt: now, updatedAt: now };
+          entry = { projectId, userId, paths: cleanPaths, denyPaths: cleanDenied, createdAt: now, updatedAt: now };
           permissions.push(entry);
         }
         savePermissions();
@@ -3839,15 +3843,16 @@ async function handleApi(req, res, url) {
             body: `${project.name} üçün icazələriniz yeniləndi`,
             level: "info",
             link: "projects",
-            meta: { projectId, paths: cleanPaths },
+            meta: { projectId, paths: cleanPaths, denyPaths: entry.denyPaths },
           });
         }
-        auditAction(user, "permission.update", projectId, userId, { paths: cleanPaths }, req);
+        auditAction(user, "permission.update", projectId, userId, { paths: cleanPaths, denyPaths: entry.denyPaths }, req);
         return json(res, 200, {
           projectId,
           userId,
           username: target.username,
           paths: entry.paths,
+          denyPaths: entry.denyPaths,
           createdAt: entry.createdAt,
           updatedAt: entry.updatedAt,
         });
@@ -3872,6 +3877,7 @@ async function handleApi(req, res, url) {
             project: projectPublic(project, user),
             workspace: publicWorkspace(w),
             allowedPaths: allowedPathsFor(user, project.id),
+            deniedPaths: deniedPathsFor(user, project.id),
           });
         }
         const w = workspaceFor(user, project.id);
@@ -3880,6 +3886,7 @@ async function handleApi(req, res, url) {
             project: projectPublic(project, user),
             workspace: null,
             allowedPaths: allowedPathsFor(user, project.id),
+            deniedPaths: deniedPathsFor(user, project.id),
           });
         }
         const diff = computeWorkspaceDiff(user, project, w);
@@ -3905,7 +3912,11 @@ async function handleApi(req, res, url) {
         if (!project) return json(res, 404, { error: "project not found" });
         requireProjectAccess(user, project);
         const w = ensureUserWorkspace(user, project);
+        const policy = policyFor(user, project.id);
         const relDir = normalizeWorkspaceRelPath(url.searchParams.get("path") || "", { allowRoot: true });
+        if (relDir && !policy.canReadDir(relDir)) {
+          return json(res, 403, { error: "path not allowed", path: relDir });
+        }
         const dirAbs = resolveWorkspaceFsPath(w.dir, relDir, { allowRoot: true });
         let stat;
         try {
@@ -3923,7 +3934,7 @@ async function handleApi(req, res, url) {
         const entries = [];
         let truncated = false;
         for (const entry of dirents) {
-          if (IGNORED_DIRS.has(entry.name) || entry.name.toLowerCase() === ".git") continue;
+          if (IGNORED_DIRS.has(entry.name.toLowerCase()) || entry.name.toLowerCase() === ".git") continue;
           const childAbs = path.join(dirAbs, entry.name);
           let lstat;
           try {
@@ -3934,18 +3945,19 @@ async function handleApi(req, res, url) {
           if (lstat.isSymbolicLink()) continue;
           const isDir = lstat.isDirectory();
           if (!isDir && !lstat.isFile()) continue;
+          const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+          if (isDir ? !policy.canReadDir(rel) : !policy.canRead(rel)) continue;
           if (entries.length >= MAX_WORKSPACE_LIST_ENTRIES) {
             truncated = true;
             break;
           }
-          const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
           entries.push({
             name: entry.name,
             path: rel,
             type: isDir ? "dir" : "file",
             size: isDir ? 0 : lstat.size,
             modifiedAt: lstat.mtimeMs,
-            writable: isDir ? workspaceDirWritable(user, project.id, rel) : isAdmin || isPathAllowed(user, project.id, rel),
+            writable: isDir ? policy.canWriteDir(rel) : policy.canWrite(rel),
           });
         }
         entries.sort((a, b) => {
@@ -3955,6 +3967,7 @@ async function handleApi(req, res, url) {
         return json(res, 200, {
           path: relDir,
           allowedPaths: allowedPathsFor(user, project.id),
+          deniedPaths: deniedPathsFor(user, project.id),
           entries,
           truncated,
         });
@@ -3965,7 +3978,9 @@ async function handleApi(req, res, url) {
         requireProjectAccess(user, project);
         if (method === "GET") {
           const w = ensureUserWorkspace(user, project);
+          const policy = policyFor(user, project.id);
           const rel = normalizeWorkspaceRelPath(url.searchParams.get("path") || "");
+          if (!policy.canRead(rel)) return json(res, 403, { error: "path not allowed", path: rel });
           const abs = resolveWorkspaceFsPath(w.dir, rel);
           let stat;
           try {
@@ -3991,13 +4006,14 @@ async function handleApi(req, res, url) {
             binary,
             encoding: binary ? null : "utf8",
             content: binary ? null : buf.toString("utf8"),
-            writable: isAdmin || isPathAllowed(user, project.id, rel),
+            writable: policy.canWrite(rel),
           });
         }
         if (method === "PUT") {
           const body = await readBody(req);
           const rel = normalizeWorkspaceRelPath(body.path);
-          if (!isAdmin && !isPathAllowed(user, project.id, rel)) {
+          const policy = policyFor(user, project.id);
+          if (!policy.canWrite(rel)) {
             return json(res, 403, { error: "path not allowed", path: rel });
           }
           if (typeof body.content !== "string") return json(res, 400, { error: "content must be a string" });
@@ -4024,7 +4040,8 @@ async function handleApi(req, res, url) {
         }
         // DELETE
         const rel = normalizeWorkspaceRelPath(url.searchParams.get("path") || "");
-        if (!isAdmin && !isPathAllowed(user, project.id, rel)) {
+        const delPolicy = policyFor(user, project.id);
+        if (!delPolicy.canWrite(rel)) {
           return json(res, 403, { error: "path not allowed", path: rel });
         }
         const w = ensureUserWorkspace(user, project);
@@ -4047,7 +4064,8 @@ async function handleApi(req, res, url) {
         requireProjectAccess(user, project);
         const body = await readBody(req);
         const rel = normalizeWorkspaceRelPath(body.path);
-        if (!isAdmin && !isPathAllowed(user, project.id, rel)) {
+        const revertPolicy = policyFor(user, project.id);
+        if (!revertPolicy.canWrite(rel)) {
           return json(res, 403, { error: "path not allowed", path: rel });
         }
         const w = ensureUserWorkspace(user, project);
