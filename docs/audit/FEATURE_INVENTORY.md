@@ -192,3 +192,9 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 - Jcode ACP runtimes can now be launched through a rootless Docker/Podman driver (`src/runtime/container-driver.mjs`) with read-only rootfs, dropped capabilities, no-new-privileges, non-root user, resource limits, workspace and isolated JCODE_HOME mounts, env-by-name secret passing and container cleanup on exit/stop. Runtime policy requires `AETHER_ACP_CONTAINER_IMAGE` and reports `containerConfigured`.
 - Tests: `tests/test-v02-container-driver.mjs` 5/5 (mock CLI and mock ACP), `tests/test-v02-runtime-policy.mjs` 4/4, `tests/test-v02-acp-manager.mjs` 9/9.
 - Not verified: live Linux Docker/Podman execution, image contents/digest, egress proxy for `--network none`, custom seccomp/AppArmor. Remaining gaps: PostgreSQL migration, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI.
+
+## v0.2 PostgreSQL migration design update (2026-12-19)
+
+- Added target PostgreSQL schema (`deploy/postgres/schema.sql`), migration design (`docs/audit/POSTGRESQL_DESIGN.md`), operator runbook (`deploy/postgres/README.md`) and zero-dependency JSON-to-SQL exporter (`tools/postgres-export.mjs`, CLI supports `--data`, `--out`, `--with-schema`). Tests: `tests/test-v02-postgres-export.mjs` 5/5.
+- Runtime storage is still JSON; no PostgreSQL driver/storage adapter or cutover. Schema execution/psql verification blocked on this host.
+- Remaining gaps: Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live PostgreSQL migration dry run.

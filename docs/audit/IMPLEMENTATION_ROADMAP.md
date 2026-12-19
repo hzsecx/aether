@@ -402,3 +402,13 @@ Tests executed after this update:
 - `tests/test-v02-filesystem-api.mjs`: 9/9
 
 Blocked/remaining: live Linux rootless container run and escape/cleanup verification, image build/digest pinning, egress proxy for `--network none`, custom seccomp/AppArmor profile, PostgreSQL migration, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.
+
+## PostgreSQL schema and exporter design addendum (2026-12-19, root agent)
+
+Started FAZ 03 with `deploy/postgres/schema.sql`, `deploy/postgres/README.md`, `docs/audit/POSTGRESQL_DESIGN.md` and `tools/postgres-export.mjs` (JSON to idempotent SQL, mode `600` output, count/warning summary, schema inclusion option). Runtime storage remains JSON; no PostgreSQL driver or storage adapter exists yet.
+
+Tests executed after this update:
+
+- `tests/test-v02-postgres-export.mjs`: 5/5
+
+Blocked/remaining: PostgreSQL/psql absent on host, so schema application, inserts, constraints, count/rollback verification and dry run are unverified; runtime cutover/storage adapter and driver decision open; audit hash chain, snapshot/blob storage, multi-instance locks, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.

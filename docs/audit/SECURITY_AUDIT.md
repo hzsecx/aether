@@ -506,3 +506,21 @@ Remaining gaps and verification limits:
 - No hardened image is built or pinned in this repository; the operator must provide an image containing `jcode` and review its supply chain (digest pinning, scanning). `--pull=never` prevents silent pulls.
 - With `--network none` the agent cannot reach remote model providers unless an egress proxy/sidecar is added; setting `bridge` restores provider access but weakens network isolation. No egress allowlist/proxy was implemented.
 - Default engine seccomp profile is used; no custom seccomp/AppArmor/SELinux profile, cgroup v2 delegation check or container escape test was added. `--env KEY` inheritance assumes Docker/Podman CLI passes the value from its environment without exposing it in args.
+
+## v0.2 PostgreSQL schema and export design update (2026-12-19, root agent)
+
+FAZ 03 design artifacts were added, without switching the runtime:
+
+- Added `deploy/postgres/schema.sql` (16 domain tables plus `schema_migrations` and `system_settings`), `deploy/postgres/README.md` runbook, and `tools/postgres-export.mjs` (zero-dependency JSON exporter). Design details are in `docs/audit/POSTGRESQL_DESIGN.md`.
+- Security-relevant properties: MFA secrets remain AES-256-GCM envelopes (`users.mfa_secret_encrypted`), never plaintext TOTP secrets; password hashes stay scrypt; the SQL export contains password hashes and encrypted MFA material so it is written mode `600`, excluded from logs and documented for deletion after migration; raw JSON fidelity columns keep source documents; enum check constraints and FKs (`web_sessions`, `permissions`, `user_workspaces`, `change_requests`) exist in schema; case-insensitive uniqueness uses `lower(...)` indexes without extensions.
+- Migration SQL is one-way and idempotent (`INSERT ... ON CONFLICT DO NOTHING`) inside a transaction; the runbook requires stopping writers, backing up data before export, verifying counts and forbids uncontrolled dual-write. Malformed JSON aborts the export; invalid enum values are normalized with warnings; rows without required ids are skipped with warnings.
+
+Tests run after this update:
+
+- `tests/test-v02-postgres-export.mjs`: 5/5 (SQL helpers/escaping, full mapping and counts, schema inclusion/empty tables, invalid-row warnings and malformed JSON rejection, CLI mode `600` output and stderr summary).
+
+Remaining gaps and verification limits:
+
+- PostgreSQL and `psql` are not installed on this Windows host. The schema was NOT applied, no inserts/constraints/indexes were exercised by a database engine, and no real-data count/rollback verification was run. This is design/export verification only, not a FAZ 03 PASS.
+- The Aether runtime still reads/writes JSON files; no PostgreSQL storage adapter, connection pool, transaction layer or cutover exists. Zero-dependency policy leaves the PostgreSQL driver strategy as an open decision.
+- Audit hash chain/tamper evidence, external audit sink, snapshot/baseline blob storage, multi-instance locking and shared event/dedup state remain unimplemented.

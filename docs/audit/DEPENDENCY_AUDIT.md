@@ -144,3 +144,8 @@ Risks and gaps:
 
 - `src/runtime/container-driver.mjs` uses Node built-ins (`node:crypto`, `node:fs`, `node:path`, `node:child_process`) plus the existing `buildCliEnv` helper from `terminal-runtime.mjs`; no npm packages were added.
 - Container isolation introduces an operator-provided image dependency that must include the `jcode` binary. The repository does not build or pin that image yet; use `--pull=never` (default) and digest pinning/scanning in deployment. Live Docker/Podman execution is blocked on this Windows host.
+
+## v0.2 PostgreSQL tooling dependency update (2026-12-19)
+
+- PostgreSQL is a new optional infrastructure dependency for FAZ 03; the schema avoids extensions (`pgcrypto`, `uuid-ossp`, `citext`) and requires only PostgreSQL plus `psql` for applying SQL. No npm PostgreSQL driver was added; zero-dependency runtime policy remains intact, and the driver decision for a future storage adapter is explicitly open.
+- `tools/postgres-export.mjs` uses only Node built-ins (`node:fs`, `node:path`, `node:url`). Exported SQL files contain password hashes and encrypted MFA envelopes and must be treated as secrets (mode `600`, delete after migration).

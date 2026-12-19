@@ -194,3 +194,11 @@ Not verified or not claimed:
 - `server.mjs` creates the driver when runtime policy isolation is `container` and passes it to `createAcpManager`.
 - Added `tests/test-v02-container-driver.mjs` (5 checks). `tests/test-v02-runtime-policy.mjs` updated (4 checks).
 - Limits: live Docker/Podman execution and image contents unverified on Windows; default seccomp profile; no egress proxy; `bridge` weakens network isolation.
+
+## v0.2 PostgreSQL schema and exporter update (2026-12-19)
+
+- Added `deploy/postgres/schema.sql`: tables for users, web_sessions, projects, permissions, user_workspaces, change_requests, tasks, notifications, audit_log, security_events, usage_records, session_meta, webhook_deliveries, user_settings, system_settings, recent_workspaces, plus schema_migrations; indexes and check constraints included.
+- Added `tools/postgres-export.mjs`: zero-dependency exporter with `sqlString/sqlBool/sqlNumber/sqlInt/sqlJson/sqlArray/sqlTimestamp`, `exportPostgresMigration({dataDir, includeSchema})`, CLI `--data --out --with-schema`; emits transaction-wrapped `INSERT ... ON CONFLICT DO NOTHING` statements, count/warning summary to stderr, mode `600` output file.
+- Added `deploy/postgres/README.md` runbook and `docs/audit/POSTGRESQL_DESIGN.md`. Server code and JSON stores were not changed.
+- Added `tests/test-v02-postgres-export.mjs` (5 checks). `data/gh-push.mjs` now includes the `tools` directory.
+- Limits: exporter/SQL not executed on PostgreSQL; no storage adapter, query layer or runtime cutover; `raw jsonb` columns retain source documents for fidelity.

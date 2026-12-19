@@ -228,3 +228,8 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - `GET /api/runtime/status` `runtimeIsolation` keeps existing fields and adds `containerConfigured`; `containerImplemented` is now `true` because the container driver exists. `secureForProduction` is true only for `isolation: "container"` with `AETHER_ACP_CONTAINER_IMAGE` configured.
 - `AETHER_RUNTIME_ISOLATION=container` without `AETHER_ACP_CONTAINER_IMAGE` fails boot with a configuration error. Production multi-user with process isolation still fails boot.
 - Source module (not a route): `src/runtime/container-driver.mjs`.
+
+## v0.2 PostgreSQL migration tooling additions (2026-12-19)
+
+- No HTTP API endpoints or payload shapes changed. Added operator CLI `node tools/postgres-export.mjs --data <dir> [--out <file.sql>] [--with-schema]`; it writes SQL to stdout or a mode `600` file and prints a JSON summary of per-table counts and warnings to stderr.
+- Target schema lives in `deploy/postgres/schema.sql`; mapping and runbook are in `docs/audit/POSTGRESQL_DESIGN.md` and `deploy/postgres/README.md`. The server still uses JSON storage.
