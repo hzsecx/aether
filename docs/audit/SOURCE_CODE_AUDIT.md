@@ -257,3 +257,9 @@ Not verified or not claimed:
 - `server.mjs`: imports module, validates `AETHER_PASSWORD_HASHING` at boot, logs production fallback warning, removes local scrypt helpers, upgrades legacy hashes on successful login with audit/security events. `public/app.js` adds audit label; `deploy/aether.env.example` documents the variable.
 - Added `tests/test-v02-password-hashing.mjs` (3 checks); `tests/test-v02-password-change.mjs` hash assertion updated for Argon2id/fallback.
 - Limits: depends on Node built-in `crypto.argon2Sync` (verified Node 24.18); earlier Node uses scrypt unless explicitly configured to fail closed; cost parameters fixed.
+
+## v0.2 TOTP module extraction (2026-12-19)
+
+- Extracted TOTP/base32 helpers from `server.mjs` into `src/auth/totp.mjs`: `base32Encode`, `base32Decode`, `totpAtStep`, `verifyTotp`, `otpauthUri`, `TOTP_PERIOD_SECONDS`, `TOTP_DIGITS`. Behavior unchanged (SHA1, 6 digits, 30s, +/-1 step window, replay protection).
+- `server.mjs` imports the module and removes the inline copies.
+- Added `tests/test-v02-totp.mjs` (4 checks): base32 roundtrip/invalid input, RFC 6238 SHA1 vectors, replay/malformed verification, otpauth URI.

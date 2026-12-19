@@ -240,3 +240,7 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Added zero-dependency Argon2id password hashing via Node's built-in `crypto.argon2Sync` (m=19456, t=2, p=1) with legacy scrypt verification and transparent upgrade on successful login, `AETHER_PASSWORD_HASHING` mode control and audit/security events. Tests: `tests/test-v02-password-hashing.mjs` 3/3; regressions `tests/test-v02-password-change.mjs` 3/3, `tests/test-v02-auth-hardening.mjs` 4/4, `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41.
 - Remaining gaps: Node 20/22 runtime falls back to scrypt, fixed cost parameters, WebAuthn, step-up auth, self-service password reset, breach checks, append-only approvals, validation container execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live container/PostgreSQL verification.
+
+## v0.2 TOTP module extraction (2026-12-19)
+
+- Extracted TOTP/base32 helpers into `src/auth/totp.mjs` with no behavior change; unit tests `tests/test-v02-totp.mjs` 4/4 plus MFA/recovery regressions 5/5 each.

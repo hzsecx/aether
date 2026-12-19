@@ -496,3 +496,9 @@ Tests executed after this update:
 - Browser regressions: `data/test-optionc-ui.mjs` 50/50, `data/test-multiuser-e2e.mjs` 24/24.
 
 Blocked/remaining: Node 20/22 runtimes fall back to scrypt; tunable Argon2 cost parameters, WebAuthn, step-up auth, self-service password reset, breach checks, append-only/signed approvals and commit/PR binding, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## TOTP module extraction addendum (2026-12-19, root agent)
+
+Extracted TOTP/base32 helpers into `src/auth/totp.mjs` (FAZ 02 modularization) with RFC 6238 vector tests. Tests: `tests/test-v02-totp.mjs` 4/4; regressions `tests/test-v02-mfa-vault-api.mjs` 5/5, `tests/test-v02-recovery-codes.mjs` 5/5.
+
+Blocked/remaining unchanged: Node 20/22 scrypt fallback, tunable Argon2 cost, WebAuthn, step-up auth, self-service password reset, breach checks, append-only/signed approvals and commit/PR binding, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

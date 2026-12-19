@@ -628,3 +628,8 @@ Tests executed after this update:
 - Browser regressions: `data/test-optionc-ui.mjs` 50/50, `data/test-multiuser-e2e.mjs` 24/24.
 
 Remaining gaps: Node 20/22 deployments fall back to scrypt until upgraded to a Node release with `crypto.argon2Sync`; Argon2id cost parameters are not operator-tunable; no WebAuthn, step-up authentication, self-service password reset, breach checks or persistent rate limits.
+
+## v0.2 TOTP module extraction update (2026-12-19, root agent)
+
+- Moved TOTP/base32 logic to `src/auth/totp.mjs` without behavior changes; verified against RFC 6238 SHA1 vectors and existing MFA/recovery API suites.
+- Tests: `tests/test-v02-totp.mjs` 4/4, `tests/test-v02-mfa-vault-api.mjs` 5/5, `tests/test-v02-recovery-codes.mjs` 5/5.
