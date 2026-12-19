@@ -412,3 +412,14 @@ Tests executed after this update:
 - `tests/test-v02-postgres-export.mjs`: 5/5
 
 Blocked/remaining: PostgreSQL/psql absent on host, so schema application, inserts, constraints, count/rollback verification and dry run are unverified; runtime cutover/storage adapter and driver decision open; audit hash chain, snapshot/blob storage, multi-instance locks, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.
+
+## MFA recovery codes addendum (2026-12-19, root agent)
+
+Added single-use recovery codes for MFA (`src/auth/recovery-codes.mjs`, server integration, Azerbaijani UI display at activation and recovery-code login input). Recovery codes are salted scrypt hashes, shown once, replay-protected, counted in user summaries and cleared on disable/admin reset.
+
+Tests executed after this update:
+
+- `tests/test-v02-recovery-codes.mjs`: 4/4
+- Regressions: `tests/test-v02-mfa-vault-api.mjs` 5/5, `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, browser `data/test-optionc-ui.mjs` 50/50.
+
+Blocked/remaining: no regenerate/management UI; existing MFA users must re-enroll; recovery codes not accepted for disable/step-up; Argon2id, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

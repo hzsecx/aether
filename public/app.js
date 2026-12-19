@@ -1734,7 +1734,7 @@ async function handleAuthSubmit(event) {
       const backBtn = $("#auth-back-btn");
       if (backBtn) backBtn.classList.remove("hidden");
       el.authTitle.textContent = "İki addımlı doğrulama";
-      el.authSubtitle.textContent = "Bu hesab üçün doğrulama proqramınızdakı 6 rəqəmli kodu daxil edin.";
+      el.authSubtitle.textContent = "6 rəqəmli kod və ya bərpa kodunu daxil edin.";
       el.authSubmit.textContent = "Kodu doğrula";
       el.authPassword.value = "";
       const mfaCode = $("#auth-mfa-code");
@@ -1759,8 +1759,9 @@ async function handleAuthSubmit(event) {
 async function handleMfaSubmit() {
   const codeInput = $("#auth-mfa-code");
   const code = (codeInput?.value || "").trim();
-  if (!/^\d{6}$/.test(code)) {
-    setAuthError("Doğrulama proqramınızdakı 6 rəqəmli kodu daxil edin.");
+  const recoveryNormalized = code.toUpperCase().replace(/[\s-]+/g, "");
+  if (!/^\d{6}$/.test(code) && !/^[A-HJ-NP-Z2-9]{10}$/.test(recoveryNormalized)) {
+    setAuthError("6 rəqəmli kod və ya bərpa kodunu daxil edin.");
     return;
   }
   authBusy = true;
@@ -1852,6 +1853,7 @@ async function logout() {
     eventSource = null;
   }
   authState.user = null;
+  clearRecoveryCodePanel();
   resetFeatureState();
   resetClientState();
   applyUserUi();
@@ -4507,7 +4509,7 @@ function updateSettingsAccountUi() {
     mfaStatus.textContent = !isMultiUser()
       ? "Lokal (tək istifadəçili) rejimdə əlçatan deyil."
       : enabled
-        ? "Bu hesab üçün aktivdir."
+        ? `Bu hesab üçün aktivdir. Qalan bərpa kodları: ${Number.isFinite(user?.mfaRecoveryCodesRemaining) ? user.mfaRecoveryCodesRemaining : 0}.`
         : "Aktiv deyil. İkiaddımlı giriş üçün TOTP doğrulama proqramı əlavə edin.";
   }
   if (setupBtn) setupBtn.classList.toggle("hidden", enabled || !isMultiUser());
@@ -4559,8 +4561,16 @@ function showMfaMessage(text, isError) {
 }
 
 let pendingMfaSecret = "";
+function clearRecoveryCodePanel() {
+  const box = $("#mfa-recovery-box");
+  const list = $("#mfa-recovery-codes");
+  if (box) box.classList.add("hidden");
+  if (list) list.textContent = "";
+}
+
 async function startMfaSetup() {
   clearMfaMessages();
+  clearRecoveryCodePanel();
   try {
     const data = await api("/api/auth/mfa/setup", { method: "POST", body: "{}" });
     pendingMfaSecret = data.secret || "";
@@ -4591,7 +4601,15 @@ async function enableMfa() {
     if (data.user) authState.user = data.user;
     pendingMfaSecret = "";
     $("#mfa-setup-box")?.classList.add("hidden");
-    showMfaMessage("MFA aktivləşdirildi. Növbəti girişdə kod tələb olunacaq.", false);
+    const recoveryBox = $("#mfa-recovery-box");
+    const recoveryList = $("#mfa-recovery-codes");
+    if (Array.isArray(data.recoveryCodes) && data.recoveryCodes.length && recoveryBox && recoveryList) {
+      recoveryList.textContent = data.recoveryCodes.join("\n");
+      recoveryBox.classList.remove("hidden");
+    } else {
+      clearRecoveryCodePanel();
+    }
+    showMfaMessage("MFA aktivləşdirildi. Bərpa kodlarını təhlükəsiz yerdə saxlayın.", false);
     updateSettingsAccountUi();
     toast("İki addımlı doğrulama aktivləşdirildi");
   } catch (err) {
@@ -4618,6 +4636,7 @@ async function disableMfa() {
     const c = $("#mfa-disable-code");
     if (p) p.value = "";
     if (c) c.value = "";
+    clearRecoveryCodePanel();
     showMfaMessage("Bu hesab üçün MFA deaktiv edildi.", false);
     updateSettingsAccountUi();
     toast("İki addımlı doğrulama deaktiv edildi");

@@ -233,3 +233,9 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 
 - No HTTP API endpoints or payload shapes changed. Added operator CLI `node tools/postgres-export.mjs --data <dir> [--out <file.sql>] [--with-schema]`; it writes SQL to stdout or a mode `600` file and prints a JSON summary of per-table counts and warnings to stderr.
 - Target schema lives in `deploy/postgres/schema.sql`; mapping and runbook are in `docs/audit/POSTGRESQL_DESIGN.md` and `deploy/postgres/README.md`. The server still uses JSON storage.
+
+## v0.2 MFA recovery code API additions (2026-12-19)
+
+- `POST /api/auth/mfa/enable` response adds `recoveryCodes: string[]` (10 plaintext `XXXXX-XXXXX` single-use codes, returned once) and `user.mfaRecoveryCodesRemaining: 10`. Codes are not logged or stored in plaintext.
+- `POST /api/auth/login/mfa` accepts either a 6-digit TOTP code or a recovery code in `code` (case, spaces and hyphens tolerant). Recovery logins return `200` with `user.mfaRecoveryCodesRemaining` decremented; wrong or already-used codes return `401 { error: "Invalid code" }` and count against the existing challenge attempt limit.
+- All user summaries from auth endpoints add `mfaRecoveryCodesRemaining` (additive; existing fields and contracts unchanged). MFA disable and admin MFA reset clear stored recovery codes.

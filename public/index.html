@@ -485,8 +485,8 @@
         </div>
         <div id="auth-mfa-row" class="auth-field hidden">
           <label for="auth-mfa-code">Doğrulama kodu</label>
-          <input id="auth-mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 rəqəmli kod" />
-          <span class="auth-mfa-hint">Doğrulama proqramınızdakı kodu daxil edin.</span>
+          <input id="auth-mfa-code" type="text" inputmode="text" autocomplete="one-time-code" maxlength="24" placeholder="6 rəqəmli kod və ya bərpa kodu" />
+          <span class="auth-mfa-hint">Doğrulama proqramınızdakı 6 rəqəmli kodu və ya bərpa kodunu daxil edin.</span>
         </div>
         <div id="auth-error" class="auth-error hidden" role="alert"></div>
         <button id="auth-submit" class="btn-primary auth-submit" type="submit">Daxil ol</button>
@@ -880,6 +880,11 @@
               </div>
               <div id="settings-mfa-success" class="ws-status hidden" role="status"></div>
               <div id="settings-mfa-error" class="ws-status error hidden" role="alert"></div>
+              <div id="mfa-recovery-box" class="mfa-panel hidden">
+                <div class="settings-row-label">Bərpa kodları</div>
+                <div class="muted small">Bu kodları təhlükəsiz yerdə saxlayın. Hər kod yalnız bir dəfə istifadə olunur və bir daha göstərilməyəcək.</div>
+                <pre id="mfa-recovery-codes" class="mfa-recovery-codes"></pre>
+              </div>
               <div id="mfa-setup-box" class="mfa-panel hidden">
                 <div class="settings-row-label">1. Bu sirri doğrulama proqramına əlavə edin</div>
                 <div id="mfa-secret" class="mfa-secret"></div>

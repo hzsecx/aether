@@ -28,6 +28,12 @@ import {
 } from "./src/gateway/sse-events.mjs";
 import { createBudgetReservations } from "./src/gateway/budget-reservations.mjs";
 import { createContainerDriver } from "./src/runtime/container-driver.mjs";
+import {
+  consumeRecoveryCode,
+  countUnusedRecoveryCodes,
+  generateRecoveryCodes,
+  hashRecoveryCodes,
+} from "./src/auth/recovery-codes.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -1167,6 +1173,7 @@ for (const u of users) {
   if (!u || typeof u !== "object") continue;
   if (u.mfaEnabled === undefined) u.mfaEnabled = false;
   if (u.mfaSecret === undefined) u.mfaSecret = null;
+  if (!Array.isArray(u.mfaRecoveryCodes)) u.mfaRecoveryCodes = [];
   if (u.mfaLastStep === undefined) u.mfaLastStep = 0;
   if (u.aiMonthlyTokenLimit === undefined) u.aiMonthlyTokenLimit = null;
   if (u.aiMonthlyCostLimit === undefined) u.aiMonthlyCostLimit = null;
@@ -1275,6 +1282,7 @@ function authUserSummary(u) {
     username: u.username,
     role: u.role,
     mfaEnabled: u.mfaEnabled === true,
+    mfaRecoveryCodesRemaining: countUnusedRecoveryCodes(u.mfaRecoveryCodes),
     lastLoginAt: u.lastLoginAt ?? null,
     aiMonthlyTokenLimit: u.aiMonthlyTokenLimit ?? null,
     aiMonthlyCostLimit: u.aiMonthlyCostLimit ?? null,
@@ -3067,6 +3075,7 @@ async function handleApi(req, res, url) {
         active: true,
         mfaEnabled: false,
         mfaSecret: null,
+        mfaRecoveryCodes: [],
         mfaLastStep: 0,
         lastLoginAt: null,
         aiMonthlyTokenLimit: null,
@@ -3166,7 +3175,15 @@ async function handleApi(req, res, url) {
       const matchedStep = mfaSecret
         ? verifyTotp(mfaSecret, code, { lastStep: found.mfaLastStep || 0, enforceReplay: true })
         : null;
-      if (matchedStep === null) {
+      let recoveryCodeUsed = false;
+      if (matchedStep === null && found.mfaEnabled === true) {
+        const consumed = consumeRecoveryCode(found.mfaRecoveryCodes || [], code);
+        if (consumed.ok) {
+          found.mfaRecoveryCodes = consumed.records;
+          recoveryCodeUsed = true;
+        }
+      }
+      if (matchedStep === null && !recoveryCodeUsed) {
         challenge.attempts += 1;
         recordSecurityEvent("auth.login.mfa_failed", {
           req,
@@ -3178,15 +3195,17 @@ async function handleApi(req, res, url) {
         return json(res, 401, { error: "Invalid code" });
       }
       mfaChallenges.delete(key);
-      found.mfaLastStep = matchedStep;
+      if (matchedStep !== null) found.mfaLastStep = matchedStep;
       found.lastLoginAt = Date.now();
       found.updatedAt = Date.now();
       saveUsers();
       if (challenge.rateKey) loginAttempts.delete(challenge.rateKey);
       startWebSession(req, res, found);
-      auditAction(found, "auth.login", null, found.id, { mfa: true }, req);
+      auditAction(found, "auth.login", null, found.id, recoveryCodeUsed ? { mfa: true, recoveryCode: true } : { mfa: true }, req);
       recordSecurityEvent("auth.login.mfa_success", { req, userId: found.id, username: found.username });
-      recordSecurityEvent("auth.login.success", { req, userId: found.id, username: found.username, detail: { mfa: true } });
+      const loginDetail = { mfa: true };
+      if (recoveryCodeUsed) loginDetail.recoveryCode = true;
+      recordSecurityEvent("auth.login.success", { req, userId: found.id, username: found.username, detail: loginDetail });
       return json(res, 200, { user: authUserSummary(found) });
     }
     if (action === "logout" && method === "POST") {
@@ -3227,11 +3246,18 @@ async function handleApi(req, res, url) {
         current.mfaSecret = secretVault.encrypt(base32Encode(decoded));
         current.mfaEnabled = true;
         current.mfaLastStep = matched;
+        const recoveryCodes = generateRecoveryCodes(10);
+        current.mfaRecoveryCodes = hashRecoveryCodes(recoveryCodes);
         current.updatedAt = Date.now();
         if (MULTI_USER) saveUsers();
-        auditAction(current, "auth.mfa.enable", null, current.id, null, req);
-        recordSecurityEvent("auth.mfa.enabled", { req, userId: current.id, username: current.username });
-        return json(res, 200, { user: authUserSummary(current) });
+        auditAction(current, "auth.mfa.enable", null, current.id, { recoveryCodes: recoveryCodes.length }, req);
+        recordSecurityEvent("auth.mfa.enabled", {
+          req,
+          userId: current.id,
+          username: current.username,
+          detail: { recoveryCodesGenerated: recoveryCodes.length },
+        });
+        return json(res, 200, { user: authUserSummary(current), recoveryCodes });
       }
       // disable
       if (current.mfaEnabled !== true || !current.mfaSecret) {
@@ -3267,6 +3293,7 @@ async function handleApi(req, res, url) {
       current.mfaSecret = null;
       current.mfaEnabled = false;
       current.mfaLastStep = 0;
+      current.mfaRecoveryCodes = [];
       current.updatedAt = Date.now();
       clearChallengesForUser(current.id);
       if (MULTI_USER) saveUsers();
@@ -3316,6 +3343,7 @@ async function handleApi(req, res, url) {
         active: true,
         mfaEnabled: false,
         mfaSecret: null,
+        mfaRecoveryCodes: [],
         mfaLastStep: 0,
         lastLoginAt: null,
         aiMonthlyTokenLimit: null,
@@ -3370,6 +3398,7 @@ async function handleApi(req, res, url) {
           target.mfaSecret = null;
           target.mfaEnabled = false;
           target.mfaLastStep = 0;
+          target.mfaRecoveryCodes = [];
           clearChallengesForUser(target.id);
           resetMfa = true;
           revokeSessions = true;

@@ -524,3 +524,17 @@ Remaining gaps and verification limits:
 - PostgreSQL and `psql` are not installed on this Windows host. The schema was NOT applied, no inserts/constraints/indexes were exercised by a database engine, and no real-data count/rollback verification was run. This is design/export verification only, not a FAZ 03 PASS.
 - The Aether runtime still reads/writes JSON files; no PostgreSQL storage adapter, connection pool, transaction layer or cutover exists. Zero-dependency policy leaves the PostgreSQL driver strategy as an open decision.
 - Audit hash chain/tamper evidence, external audit sink, snapshot/baseline blob storage, multi-instance locking and shared event/dedup state remain unimplemented.
+
+## v0.2 single-use MFA recovery codes update (2026-12-19, root agent)
+
+- Added `src/auth/recovery-codes.mjs`: 10 recovery codes (50-bit, 5-5 groups, unambiguous alphabet excluding I/O/0/1), generated with `crypto.randomInt`; each stored as a per-code 16-byte salt plus scrypt (N=16384, r=8, p=1) derived hash. Plaintext codes are returned only once in the `POST /api/auth/mfa/enable` response and never stored, logged or written to audit/security events (only counts are recorded).
+- `POST /api/auth/login/mfa` verifies TOTP first; only when TOTP fails does it try a recovery code. A matched code is atomically marked `usedAt` before saving, so replay of the same code fails after a successful login. Recovery acceptance keeps `mfaLastStep` unchanged, records `recoveryCode: true` in the login audit and security event, and updates `lastLoginAt`.
+- Recovery code records are cleared on MFA disable and admin MFA reset; user summaries expose only `mfaRecoveryCodesRemaining`, never salts or hashes. Existing MFA users without stored codes get an empty list and must disable/re-enable MFA to obtain codes.
+- UI: Settings shows the codes once after activation with a warning to store them safely and displays remaining count; login MFA input accepts a 6-digit TOTP code or `XXXXX-XXXXX` recovery code (case, spaces and hyphen tolerant) and the recovery panel is cleared on logout, disable and new setup.
+
+Tests executed after this update:
+
+- `tests/test-v02-recovery-codes.mjs`: 4/4 (module format/hash/consume checks, enable stores hashes and returns 10 codes once, challenge login accepts code once and rejects replay, disable clears codes).
+- `tests/test-v02-mfa-vault-api.mjs`: 5/5; `tests/test-localization-az.mjs`: 7/7; `data/test-optionc-api.mjs`: 28/28; browser `data/test-optionc-ui.mjs`: 50/50.
+
+Remaining gaps: no endpoint to regenerate codes without disabling MFA, recovery codes cannot disable MFA or perform step-up, codes are not rate-limited differently from TOTP attempts (shared challenge attempt counter applies), no Argon2id, no recovery-code management/regeneration UI, existing MFA users need re-enrollment.

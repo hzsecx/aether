@@ -198,3 +198,9 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 - Added target PostgreSQL schema (`deploy/postgres/schema.sql`), migration design (`docs/audit/POSTGRESQL_DESIGN.md`), operator runbook (`deploy/postgres/README.md`) and zero-dependency JSON-to-SQL exporter (`tools/postgres-export.mjs`, CLI supports `--data`, `--out`, `--with-schema`). Tests: `tests/test-v02-postgres-export.mjs` 5/5.
 - Runtime storage is still JSON; no PostgreSQL driver/storage adapter or cutover. Schema execution/psql verification blocked on this host.
 - Remaining gaps: Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live PostgreSQL migration dry run.
+
+## v0.2 MFA recovery codes update (2026-12-19)
+
+- Added single-use MFA recovery codes (`src/auth/recovery-codes.mjs`): 10 codes generated and shown once on MFA enable, stored as salted scrypt hashes, accepted at the login challenge step, replay-protected, remaining count exposed in user summaries, cleared on MFA disable/admin reset. UI displays codes once and supports recovery-code entry at login.
+- Tests: `tests/test-v02-recovery-codes.mjs` 4/4, `tests/test-v02-mfa-vault-api.mjs` 5/5, `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, browser `data/test-optionc-ui.mjs` 50/50.
+- Remaining gaps: no regenerate endpoint/UI, existing MFA users must re-enroll, recovery codes cannot disable MFA or perform step-up, Argon2id, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live PostgreSQL migration dry run.

@@ -202,3 +202,11 @@ Not verified or not claimed:
 - Added `deploy/postgres/README.md` runbook and `docs/audit/POSTGRESQL_DESIGN.md`. Server code and JSON stores were not changed.
 - Added `tests/test-v02-postgres-export.mjs` (5 checks). `data/gh-push.mjs` now includes the `tools` directory.
 - Limits: exporter/SQL not executed on PostgreSQL; no storage adapter, query layer or runtime cutover; `raw jsonb` columns retain source documents for fidelity.
+
+## v0.2 MFA recovery codes update (2026-12-19)
+
+- Added `src/auth/recovery-codes.mjs`: `generateRecoveryCodes`, `normalizeRecoveryCode`, `hashRecoveryCodes`, `consumeRecoveryCode`, `countUnusedRecoveryCodes`; salted scrypt hashes, constant-time comparison, single-use `usedAt` marking.
+- `server.mjs`: user defaults/migration add `mfaRecoveryCodes`; `authUserSummary` exposes `mfaRecoveryCodesRemaining`; MFA enable generates and stores hashes and returns plaintext codes once; challenge login falls back to recovery code and records `recoveryCode: true`; disable and admin MFA reset clear records; new users initialize an empty list.
+- Frontend: `public/index.html` MFA login accepts recovery code input and adds `#mfa-recovery-box`; `public/app.js` validates both formats, displays codes once after activation, shows remaining count, and clears the panel on disable/setup/logout; `public/styles/views.css` styles `.mfa-recovery-codes`.
+- Added `tests/test-v02-recovery-codes.mjs` (4 checks).
+- Limits: no code regeneration endpoint/UI; existing MFA users must re-enroll; recovery codes are not accepted for MFA disable or step-up; no Argon2id.
