@@ -222,3 +222,9 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - `POST /api/sessions/:id/prompt` in multi-user mode can return HTTP 402 `{error:"AI usage budget exceeded", reason:"tokens", reservedTokens, usage}` when in-flight token reservations plus recorded monthly usage reach the user's token limit. Existing exceeded-usage 402 payload is unchanged.
 - Reservations use `AETHER_PROMPT_RESERVATION_TOKENS` (default 1000) and expire after `AETHER_PROMPT_RESERVATION_TTL_MS` (default 1800000 ms). They are released on prompt completion, prompt error or synchronous RPC failure.
 - Source module (not a route): `src/gateway/budget-reservations.mjs`.
+
+## v0.2 container isolation policy additions (2026-12-19)
+
+- `GET /api/runtime/status` `runtimeIsolation` keeps existing fields and adds `containerConfigured`; `containerImplemented` is now `true` because the container driver exists. `secureForProduction` is true only for `isolation: "container"` with `AETHER_ACP_CONTAINER_IMAGE` configured.
+- `AETHER_RUNTIME_ISOLATION=container` without `AETHER_ACP_CONTAINER_IMAGE` fails boot with a configuration error. Production multi-user with process isolation still fails boot.
+- Source module (not a route): `src/runtime/container-driver.mjs`.

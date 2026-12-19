@@ -63,17 +63,34 @@ test("runtime policy allows development process mode", () => {
   assert.equal(policy.isolation, "process");
   assert.equal(policy.secureForProduction, false);
   assert.doesNotThrow(() => assertRuntimePolicy({ multiUser: true, env: {} }));
-  assert.equal(assertRuntimePolicy({ multiUser: false, env: { AETHER_RUNTIME_ISOLATION: "container" } }).isolation, "container");
+  assert.equal(
+    assertRuntimePolicy({
+      multiUser: false,
+      env: { AETHER_RUNTIME_ISOLATION: "container", AETHER_ACP_CONTAINER_IMAGE: "aether-jcode:test" },
+    }).isolation,
+    "container",
+  );
 });
 
-test("runtime policy fails closed for production multi-user and unimplemented container mode", () => {
+test("runtime policy fails closed for production multi-user and container mode requires an image", () => {
   assert.equal(getRuntimePolicy({ AETHER_PRODUCTION: "1" }).requiresContainer, true);
   assert.throws(() => assertRuntimePolicy({ multiUser: true, env: { NODE_ENV: "production" } }), /container isolation/i);
   assert.throws(() => assertRuntimePolicy({ multiUser: true, env: { AETHER_ENFORCE_ISOLATION: "1" } }), /container isolation/i);
   assert.throws(
     () => assertRuntimePolicy({ multiUser: true, env: { AETHER_RUNTIME_ISOLATION: "container" } }),
-    /not implemented/i,
+    /AETHER_ACP_CONTAINER_IMAGE/i,
   );
+  const containerEnv = {
+    NODE_ENV: "production",
+    AETHER_RUNTIME_ISOLATION: "container",
+    AETHER_ACP_CONTAINER_IMAGE: "aether-jcode:test",
+  };
+  const policy = getRuntimePolicy(containerEnv);
+  assert.equal(policy.containerImplemented, true);
+  assert.equal(policy.containerConfigured, true);
+  assert.equal(policy.secureForProduction, true);
+  assert.equal(policy.requiresContainer, false);
+  assert.equal(assertRuntimePolicy({ multiUser: true, env: containerEnv }).isolation, "container");
 });
 
 console.log(`\nruntime-policy: ${passed} checks passed`);

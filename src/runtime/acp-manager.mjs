@@ -87,6 +87,7 @@ export function createAcpManager({
   onNotification = () => {},
   onExit = () => {},
   onProtocolError = () => {},
+  containerDriver = null,
   logger = console,
   requestTimeoutMs = null,
   promptTimeoutMs = null,
@@ -148,6 +149,14 @@ export function createAcpManager({
     if (runtimes.get(runtime.key) === runtime) runtimes.delete(runtime.key);
     if (defaultRuntime === runtime) defaultRuntime = null;
     unbindRuntimeSessions(runtime);
+    if (containerDriver && runtime.containerName) {
+      try {
+        containerDriver.cleanup(runtime.containerName);
+      } catch {
+        /* best-effort container cleanup */
+      }
+      runtime.containerName = null;
+    }
   }
 
   function rejectPending(runtime, err) {
@@ -252,13 +261,30 @@ export function createAcpManager({
     const baseArgs = Array.isArray(jcodeArgs)
       ? jcodeArgs
       : ["--no-update", ...(allowSelfDev ? [] : ["--no-selfdev"]), "acp"];
-    const acpArgs = [...baseArgs, "-C", runtime.cwd];
     const acpEnv = buildRuntimeEnv(baseEnv, { jcodeHome: runtime.jcodeHome, telemetryOptIn });
-    const child = spawn(jcodeBin, acpArgs, {
-      cwd: runtime.cwd,
-      stdio: ["pipe", "pipe", "pipe"],
-      env: acpEnv,
-    });
+    let child;
+    if (containerDriver) {
+      const spec = containerDriver.spawnSpec({
+        workspaceDir: runtime.cwd,
+        jcodeHome: runtime.jcodeHome,
+        jcodeArgs: baseArgs,
+        runtimeEnv: acpEnv,
+        runtimeId: runtime.id,
+      });
+      runtime.containerName = spec.containerName;
+      child = spawn(spec.command, spec.args, {
+        cwd: spec.cwd,
+        stdio: ["pipe", "pipe", "pipe"],
+        env: spec.env,
+      });
+    } else {
+      const acpArgs = [...baseArgs, "-C", runtime.cwd];
+      child = spawn(jcodeBin, acpArgs, {
+        cwd: runtime.cwd,
+        stdio: ["pipe", "pipe", "pipe"],
+        env: acpEnv,
+      });
+    }
     runtime.child = child;
     child.stdin.on("error", () => {});
     if (!process.env.AETHER_DEBUG) child.stderr.on("data", () => {});
@@ -492,6 +518,14 @@ export function createAcpManager({
         runtime.child?.kill();
       } catch {
         /* ignore */
+      }
+      if (containerDriver && runtime.containerName) {
+        try {
+          containerDriver.cleanup(runtime.containerName);
+        } catch {
+          /* best-effort container cleanup */
+        }
+        runtime.containerName = null;
       }
     }
     runtimes.clear();

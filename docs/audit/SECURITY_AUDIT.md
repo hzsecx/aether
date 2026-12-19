@@ -483,3 +483,26 @@ Remaining gaps:
 - The reservation amount is a fixed configurable token estimate, not a real prompt/output token count; a single long prompt can still exceed the remaining budget beyond the reservation. No cost reservation is made when `aiMonthlyCostLimit` is active because token-to-cost estimation is unreliable without a tokenizer and model pricing.
 - No per-user concurrent prompt limit or queue was added; reservations only prevent a batch of concurrent prompts from all passing when reserved tokens already cover the remaining token budget.
 - Concurrency behavior was unit-tested at the reservation module level; a live concurrent prompt test against a real provider was not run (no provider streaming test in this environment). In-memory reservations reset on server restart.
+
+## v0.2 container isolation driver update (2026-12-19, root agent)
+
+S-01 and S-03 are advanced at the code/driver level, but remain open until verified on a real Linux container host:
+
+- Added `src/runtime/container-driver.mjs` (zero dependencies plus existing terminal-runtime CLI env helper): builds a locked-down `docker`/`podman run` invocation for Jcode ACP with `--rm`, `--interactive`, `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--network none` (or explicit `bridge`), `--pull never` (or `missing`), non-root `--user`, memory/cpu/pids limits, `/tmp` tmpfs `noexec,nosuid`, workspace mounted at `/workspace:rw`, isolated `JCODE_HOME` mounted at `/jcode-home:rw`, and an image-provided `jcode` binary path. Provider/JCODE env keys are passed by name only (`--env KEY`) so values never appear in the host process argument list; host PATH/HOME/system keys are excluded from container env; denied Aether/GitHub/database secrets are never in the container env.
+- Runtime policy now reports `containerImplemented: true` and `containerConfigured`; `AETHER_RUNTIME_ISOLATION=container` requires `AETHER_ACP_CONTAINER_IMAGE` and otherwise fails closed at boot. Production multi-user still requires container isolation (`AETHER_RUNTIME_ISOLATION=process` remains refused in production).
+- `src/runtime/acp-manager.mjs` accepts an optional `containerDriver`; when present, every runtime spawn goes through the driver and `cleanupRuntime`/`stopAll` call `driver.cleanup(containerName)` (`docker/podman rm -f`) in addition to killing the client child process.
+- `deploy/aether.env.example` documents the container runtime, image, network, pull and resource settings.
+
+Tests run after this update:
+
+- `tests/test-v02-container-driver.mjs`: 5/5 (config clamping, sandbox flags/mounts/env-name secret isolation, invalid input rejection, spawn/probe/cleanup with mocked CLI, ACP manager spawn/cleanup integration with the mock ACP fixture)
+- `tests/test-v02-runtime-policy.mjs`: 4/4 (updated for image requirement and container policy fields)
+- `tests/test-v02-acp-manager.mjs`: 9/9
+- `tests/test-v02-filesystem-api.mjs`: 9/9
+
+Remaining gaps and verification limits:
+
+- No live Docker or Podman exists on this Windows host, so actual container execution, mount permissions, UID mapping, image contents, network reachability and cleanup were NOT verified. All container tests use mocked CLI or a fake driver. S-01 and S-03 stay open until a Linux rootless Podman/Docker deployment test passes.
+- No hardened image is built or pinned in this repository; the operator must provide an image containing `jcode` and review its supply chain (digest pinning, scanning). `--pull=never` prevents silent pulls.
+- With `--network none` the agent cannot reach remote model providers unless an egress proxy/sidecar is added; setting `bridge` restores provider access but weakens network isolation. No egress allowlist/proxy was implemented.
+- Default engine seccomp profile is used; no custom seccomp/AppArmor/SELinux profile, cgroup v2 delegation check or container escape test was added. `--env KEY` inheritance assumes Docker/Podman CLI passes the value from its environment without exposing it in args.

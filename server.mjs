@@ -27,6 +27,7 @@ import {
   isSseEventAllowed,
 } from "./src/gateway/sse-events.mjs";
 import { createBudgetReservations } from "./src/gateway/budget-reservations.mjs";
+import { createContainerDriver } from "./src/runtime/container-driver.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -911,6 +912,7 @@ const acpManager = createAcpManager({
   baseEnv: process.env,
   allowSelfDev,
   telemetryOptIn,
+  containerDriver: getRuntimePolicy(process.env).isolation === "container" ? createContainerDriver({ env: process.env }) : null,
   onNotification: handleAcpNotification,
   onExit: handleAcpExit,
   onProtocolError: (err) => {

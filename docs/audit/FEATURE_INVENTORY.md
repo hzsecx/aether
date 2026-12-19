@@ -186,3 +186,9 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 - In-flight token reservations for users with monthly AI token/cost limits (`src/gateway/budget-reservations.mjs`), 402 when actual plus reserved tokens cover the token limit, release on prompt completion/error, TTL and entry caps, configurable via `AETHER_PROMPT_RESERVATION_TOKENS` / `AETHER_PROMPT_RESERVATION_TTL_MS`.
 - Tests: `tests/test-v02-budget-reservations.mjs` 3/3, API regressions `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41.
 - Remaining gaps: fixed estimate, no cost reservation, no concurrency queue, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI.
+
+## v0.2 container isolation driver update (2026-12-19)
+
+- Jcode ACP runtimes can now be launched through a rootless Docker/Podman driver (`src/runtime/container-driver.mjs`) with read-only rootfs, dropped capabilities, no-new-privileges, non-root user, resource limits, workspace and isolated JCODE_HOME mounts, env-by-name secret passing and container cleanup on exit/stop. Runtime policy requires `AETHER_ACP_CONTAINER_IMAGE` and reports `containerConfigured`.
+- Tests: `tests/test-v02-container-driver.mjs` 5/5 (mock CLI and mock ACP), `tests/test-v02-runtime-policy.mjs` 4/4, `tests/test-v02-acp-manager.mjs` 9/9.
+- Not verified: live Linux Docker/Podman execution, image contents/digest, egress proxy for `--network none`, custom seccomp/AppArmor. Remaining gaps: PostgreSQL migration, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI.

@@ -185,3 +185,12 @@ Not verified or not claimed:
 - `server.mjs` defines `PROMPT_RESERVATION_TOKENS` (default 1000), `PROMPT_RESERVATION_TTL_MS` (default 30 minutes) and `budgetReservations`; the prompt route rejects with 402 when `totalTokens + reservedTokens >= aiMonthlyTokenLimit`, reserves tokens for users with active token/cost limits, and releases on `.then`, `.catch` and synchronous `rpc()` failure.
 - Added `tests/test-v02-budget-reservations.mjs` (3 checks).
 - Limits: fixed estimate, no cost reservation, no concurrency limit/queue, in-memory state resets on restart.
+
+## v0.2 container isolation driver update (2026-12-19)
+
+- Added `src/runtime/container-driver.mjs`: `getContainerDriverConfig`, `buildContainerArgs`, `buildContainerCliEnv`, `containerEnvKeys`, `createContainerDriver` (spawnSpec/spawnAcp/probe/cleanup/containerNames). Uses `buildCliEnv` from `terminal-runtime.mjs`; no new npm dependencies.
+- `src/runtime/runtime-policy.mjs` imports `getContainerDriverConfig`, reports `containerImplemented: true` and `containerConfigured`, requires `AETHER_ACP_CONTAINER_IMAGE` when `AETHER_RUNTIME_ISOLATION=container`, and keeps `requiresContainer` fail-closed in production multi-user.
+- `src/runtime/acp-manager.mjs` accepts `containerDriver`, uses `driver.spawnSpec` + `spawn` in container mode (instead of direct `jcode` spawn), tracks `runtime.containerName`, and calls `driver.cleanup(name)` from `cleanupRuntime` and `stopAll`.
+- `server.mjs` creates the driver when runtime policy isolation is `container` and passes it to `createAcpManager`.
+- Added `tests/test-v02-container-driver.mjs` (5 checks). `tests/test-v02-runtime-policy.mjs` updated (4 checks).
+- Limits: live Docker/Podman execution and image contents unverified on Windows; default seccomp profile; no egress proxy; `bridge` weakens network isolation.

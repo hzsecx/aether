@@ -139,3 +139,8 @@ Risks and gaps:
 ## v0.2 budget reservation dependency update (2026-12-19)
 
 - `src/gateway/budget-reservations.mjs` uses only `node:crypto.randomUUID` and `Map`; no npm packages or external services were added. Reservation state is in memory and resets on restart.
+
+## v0.2 container driver dependency update (2026-12-19)
+
+- `src/runtime/container-driver.mjs` uses Node built-ins (`node:crypto`, `node:fs`, `node:path`, `node:child_process`) plus the existing `buildCliEnv` helper from `terminal-runtime.mjs`; no npm packages were added.
+- Container isolation introduces an operator-provided image dependency that must include the `jcode` binary. The repository does not build or pin that image yet; use `--pull=never` (default) and digest pinning/scanning in deployment. Live Docker/Podman execution is blocked on this Windows host.

@@ -389,3 +389,16 @@ Tests executed after this update:
 - `tests/test-localization-az.mjs`: 7/7
 
 Remaining gaps: fixed token estimate is not a real tokenizer, no cost reservation, no per-user prompt concurrency limit, no live concurrent provider test, reservations are in-memory only, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.
+
+## Container isolation driver verification addendum (2026-12-19, root agent)
+
+Implemented `src/runtime/container-driver.mjs` and wired it into `acp-manager.mjs` and `runtime-policy.mjs`: hardened docker/podman arguments, per-runtime workspace/JCODE_HOME mounts, env-by-name secret passing, image requirement fail-closed, container cleanup on runtime failure/stopAll, and documented env settings. Container execution remains unverified on this Windows host (no Docker/Podman).
+
+Tests executed after this update:
+
+- `tests/test-v02-container-driver.mjs`: 5/5 (mock CLI + mock ACP integration)
+- `tests/test-v02-runtime-policy.mjs`: 4/4
+- `tests/test-v02-acp-manager.mjs`: 9/9
+- `tests/test-v02-filesystem-api.mjs`: 9/9
+
+Blocked/remaining: live Linux rootless container run and escape/cleanup verification, image build/digest pinning, egress proxy for `--network none`, custom seccomp/AppArmor profile, PostgreSQL migration, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.
