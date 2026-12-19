@@ -239,3 +239,9 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - `POST /api/auth/mfa/enable` response adds `recoveryCodes: string[]` (10 plaintext `XXXXX-XXXXX` single-use codes, returned once) and `user.mfaRecoveryCodesRemaining: 10`. Codes are not logged or stored in plaintext.
 - `POST /api/auth/login/mfa` accepts either a 6-digit TOTP code or a recovery code in `code` (case, spaces and hyphens tolerant). Recovery logins return `200` with `user.mfaRecoveryCodesRemaining` decremented; wrong or already-used codes return `401 { error: "Invalid code" }` and count against the existing challenge attempt limit.
 - All user summaries from auth endpoints add `mfaRecoveryCodesRemaining` (additive; existing fields and contracts unchanged). MFA disable and admin MFA reset clear stored recovery codes.
+
+## v0.2 admin MFA enforcement API additions (2026-12-19)
+
+- `GET /api/auth/status` adds `adminMfaRequired: boolean` (`false` in legacy; in multi-user it follows `AETHER_REQUIRE_ADMIN_MFA` or production default).
+- Guarded privileged requests from an authenticated admin with `mfaEnabled: false` return `403 { error: "Admin MFA is required", code: "ADMIN_MFA_REQUIRED" }`: `/api/users*`, `/api/audit*`, `/api/admin/*`, `/api/security/*`, `/api/system/*`, `/api/github/*`, `/api/runtime/status`, `GET /api/usage`, non-GET `/api/projects*` and `/api/tasks*`, `/api/change-requests/:id/approve|reject|push`. Non-admin users keep `403 { error: "admin required" }`.
+- `/api/auth/mfa/setup` and `/api/auth/mfa/enable` remain usable for the admin to enroll; MFA-enabled admins and non-admin workspace routes keep existing contracts.

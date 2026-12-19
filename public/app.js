@@ -1346,6 +1346,7 @@ const SERVER_ERROR_AZ = {
   "Invalid password": "Yanlış şifrə",
   "Invalid password or code": "Yanlış şifrə və ya kod",
   "Invalid code": "Yanlış kod",
+  "Admin MFA is required": "İdarəçi hesabı üçün ikiaddımlı doğrulama tələb olunur. Tənzimləmələr → Hesab bölməsində MFA-nı aktivləşdirin.",
   "Invalid secret": "Yanlış sirr",
   "Invalid state": "Yanlış vəziyyət",
   "Invalid role": "Yanlış rol",

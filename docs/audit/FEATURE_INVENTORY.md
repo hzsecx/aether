@@ -204,3 +204,9 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 - Added single-use MFA recovery codes (`src/auth/recovery-codes.mjs`): 10 codes generated and shown once on MFA enable, stored as salted scrypt hashes, accepted at the login challenge step, replay-protected, remaining count exposed in user summaries, cleared on MFA disable/admin reset. UI displays codes once and supports recovery-code entry at login.
 - Tests: `tests/test-v02-recovery-codes.mjs` 4/4, `tests/test-v02-mfa-vault-api.mjs` 5/5, `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, browser `data/test-optionc-ui.mjs` 50/50.
 - Remaining gaps: no regenerate endpoint/UI, existing MFA users must re-enroll, recovery codes cannot disable MFA or perform step-up, Argon2id, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live PostgreSQL migration dry run.
+
+## v0.2 admin MFA enforcement update (2026-12-19)
+
+- Added admin MFA enforcement (`src/auth/admin-mfa.mjs`) for privileged admin endpoints. Enabled by default in production multi-user mode or via `AETHER_REQUIRE_ADMIN_MFA=1`; override with `0`. Legacy mode unaffected; admins can still access MFA setup/enable and ordinary workspace routes while blocked.
+- `GET /api/auth/status` exposes `adminMfaRequired`; new backend error is localized. Tests: `tests/test-v02-admin-mfa.mjs` 3/3, `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `data/test-deploy-modes.mjs` 11/11, `tests/test-v02-auth-hardening.mjs` 4/4.
+- Remaining gaps: path-based enforcement instead of central RBAC; no forced first-run enrollment wizard/grace; admins may disable own MFA; step-up authentication, Argon2id, WebAuthn, password reset, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live container/PostgreSQL verification.

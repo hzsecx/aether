@@ -210,3 +210,10 @@ Not verified or not claimed:
 - Frontend: `public/index.html` MFA login accepts recovery code input and adds `#mfa-recovery-box`; `public/app.js` validates both formats, displays codes once after activation, shows remaining count, and clears the panel on disable/setup/logout; `public/styles/views.css` styles `.mfa-recovery-codes`.
 - Added `tests/test-v02-recovery-codes.mjs` (4 checks).
 - Limits: no code regeneration endpoint/UI; existing MFA users must re-enroll; recovery codes are not accepted for MFA disable or step-up; no Argon2id.
+
+## v0.2 admin MFA enforcement update (2026-12-19)
+
+- Added `src/auth/admin-mfa.mjs` with `isAdminMfaRequired`, `isAdminMfaBlocked` and `isAdminMfaGuardedRequest` (privileged path matrix).
+- `server.mjs`: imports the policy; after authentication gates guarded requests for admins without MFA with `403 ADMIN_MFA_REQUIRED`; `GET /api/auth/status` adds `adminMfaRequired`; `public/app.js` adds Azerbaijani translation for the error; `deploy/aether.env.example` documents `AETHER_REQUIRE_ADMIN_MFA`.
+- Added `tests/test-v02-admin-mfa.mjs` (3 checks).
+- Limits: route-path policy rather than centralized authorization engine; no step-up; no enrollment wizard/grace period.

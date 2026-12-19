@@ -423,3 +423,14 @@ Tests executed after this update:
 - Regressions: `tests/test-v02-mfa-vault-api.mjs` 5/5, `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, browser `data/test-optionc-ui.mjs` 50/50.
 
 Blocked/remaining: no regenerate/management UI; existing MFA users must re-enroll; recovery codes not accepted for disable/step-up; Argon2id, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## Admin MFA enforcement addendum (2026-12-19, root agent)
+
+Added admin MFA enforcement for privileged admin endpoints (`src/auth/admin-mfa.mjs`, `AETHER_REQUIRE_ADMIN_MFA` with production default, `GET /api/auth/status` `adminMfaRequired`, Azerbaijani error mapping).
+
+Tests executed after this update:
+
+- `tests/test-v02-admin-mfa.mjs`: 3/3
+- Regressions: `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `data/test-deploy-modes.mjs` 11/11, `tests/test-v02-auth-hardening.mjs` 4/4.
+
+Blocked/remaining: path-based admin MFA gate, no first-run enrollment wizard/grace, step-up authentication, Argon2id, WebAuthn, password reset, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

@@ -34,6 +34,7 @@ import {
   generateRecoveryCodes,
   hashRecoveryCodes,
 } from "./src/auth/recovery-codes.mjs";
+import { isAdminMfaBlocked, isAdminMfaGuardedRequest, isAdminMfaRequired } from "./src/auth/admin-mfa.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -3030,6 +3031,7 @@ async function handleApi(req, res, url) {
           multiUser: false,
           authenticated: true,
           needsSetup: false,
+          adminMfaRequired: false,
           user: authUserSummary(localUser()),
           system: systemPublic,
         });
@@ -3039,6 +3041,7 @@ async function handleApi(req, res, url) {
         multiUser: true,
         authenticated: Boolean(current),
         needsSetup: users.length === 0,
+        adminMfaRequired: isAdminMfaRequired(process.env),
         user: current ? authUserSummary(current) : null,
         system: systemPublic,
       });
@@ -3308,6 +3311,12 @@ async function handleApi(req, res, url) {
   if (!user) return json(res, 401, { error: "authentication required" });
   const isAdmin = user.role === "admin";
   const adminDenied = () => json(res, 403, { error: "admin required" });
+  if (
+    isAdminMfaBlocked(user, process.env, { multiUser: MULTI_USER }) &&
+    isAdminMfaGuardedRequest(method, url.pathname)
+  ) {
+    return json(res, 403, { error: "Admin MFA is required", code: "ADMIN_MFA_REQUIRED" });
+  }
   const canAccessSession = (id) => {
     if (!MULTI_USER || isAdmin) return true;
     const meta = sessionsMeta.find((s) => s.id === id);

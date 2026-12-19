@@ -538,3 +538,17 @@ Tests executed after this update:
 - `tests/test-v02-mfa-vault-api.mjs`: 5/5; `tests/test-localization-az.mjs`: 7/7; `data/test-optionc-api.mjs`: 28/28; browser `data/test-optionc-ui.mjs`: 50/50.
 
 Remaining gaps: no endpoint to regenerate codes without disabling MFA, recovery codes cannot disable MFA or perform step-up, codes are not rate-limited differently from TOTP attempts (shared challenge attempt counter applies), no Argon2id, no recovery-code management/regeneration UI, existing MFA users need re-enrollment.
+
+## v0.2 admin MFA enforcement update (2026-12-19, root agent)
+
+- Added `src/auth/admin-mfa.mjs`: `AETHER_REQUIRE_ADMIN_MFA` explicit override (`1/true/on/yes` or `0` to disable); when unset it defaults to enabled in production (`NODE_ENV=production` or `AETHER_PRODUCTION=1`) for multi-user mode only. Legacy mode is never blocked.
+- `server.mjs` request gate: an authenticated admin without MFA (`mfaEnabled !== true`) receives `403 { error: "Admin MFA is required", code: "ADMIN_MFA_REQUIRED" }` for guarded routes: `/api/users`, `/api/audit`, `/api/admin/*`, `/api/security/*`, `/api/system/*`, `/api/github/*`, `/api/runtime/status`, global `GET /api/usage`, non-GET `/api/projects*` and `/api/tasks*`, and change-request `approve`/`reject`/`push`. Non-admin roles still receive `"admin required"`. Auth MFA setup/enable routes remain reachable so an admin can enroll; project/task lists and own workspace/usage/notification routes remain available.
+- `GET /api/auth/status` exposes additive `adminMfaRequired` boolean. Frontend maps the new backend error to Azerbaijani; localization test dynamically confirms 83 backend errors / 103 map entries.
+- `deploy/aether.env.example` documents the flag and production default.
+
+Tests executed after this update:
+
+- `tests/test-v02-admin-mfa.mjs`: 3/3 (policy defaults/override and guard path matrix; live API block until MFA enabled, access after enable, developer non-admin contract).
+- `tests/test-localization-az.mjs`: 7/7; `data/test-optionc-api.mjs`: 28/28; `data/test-multiuser-api.mjs`: 41/41; `data/test-deploy-modes.mjs`: 11/11; `tests/test-v02-auth-hardening.mjs`: 4/4.
+
+Remaining gaps: enforcement is path-based, not a central authorization policy engine; admins can still disable their own MFA (then privileged routes block again); there is no forced first-run enrollment screen or grace period; sensitive-operation step-up, Argon2id, WebAuthn, password reset self-service remain unimplemented.
