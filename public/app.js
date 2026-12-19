@@ -1374,6 +1374,7 @@ const SERVER_ERROR_AZ = {
   "request body too large": "Sorğu məzmunu çox böyükdür",
   "MFA is not available in legacy mode": "MFA köhnə rejimdə əlçatan deyil",
   "MFA is not enabled": "MFA aktiv deyil",
+  "Step-up authentication required": "Təkrar doğrulama tələb olunur",
   "MFA secret encryption is not configured": "MFA sirrinin şifrələnməsi konfiqurasiya edilməyib",
   "file too large": "Fayl çox böyükdür",
   "File is too large": "Fayl çox böyükdür",
@@ -1529,6 +1530,7 @@ function eventTypeLabel(type) {
   if (v.startsWith("auth.logout")) return "Çıxış";
   if (v.startsWith("auth.mfa")) return "MFA";
   if (v.startsWith("auth.password")) return "Şifrə dəyişikliyi";
+  if (v.startsWith("auth.step_up")) return "Təkrar doğrulama";
   if (v.startsWith("security.session")) return "Təhlükəsizlik sessiyası";
   if (v.startsWith("workspace.")) return "İş sahəsi";
   if (v.startsWith("change.")) return "Dəyişiklik";
@@ -1555,6 +1557,7 @@ function auditActionLabel(action) {
     "auth.mfa.enable": "MFA aktiv edildi", "auth.mfa.recovery_regenerate": "Bərpa kodları yeniləndi", "auth.setup": "Hesab qurulması",
     "auth.password.change": "Şifrə dəyişdirildi",
     "auth.password.rehash": "Şifrə hash-i yeniləndi",
+    "auth.step_up": "Təkrar doğrulama",
     "change.approve": "Dəyişiklik təsdiqləndi", "change.push": "Dəyişiklik göndərildi",
     "change.push_failed": "Dəyişiklik göndərilmədi", "change.reject": "Dəyişiklik rədd edildi",
     "change.validation_failed": "Dəyişiklik yoxlamadan keçmədi",
@@ -1601,13 +1604,83 @@ function terminalReasonLabel(reason) {
 // ---------------------------------------------------------------------------
 // API calls
 // ---------------------------------------------------------------------------
-async function api(path, options = {}) {
+let stepUpPromise = null;
+function promptStepUp() {
+  if (stepUpPromise) return stepUpPromise;
+  stepUpPromise = new Promise((resolve) => {
+    const modal = $("#stepup-modal");
+    const form = $("#stepup-form");
+    const passwordInput = $("#stepup-password");
+    const codeInput = $("#stepup-code");
+    const errorBox = $("#stepup-error");
+    const submitBtn = $("#stepup-submit");
+    if (!modal || !form) {
+      stepUpPromise = null;
+      resolve(false);
+      return;
+    }
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      modal.classList.add("hidden");
+      form.reset();
+      errorBox?.classList.add("hidden");
+      modal.onkeydown = null;
+      restoreModalFocus();
+      stepUpPromise = null;
+      resolve(ok);
+    };
+    const showError = (message) => {
+      if (!errorBox) return;
+      errorBox.textContent = message;
+      errorBox.classList.remove("hidden");
+    };
+    errorBox?.classList.add("hidden");
+    modal.classList.remove("hidden");
+    modal.onkeydown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(false);
+      }
+    };
+    openModalFocus(modal, passwordInput);
+    $("#stepup-close").onclick = () => finish(false);
+    $("#stepup-cancel").onclick = () => finish(false);
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const password = passwordInput?.value || "";
+      const code = codeInput?.value || "";
+      if (!password || !code.trim()) {
+        showError("Parol və kod tələb olunur.");
+        return;
+      }
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        await api("/api/auth/step-up", { method: "POST", body: JSON.stringify({ password, code }) }, false);
+        toast("Təkrar doğrulama təsdiqləndi");
+        finish(true);
+      } catch (err) {
+        showError(translateServerError(err.rawMessage || err.message || "Təkrar doğrulama uğursuz oldu"));
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    };
+  });
+  return stepUpPromise;
+}
+
+async function api(path, options = {}, allowStepUp = true) {
   const res = await fetch(path, {
     headers: { "content-type": "application/json" },
     ...options,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (allowStepUp && res.status === 403 && data.code === "STEP_UP_REQUIRED") {
+      const confirmed = await promptStepUp();
+      if (confirmed) return api(path, options, false);
+    }
     const err = new Error(translateServerError(data.error || `HTTP ${res.status}`));
     err.status = res.status;
     err.data = data;
@@ -4877,7 +4950,7 @@ function restoreModalFocus() {
   }
 }
 function topVisibleModal() {
-  const order = ["#palette-overlay", "#settings-modal", "#admin-modal", "#changes-modal", "#workspace-modal"];
+  const order = ["#stepup-modal", "#palette-overlay", "#settings-modal", "#admin-modal", "#changes-modal", "#workspace-modal"];
   for (const sel of order) {
     const node = $(sel);
     if (node && !node.classList.contains("hidden")) return node;

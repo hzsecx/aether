@@ -757,6 +757,35 @@
     </div>
 
     <!-- ============================ SETTINGS MODAL ============================ -->
+    <div id="stepup-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="stepup-modal-title">
+      <div class="modal-card" role="document">
+        <div class="modal-head">
+          <div>
+            <h2 id="stepup-modal-title">Təkrar doğrulama</h2>
+            <p class="muted small">Bu əməliyyat üçün parolanızı və autentifikator kodunuzu təsdiqləyin.</p>
+          </div>
+          <button id="stepup-close" class="icon-btn" type="button" title="Bağla" aria-label="Təkrar doğrulama dialoqunu bağla">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
+        <form id="stepup-form" class="modal-body" novalidate>
+          <div class="ws-field">
+            <label for="stepup-password" class="field-label">Parol</label>
+            <input id="stepup-password" class="ws-input" type="password" autocomplete="current-password" required />
+          </div>
+          <div class="ws-field">
+            <label for="stepup-code" class="field-label">Autentifikator və ya bərpa kodu</label>
+            <input id="stepup-code" class="ws-input ws-mono" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" placeholder="123456 və ya XXXX-XXXX" required />
+          </div>
+          <div id="stepup-error" class="auth-error hidden" role="alert"></div>
+          <div class="ws-actions">
+            <button id="stepup-cancel" class="btn-ghost" type="button">İmtina</button>
+            <button id="stepup-submit" class="btn-primary" type="submit">Təsdiqlə</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <div id="settings-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
       <div class="modal-card settings-card" role="document">
         <div class="modal-head">

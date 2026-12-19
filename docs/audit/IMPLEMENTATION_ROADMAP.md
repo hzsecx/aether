@@ -519,3 +519,9 @@ Blocked/remaining: external audit anchor/checkpoints, entry signatures or append
 Added on-demand audit chain verification button/status in Admin Audit tab with localized output. Tests: `tests/test-localization-az.mjs` 7/7, browser `data/test-optionc-ui.mjs` 50/50.
 
 Blocked/remaining: external audit anchor/checkpoints, signatures/append-only sink, automatic check or operational alert on boot failure, Node 20/22 scrypt fallback, WebAuthn, step-up auth, self-service password reset, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## Step-up authentication addendum (2026-12-19, root agent)
+
+Implemented session-bound step-up authentication for admins with MFA enabled: `POST /api/auth/step-up`, sensitive-action gate (`403 STEP_UP_REQUIRED`), localized prompt modal with automatic retry, audit/security events, and tests (`tests/test-v02-step-up.mjs` 3/3, browser `tests/test-v02-step-up-ui.mjs` 1/1).
+
+Blocked/remaining: WebAuthn/passkey step-up, per-action TTLs, gating `POST /api/users`, legacy-mode MFA, step-up validity countdown; external audit anchor/checkpoints, signatures/append-only sink, automatic check or operational alert on boot failure, self-service password reset, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

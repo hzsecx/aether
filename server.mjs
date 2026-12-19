@@ -1062,6 +1062,7 @@ const USER_WORKSPACES_DIR = path.resolve(
 const ADMIN_USERNAME = process.env.AETHER_ADMIN_USER || "admin";
 const ADMIN_PASSWORD = process.env.AETHER_ADMIN_PASSWORD || "";
 const SESSION_IDLE_MS = 30 * 60 * 1000;
+const STEP_UP_TTL_MS = 5 * 60 * 1000;
 const SESSION_ABS_MS = 12 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 10;
@@ -1961,7 +1962,12 @@ function authenticate(req) {
   if (!user || user.active === false) return null;
   entry.lastSeenAt = now;
   saveWebSessions();
+  req.aetherSession = entry;
   return user;
+}
+function hasFreshStepUp(req) {
+  const at = req?.aetherSession?.stepUpAt;
+  return typeof at === "number" && at > 0 && Date.now() - at < STEP_UP_TTL_MS;
 }
 
 function auditAction(user, action, projectId = null, targetId = null, detail = null, req = null) {
@@ -3213,6 +3219,83 @@ async function handleApi(req, res, url) {
       recordSecurityEvent("auth.password.changed", { req, userId: current.id, username: current.username, detail: { sessionsRevoked: true } });
       return json(res, 200, { user: authUserSummary(current), rotated: true });
     }
+    if (action === "step-up" && method === "POST") {
+      if (!MULTI_USER) return json(res, 400, { error: "MFA is not available in legacy mode" });
+      const current = authenticate(req);
+      if (!current) return json(res, 401, { error: "authentication required" });
+      if (current.mfaEnabled !== true || !current.mfaSecret) {
+        return json(res, 400, { error: "MFA is not enabled" });
+      }
+      const stepUpKey = `step-up|${current.id}`;
+      const stepUpNow = Date.now();
+      const stepUpAttempts = (loginAttempts.get(stepUpKey) || []).filter((t) => stepUpNow - t < LOGIN_WINDOW_MS);
+      if (stepUpAttempts.length >= LOGIN_MAX_ATTEMPTS) {
+        const retryAfter = Math.max(1, Math.ceil((stepUpAttempts[0] + LOGIN_WINDOW_MS - stepUpNow) / 1000));
+        loginAttempts.set(stepUpKey, stepUpAttempts);
+        recordSecurityEvent("auth.step_up_failed", {
+          req,
+          userId: current.id,
+          username: current.username,
+          detail: { reason: "rate_limited", retryAfter },
+        });
+        return json(res, 429, { error: "Too many failed login attempts", retryAfter });
+      }
+      const body = await readBody(req);
+      const password = typeof body.password === "string" ? body.password : "";
+      const code = typeof body.code === "string" ? body.code.trim() : "";
+      if (!verifyPassword(password, current.passwordHash)) {
+        stepUpAttempts.push(stepUpNow);
+        loginAttempts.set(stepUpKey, stepUpAttempts);
+        if (loginAttempts.size > AUTH_THROTTLE_MAX_ENTRIES) pruneLoginAttempts(stepUpNow);
+        recordSecurityEvent("auth.step_up_failed", {
+          req,
+          userId: current.id,
+          username: current.username,
+          detail: { reason: "password" },
+        });
+        return json(res, 401, { error: "Invalid password or code" });
+      }
+      const stepUpSecret = decryptUserMfaSecret(current, { persist: false });
+      const matchedStep = stepUpSecret
+        ? verifyTotp(stepUpSecret, code, { lastStep: current.mfaLastStep || 0, enforceReplay: true })
+        : null;
+      let recoveryCodeUsed = false;
+      if (matchedStep === null) {
+        const consumed = consumeRecoveryCode(current.mfaRecoveryCodes || [], code);
+        if (consumed.ok) {
+          current.mfaRecoveryCodes = consumed.records;
+          recoveryCodeUsed = true;
+        }
+      }
+      if (matchedStep === null && !recoveryCodeUsed) {
+        stepUpAttempts.push(stepUpNow);
+        loginAttempts.set(stepUpKey, stepUpAttempts);
+        if (loginAttempts.size > AUTH_THROTTLE_MAX_ENTRIES) pruneLoginAttempts(stepUpNow);
+        recordSecurityEvent("auth.step_up_failed", {
+          req,
+          userId: current.id,
+          username: current.username,
+          detail: { reason: "code" },
+        });
+        return json(res, 401, { error: "Invalid password or code" });
+      }
+      loginAttempts.delete(stepUpKey);
+      if (matchedStep !== null) current.mfaLastStep = matchedStep;
+      current.updatedAt = Date.now();
+      saveUsers();
+      if (!req.aetherSession) return json(res, 401, { error: "authentication required" });
+      req.aetherSession.stepUpAt = Date.now();
+      saveWebSessions();
+      const expiresInSeconds = Math.floor(STEP_UP_TTL_MS / 1000);
+      auditAction(current, "auth.step_up", null, current.id, recoveryCodeUsed ? { expiresInSeconds, recoveryCode: true } : { expiresInSeconds }, req);
+      recordSecurityEvent("auth.step_up.success", {
+        req,
+        userId: current.id,
+        username: current.username,
+        detail: recoveryCodeUsed ? { recoveryCode: true } : null,
+      });
+      return json(res, 200, { ok: true, expiresInSeconds });
+    }
     if (action === "mfa" && parts[3] === "recovery-codes" && parts[4] === "regenerate" && method === "POST") {
       const current = authenticate(req);
       if (!current) return json(res, 401, { error: "authentication required" });
@@ -3351,6 +3434,17 @@ async function handleApi(req, res, url) {
   if (!user) return json(res, 401, { error: "authentication required" });
   const isAdmin = user.role === "admin";
   const adminDenied = () => json(res, 403, { error: "admin required" });
+  if (
+    MULTI_USER &&
+    isAdmin &&
+    user.mfaEnabled === true &&
+    !hasFreshStepUp(req) &&
+    ((parts[1] === "users" && parts.length === 3 && (method === "PATCH" || method === "DELETE")) ||
+      (parts[1] === "admin" && parts[2] === "settings" && method === "PUT") ||
+      (parts[1] === "change-requests" && parts.length === 4 && method === "POST" && ["approve", "reject", "push"].includes(parts[3])))
+  ) {
+    return json(res, 403, { error: "Step-up authentication required", code: "STEP_UP_REQUIRED" });
+  }
   if (
     isAdminMfaBlocked(user, process.env, { multiUser: MULTI_USER }) &&
     isAdminMfaGuardedRequest(method, url.pathname)

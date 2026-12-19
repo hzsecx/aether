@@ -612,6 +612,15 @@ Tests executed after this update:
 
 - `tests/test-localization-az.mjs`: 7/7; browser `data/test-optionc-ui.mjs`: 50/50.
 
+## v0.2 step-up authentication (2026-12-19, root agent)
+
+- Added session-bound step-up re-authentication for admins with MFA enabled: `POST /api/auth/step-up` verifies password plus replay-protected TOTP or a single-use recovery code; failures are throttled per user (10 per 5 minutes) and recorded as `auth.step_up_failed`; success sets `stepUpAt` for 300 seconds on the current web session, records audit `auth.step_up` and security event `auth.step_up.success`.
+- Gated actions return `403 { error: "Step-up authentication required", code: "STEP_UP_REQUIRED" }`: `PATCH/DELETE /api/users/:id`, `PUT /api/admin/settings`, `POST /api/change-requests/:id/{approve,reject,push}`. GET routes, `POST /api/users`, and inline password+TOTP MFA changes are not gated.
+- Frontend adds `#stepup-modal`; `api()` transparently prompts on `STEP_UP_REQUIRED`, retries the original request once after success, restores focus, and localizes labels/errors. `docs/audit/STEP_UP_AUTH.md` documents scope and gaps.
+- Tests: `tests/test-v02-step-up.mjs` 3/3, browser `tests/test-v02-step-up-ui.mjs` 1/1; regressions `tests/test-localization-az.mjs` 7/7, `data/test-multiuser-api.mjs` 41/41, `tests/test-v02-admin-mfa.mjs` 3/3, `tests/test-v02-recovery-codes.mjs` 5/5.
+- Full browser regression after the modal/API wrapper change: `data/test-optionc-ui.mjs` 50/50; also `tests/test-v02-audit-chain.mjs` 3/3, `data/test-optionc-api.mjs` 28/28, `tests/test-v02-validation-pipeline.mjs` 4/4.
+- Limits: no WebAuthn/passkey step-up, shared 300 s TTL, `POST /api/users` not gated, no legacy-mode MFA, no UI countdown.
+
 Remaining gaps unchanged: mutable approvals without signatures/expiry, no separate report artifact, execution-dependent validation checks skipped.
 
 ## v0.2 Argon2id password hashing update (2026-12-19, root agent)

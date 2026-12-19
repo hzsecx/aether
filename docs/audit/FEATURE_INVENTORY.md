@@ -254,3 +254,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Admin Audit tab exposes on-demand chain verification with localized status. Tests: `tests/test-localization-az.mjs` 7/7, browser `data/test-optionc-ui.mjs` 50/50.
 - Remaining gaps: external anchor/checkpoint, signatures/append-only sink, automatic check or operational alert on boot failure, retention-window prefix truncation.
+
+## v0.2 step-up authentication (2026-12-19)
+
+- Sensitive admin operations now prompt for fresh password + TOTP/recovery-code verification when the admin has MFA enabled; step-up lasts 300 seconds per session. UI modal opens automatically on `STEP_UP_REQUIRED` and retries the action once after success. Tests: `tests/test-v02-step-up.mjs` 3/3, browser `tests/test-v02-step-up-ui.mjs` 1/1, `data/test-optionc-ui.mjs` 50/50, plus identity/localization/API regressions.
+- Remaining gaps: WebAuthn/passkey or hardware-key step-up, per-action TTLs, gating `POST /api/users`, legacy-mode MFA, step-up validity countdown.

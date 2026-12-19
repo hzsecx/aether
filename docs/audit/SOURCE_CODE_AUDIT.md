@@ -276,3 +276,11 @@ Not verified or not claimed:
 - `public/index.html`: audit toolbar adds `#admin-audit-verify-btn` and status span.
 - `public/app.js`: adds `auditChainReasonLabel` and `verifyAdminAuditChain`, binds the button; localized valid/error states.
 - Limits: on-demand verification only; no auto-check on tab open or boot-failure notification.
+
+## v0.2 step-up authentication (2026-12-19)
+
+- `server.mjs`: `STEP_UP_TTL_MS` (5 minutes), `authenticate` attaches `req.aetherSession`, `hasFreshStepUp`, `POST /api/auth/step-up` (password + replay-protected TOTP or single-use recovery code, per-user throttle), and sensitive-route gate for `PATCH/DELETE /api/users/:id`, `PUT /api/admin/settings`, `POST /api/change-requests/:id/{approve,reject,push}` when admin MFA is enabled.
+- `public/index.html`: `#stepup-modal` dialog with password and authenticator/recovery code inputs.
+- `public/app.js`: `promptStepUp()`, `api()` retry-once on `STEP_UP_REQUIRED`, modal Escape/cancel/focus handling, localized labels and `Step-up authentication required` error.
+- Added `docs/audit/STEP_UP_AUTH.md`, `tests/test-v02-step-up.mjs`, `tests/test-v02-step-up-ui.mjs`.
+- Limits: shared 300 s TTL, no WebAuthn, `POST /api/users` not gated, no UI countdown.
