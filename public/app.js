@@ -1,6 +1,8 @@
 // Aether UI: a custom front-end for the jcode agent runtime.
 // Talks to the local Aether gateway (server.mjs), which speaks ACP to `jcode acp`.
 
+import { createLayoutController } from "./layout-controller.js";
+
 const $ = (sel) => document.querySelector(sel);
 
 const el = {
@@ -126,6 +128,7 @@ const el = {
 
 const RING_C = 2 * Math.PI * 52;
 el.ringFill.style.strokeDasharray = String(RING_C);
+const layout = createLayoutController();
 
 /** @type {Array<{id:string,title:string,cwd:string,createdAt:number,updatedAt:number}>} */
 let metaSessions = [];
@@ -4115,12 +4118,7 @@ function setAccent(name) {
 }
 
 function setPanelHidden(hidden) {
-  document.body.classList.toggle("panel-hidden", hidden);
-  try {
-    localStorage.setItem("aether-panel-hidden", hidden ? "1" : "0");
-  } catch {
-    /* ignore */
-  }
+  layout.setInspectorHidden(hidden);
 }
 
 // ---------------------------------------------------------------------------
@@ -4730,8 +4728,8 @@ function applySettingsToDom() {
   const fs = Math.max(11, Math.min(18, Number(d.fontSize) || 13));
   document.documentElement.style.setProperty("--font-ui", `${fs}px`);
   document.documentElement.style.setProperty("--editor-font-size", `${fs}px`);
-  document.documentElement.style.setProperty("--sidebar-w", `${Math.max(180, Math.min(420, Number(d.sidebarWidth) || 264))}px`);
-  document.documentElement.style.setProperty("--inspector-w", `${Math.max(220, Math.min(560, Number(d.inspectorWidth) || 312))}px`);
+  layout.setWidth("sidebarWidth", d.sidebarWidth);
+  layout.setWidth("inspectorWidth", d.inspectorWidth);
   document.documentElement.dataset.reduceMotion = d.reduceMotion ? "1" : "0";
   const ta = $("#editor-textarea");
   if (ta) ta.classList.toggle("wrap", Boolean(d.wordWrap));
@@ -5243,8 +5241,7 @@ function restoreDraft(id) {
 
 // ---- Navigation ------------------------------------------------------------
 function closeMobileSidebar() {
-  document.body.classList.remove("sidebar-open");
-  ui.mobileBackdrop?.classList.remove("show");
+  layout.closeMobileSidebar();
 }
 function switchView(name) {
   if (!VIEW_NAMES.includes(name)) name = "chat";
@@ -5624,9 +5621,9 @@ function buildPaletteCommands() {
   add("new-session", "Əməliyyatlar", "Yeni sessiya", "Yeni agent sessiyası başlat", "Ctrl N", () => createSession());
   add("focus-composer", "Əməliyyatlar", "Yazma sahəsinə fokuslan", "Mesaj girişinə keç", "Alt K", () => focusComposer());
   add("open-settings", "Əməliyyatlar", "Tənzimləmələri aç", "Görünüş, düzüm, MFA", "", () => openSettingsModal());
-  add("toggle-sidebar", "Düzüm", "Yan paneli aç/bağla", "Naviqasiyanı yığ və ya aç", "", () => { document.body.classList.toggle("sidebar-collapsed"); });
-  add("toggle-inspector", "Düzüm", "İnspektoru aç/bağla", "Sağ paneli göstər və ya gizlət", "", () => setPanelHidden(!document.body.classList.contains("panel-hidden")));
-  add("toggle-focus-mode", "Düzüm", "Diqqəti yayındırmayan rejimi aç/bağla", "Söhbət ətrafındakı interfeysi gizlət", "", () => document.body.classList.toggle("distraction-free"));
+  add("toggle-sidebar", "Düzüm", "Yan paneli aç/bağla", "Naviqasiyanı yığ və ya aç", "", () => { layout.toggleSidebarMode(); });
+  add("toggle-inspector", "Düzüm", "İnspektoru aç/bağla", "Sağ paneli göstər və ya gizlət", "", () => layout.toggleInspector());
+  add("toggle-focus-mode", "Düzüm", "Diqqəti yayındırmayan rejimi aç/bağla", "Söhbət ətrafındakı interfeysi gizlət", "", () => layout.toggleFocusMode());
   add("open-workspace", "Əməliyyatlar", "İş sahəsini aç…", "Lokal qovluq və ya klon", "", () => openWorkspaceModal(), isAdmin());
   add("workspace-changes", "Əməliyyatlar", "İş sahəsi dəyişiklikləri…", "Fərqi nəzərdən keçir və təqdim et", "", () => { if (activeProjectId) openChangesModal(); else toast("Əvvəlcə layihə seçin", true); }, Boolean(activeProjectId));
   add("open-admin", "İdarəetmə", "İdarəetmə panelini aç", "İstifadəçilər, layihələr, rəylər…", "", () => openAdminModal(), isAdmin());
@@ -7594,8 +7591,8 @@ function initFeatureUi() {
   $("#settings-accent")?.addEventListener("change", (e) => setAccent(e.target.value));
   $("#settings-density")?.addEventListener("change", (e) => persistPreference({ density: e.target.value }));
   $("#settings-font-size")?.addEventListener("change", (e) => persistPreference({ fontSize: Math.max(11, Math.min(18, Number(e.target.value) || 13)) }));
-  $("#settings-sidebar-width")?.addEventListener("change", (e) => persistPreference({ sidebarWidth: Math.max(180, Math.min(420, Number(e.target.value) || 264)) }));
-  $("#settings-inspector-width")?.addEventListener("change", (e) => persistPreference({ inspectorWidth: Math.max(220, Math.min(560, Number(e.target.value) || 312)) }));
+  $("#settings-sidebar-width")?.addEventListener("change", (e) => { const v = Math.max(180, Math.min(420, Number(e.target.value) || 264)); layout.setWidth("sidebarWidth", v); persistPreference({ sidebarWidth: v }); });
+  $("#settings-inspector-width")?.addEventListener("change", (e) => { const v = Math.max(220, Math.min(560, Number(e.target.value) || 312)); layout.setWidth("inspectorWidth", v); persistPreference({ inspectorWidth: v }); });
   $("#settings-bottom-height")?.addEventListener("change", (e) => persistPreference({ bottomPanelHeight: Math.max(120, Math.min(500, Number(e.target.value) || 220)) }));
   $("#settings-word-wrap")?.addEventListener("change", (e) => persistPreference({ wordWrap: e.target.checked }));
   $("#settings-reduce-motion")?.addEventListener("change", (e) => persistPreference({ reduceMotion: e.target.checked }));
@@ -7638,14 +7635,14 @@ function initFeatureUi() {
   // Chat extras
   ui.jumpLatest?.addEventListener("click", () => { scrollToBottom(); updateJumpLatest(); });
   el.chat?.addEventListener("scroll", updateJumpLatest, { passive: true });
-  $("#chat-fullscreen-btn")?.addEventListener("click", () => document.body.classList.toggle("distraction-free"));
+  $("#chat-fullscreen-btn")?.addEventListener("click", () => layout.toggleFocusMode());
 
   // Chrome / mobile
-  $("#mobile-menu-btn")?.addEventListener("click", () => { document.body.classList.add("sidebar-open"); ui.mobileBackdrop?.classList.add("show"); });
+  $("#mobile-menu-btn")?.addEventListener("click", () => layout.openMobileSidebar());
   $("#mobile-close-sidebar")?.addEventListener("click", closeMobileSidebar);
-  ui.mobileBackdrop?.addEventListener("click", () => { closeMobileSidebar(); $("#inspector")?.classList.remove("open"); });
-  $("#mobile-inspector-btn")?.addEventListener("click", () => $("#inspector")?.classList.toggle("open"));
-  $("#sidebar-toggle")?.addEventListener("click", () => document.body.classList.toggle("sidebar-collapsed"));
+  ui.mobileBackdrop?.addEventListener("click", () => { layout.closeMobileSidebar(); layout.setMobileInspectorOpen(false); });
+  $("#mobile-inspector-btn")?.addEventListener("click", () => layout.toggleMobileInspector());
+  $("#sidebar-toggle")?.addEventListener("click", () => layout.toggleSidebarMode());
 
   // Global search
   ui.searchInput?.addEventListener("input", onSearchInput);
@@ -7917,7 +7914,7 @@ function initFeatureUi() {
       if (!dragging) return;
       const dx = event.clientX - startX;
       const next = Math.max(min, Math.min(max, isInspector ? startW - dx : startW + dx));
-      document.documentElement.style.setProperty(varName, `${next}px`);
+      layout.setWidth(key, next);
       settingsState.data[key] = next;
     };
     const onUp = () => {
@@ -7970,8 +7967,7 @@ function initFeatureUi() {
     }
   });
   window.addEventListener("resize", debounce(() => {
-    if (window.innerWidth > 1080) $("#inspector")?.classList.remove("open");
-    if (window.innerWidth > 860) closeMobileSidebar();
+    layout.syncViewport();
   }, 120));
 }
 

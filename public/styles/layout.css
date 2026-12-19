@@ -3,25 +3,39 @@
   height: 100vh;
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--inspector-w);
+  grid-template-areas: "sidebar main inspector";
   gap: 0;
   padding: 0;
   background: var(--bg);
   overflow: hidden;
 }
-body.panel-hidden .app { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+body.panel-hidden .app {
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  grid-template-areas: "sidebar main";
+}
 body.panel-hidden .inspector { display: none; }
-body.sidebar-collapsed .app { grid-template-columns: 0 minmax(0, 1fr) var(--inspector-w); }
-body.sidebar-collapsed .sidebar { display: none; }
-body.sidebar-collapsed.panel-hidden .app { grid-template-columns: minmax(0, 1fr); }
+body.sidebar-collapsed .app {
+  grid-template-columns: var(--sidebar-rail-w, 52px) minmax(0, 1fr) var(--inspector-w);
+  grid-template-areas: "sidebar main inspector";
+}
+body.sidebar-collapsed.panel-hidden .app {
+  grid-template-columns: var(--sidebar-rail-w, 52px) minmax(0, 1fr);
+  grid-template-areas: "sidebar main";
+}
+body.sidebar-hidden .app { grid-template-columns: 0 minmax(0, 1fr) var(--inspector-w); }
+body.sidebar-hidden .sidebar { display: none; }
+body.sidebar-hidden.panel-hidden .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main"; }
+body.sidebar-hidden.panel-hidden .main-col { grid-area: main; }
 body.distraction-free .sidebar,
 body.distraction-free .inspector,
 body.distraction-free .app-topbar,
 body.distraction-free .statusbar { display: none !important; }
-body.distraction-free .app { grid-template-columns: minmax(0, 1fr); }
+body.distraction-free .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main"; }
 
 .main-col {
   display: flex;
   flex-direction: column;
+  grid-area: main;
   min-width: 0;
   min-height: 0;
   background: var(--bg);
@@ -255,6 +269,7 @@ body.distraction-free .app { grid-template-columns: minmax(0, 1fr); }
 .sidebar {
   display: flex;
   flex-direction: column;
+  grid-area: sidebar;
   min-height: 0;
   min-width: 0;
   padding: 0;
@@ -571,6 +586,7 @@ body.distraction-free .app { grid-template-columns: minmax(0, 1fr); }
 
 /* Inspector */
 .inspector {
+  grid-area: inspector;
   background: var(--bg-sidebar);
   border-left: 1px solid var(--line);
   border-radius: 0;
@@ -641,6 +657,35 @@ body.distraction-free .app { grid-template-columns: minmax(0, 1fr); }
 .sidebar { position: relative; }
 .inspector { position: relative; }
 
+/* Compact desktop rail: keep navigation icons reachable when expanded
+   content is hidden. Mobile keeps the full drawer. */
+@media (min-width: 861px) {
+  body.sidebar-collapsed .sidebar-head { justify-content: center; padding: 0; }
+  body.sidebar-collapsed .sidebar .brand-text,
+  body.sidebar-collapsed .sidebar .nav-label,
+  body.sidebar-collapsed .sidebar .nav-item > span,
+  body.sidebar-collapsed .sidebar #projects-section,
+  body.sidebar-collapsed .sidebar .sidebar-label,
+  body.sidebar-collapsed .sidebar #session-search,
+  body.sidebar-collapsed .sidebar #session-list,
+  body.sidebar-collapsed .sidebar .nav-section-sep,
+  body.sidebar-collapsed .sidebar .sidebar-footer,
+  body.sidebar-collapsed .sidebar .resize-sidebar { display: none; }
+  body.sidebar-collapsed .sidebar .sidebar-scroll { padding: 6px; align-items: center; gap: 6px; }
+  body.sidebar-collapsed .sidebar .nav-group { width: 100%; align-items: center; }
+  body.sidebar-collapsed .sidebar .nav-item { justify-content: center; padding: 8px 0; }
+  body.sidebar-collapsed .sidebar .btn-new,
+  body.sidebar-collapsed .sidebar .btn-secondary {
+    width: 36px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+    align-self: center;
+  }
+  body.sidebar-collapsed .sidebar .btn-new svg,
+  body.sidebar-collapsed .sidebar .nav-item svg { width: 16px; height: 16px; }
+}
+
 /* Mobile controls */
 .mobile-only { display: none; }
 .mobile-backdrop {
@@ -654,12 +699,31 @@ body.distraction-free .app { grid-template-columns: minmax(0, 1fr); }
 
 /* Responsive */
 @media (max-width: 1280px) {
-  .app { grid-template-columns: var(--sidebar-w) minmax(0, 1fr) 288px; }
-  body.panel-hidden .app { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+  .app {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) 288px;
+    grid-template-areas: "sidebar main inspector";
+  }
+  body.panel-hidden .app {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    grid-template-areas: "sidebar main";
+  }
+  body.sidebar-collapsed .app { grid-template-columns: var(--sidebar-rail-w, 52px) minmax(0, 1fr) 288px; }
+  body.sidebar-collapsed.panel-hidden .app { grid-template-columns: var(--sidebar-rail-w, 52px) minmax(0, 1fr); }
   .topbar-crumb { max-width: 220px; }
 }
 @media (max-width: 1080px) {
-  .app { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+  .app {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    grid-template-areas: "sidebar main";
+  }
+  body.sidebar-collapsed .app {
+    grid-template-columns: var(--sidebar-rail-w, 52px) minmax(0, 1fr);
+    grid-template-areas: "sidebar main";
+  }
+  body.sidebar-hidden .app {
+    grid-template-columns: 0 minmax(0, 1fr);
+    grid-template-areas: "sidebar main";
+  }
   .inspector {
     position: fixed;
     right: 0;
@@ -673,14 +737,15 @@ body.distraction-free .app { grid-template-columns: minmax(0, 1fr); }
     box-shadow: var(--shadow);
   }
   .inspector.open { transform: translateX(0); }
-  body.panel-hidden .app { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+  body.panel-hidden .app { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-areas: "sidebar main"; }
   .mobile-only { display: inline-grid; }
   .topbar-search { flex: 0 1 200px; }
 }
 @media (max-width: 860px) {
-  .app { grid-template-columns: minmax(0, 1fr); }
-  body.panel-hidden .app { grid-template-columns: minmax(0, 1fr); }
-  body.sidebar-collapsed .app { grid-template-columns: minmax(0, 1fr); }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main"; }
+  body.panel-hidden .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main"; }
+  body.sidebar-collapsed .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main"; }
+  body.sidebar-hidden .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main"; }
   .sidebar {
     position: fixed;
     left: 0;
@@ -716,4 +781,14 @@ body.distraction-free .app { grid-template-columns: minmax(0, 1fr); }
   .view-page-head h1 { font-size: 18px; }
   .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .modal-card { border-radius: var(--radius-modal) var(--radius-modal) 0 0; }
+}
+
+/* Focus mode always owns the full viewport, regardless of breakpoint or
+   persisted sidebar/inspector state. */
+body.distraction-free .app,
+body.distraction-free.sidebar-collapsed .app,
+body.distraction-free.panel-hidden .app,
+body.distraction-free.sidebar-collapsed.panel-hidden .app {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "main";
 }
