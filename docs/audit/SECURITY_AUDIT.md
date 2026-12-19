@@ -633,3 +633,14 @@ Remaining gaps: Node 20/22 deployments fall back to scrypt until upgraded to a N
 
 - Moved TOTP/base32 logic to `src/auth/totp.mjs` without behavior changes; verified against RFC 6238 SHA1 vectors and existing MFA/recovery API suites.
 - Tests: `tests/test-v02-totp.mjs` 4/4, `tests/test-v02-mfa-vault-api.mjs` 5/5, `tests/test-v02-recovery-codes.mjs` 5/5.
+
+## v0.2 audit hash chain update (2026-12-19, root agent)
+
+- Added `src/audit/audit-chain.mjs` and integrated it into `auditAction`: every audit entry now carries `seq`, `prevHash` and SHA-256 `hash` over canonical sorted-key entry fields (`id`, `at`, actor, action, project, target, detail, ip, prevHash). Legacy `audit.json` entries are migrated once at boot and saved; an already-hashed chain is verified but never rewritten.
+- Added admin-only `GET /api/audit/verify` (admin MFA gate applies) returning chain status; boot verification failure logs a warning on stderr without mutating the audit log. Design and limitations are in `docs/audit/AUDIT_CHAIN.md`.
+- Security limits documented: retention trims oldest entries so prefix truncation is not detectable without an external anchor; a host attacker who rewrites the whole chain can recompute hashes; no signatures, external sink or UI status yet.
+
+Tests executed after this update:
+
+- `tests/test-v02-audit-chain.mjs`: 3/3 (unit migration/append/tamper reasons, legacy API migration and admin verification/role checks, tampered file detection on restart without silent rewrite).
+- Regressions: `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `tests/test-localization-az.mjs` 7/7, `tests/test-v02-auth-hardening.mjs` 4/4.

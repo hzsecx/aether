@@ -263,3 +263,10 @@ Not verified or not claimed:
 - Extracted TOTP/base32 helpers from `server.mjs` into `src/auth/totp.mjs`: `base32Encode`, `base32Decode`, `totpAtStep`, `verifyTotp`, `otpauthUri`, `TOTP_PERIOD_SECONDS`, `TOTP_DIGITS`. Behavior unchanged (SHA1, 6 digits, 30s, +/-1 step window, replay protection).
 - `server.mjs` imports the module and removes the inline copies.
 - Added `tests/test-v02-totp.mjs` (4 checks): base32 roundtrip/invalid input, RFC 6238 SHA1 vectors, replay/malformed verification, otpauth URI.
+
+## v0.2 audit hash chain update (2026-12-19)
+
+- Added `src/audit/audit-chain.mjs`: `stableStringify`, `auditEntryPayload`, `computeAuditHash`, `appendAuditEntry`, `verifyAuditChain`, `migrateAuditChain`, `AUDIT_GENESIS_HASH`.
+- `server.mjs`: boot migration/verification warning after loading `audit.json`, `auditAction` appends through `appendAuditEntry`, admin `GET /api/audit/verify` route added before `/api/audit`.
+- Added `docs/audit/AUDIT_CHAIN.md` and `tests/test-v02-audit-chain.mjs` (3 checks).
+- Limits: local mutable JSON file, retention-window verification, no external anchor/signatures/UI.

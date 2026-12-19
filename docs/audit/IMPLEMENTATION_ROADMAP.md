@@ -502,3 +502,14 @@ Blocked/remaining: Node 20/22 runtimes fall back to scrypt; tunable Argon2 cost 
 Extracted TOTP/base32 helpers into `src/auth/totp.mjs` (FAZ 02 modularization) with RFC 6238 vector tests. Tests: `tests/test-v02-totp.mjs` 4/4; regressions `tests/test-v02-mfa-vault-api.mjs` 5/5, `tests/test-v02-recovery-codes.mjs` 5/5.
 
 Blocked/remaining unchanged: Node 20/22 scrypt fallback, tunable Argon2 cost, WebAuthn, step-up auth, self-service password reset, breach checks, append-only/signed approvals and commit/PR binding, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## Audit hash chain addendum (2026-12-19, root agent)
+
+Implemented tamper-evident audit hash chaining (`src/audit/audit-chain.mjs`, boot migration, chained `auditAction`, admin `GET /api/audit/verify`, `docs/audit/AUDIT_CHAIN.md`). Design honestly documents missing external anchor/signing.
+
+Tests executed after this update:
+
+- `tests/test-v02-audit-chain.mjs`: 3/3
+- Regressions: `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `tests/test-localization-az.mjs` 7/7, `tests/test-v02-auth-hardening.mjs` 4/4.
+
+Blocked/remaining: external audit anchor/checkpoints, entry signatures or append-only sink, UI verification status and operational alert, Node 20/22 scrypt fallback, WebAuthn, step-up auth, self-service password reset, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

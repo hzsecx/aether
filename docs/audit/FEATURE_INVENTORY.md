@@ -244,3 +244,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 ## v0.2 TOTP module extraction (2026-12-19)
 
 - Extracted TOTP/base32 helpers into `src/auth/totp.mjs` with no behavior change; unit tests `tests/test-v02-totp.mjs` 4/4 plus MFA/recovery regressions 5/5 each.
+
+## v0.2 audit hash chain update (2026-12-19)
+
+- Audit trail entries are hash-chained (`seq`, `prevHash`, `hash`) with legacy migration at boot, tamper detection via admin `GET /api/audit/verify`, and no silent rewrite of already-chained logs. Tests: `tests/test-v02-audit-chain.mjs` 3/3; regressions optionc-api 28/28, multiuser-api 41/41, localization 7/7, auth-hardening 4/4.
+- Remaining gaps: no external anchor/checkpoint, no entry signatures or append-only sink, retention window limits prefix-truncation detection, no audit UI verification indicator, no operational alert on boot failure.

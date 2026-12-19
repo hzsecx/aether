@@ -44,6 +44,7 @@ import {
   verifyPassword,
 } from "./src/auth/passwords.mjs";
 import { base32Decode, base32Encode, otpauthUri, verifyTotp } from "./src/auth/totp.mjs";
+import { appendAuditEntry, migrateAuditChain, verifyAuditChain } from "./src/audit/audit-chain.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const passwordHashingConfig = resolvePasswordHashing(process.env);
@@ -1167,6 +1168,11 @@ let permissions = loadArray(PERMISSIONS_FILE);
 let userWorkspaces = loadArray(USER_WORKSPACES_FILE);
 let changeRequests = loadArray(CHANGE_REQUESTS_FILE);
 let auditLog = loadArray(AUDIT_FILE);
+const auditChainBoot = migrateAuditChain(auditLog);
+if (auditChainBoot.changed) writeJsonAtomic(AUDIT_FILE, auditLog);
+if (!auditChainBoot.ok) {
+  console.warn(`Aether: audit hash chain verification failed at boot (${auditChainBoot.reason || "unknown"}); existing entries were not rewritten.`);
+}
 let settingsStore = readJsonFile(SETTINGS_FILE, { byUser: {}, system: {} });
 if (!settingsStore || typeof settingsStore !== "object" || Array.isArray(settingsStore)) {
   settingsStore = { byUser: {}, system: {} };
@@ -1959,7 +1965,7 @@ function authenticate(req) {
 }
 
 function auditAction(user, action, projectId = null, targetId = null, detail = null, req = null) {
-  auditLog.unshift({
+  appendAuditEntry(auditLog, {
     id: crypto.randomUUID(),
     at: Date.now(),
     actorId: user?.id ?? null,
@@ -3489,6 +3495,10 @@ async function handleApi(req, res, url) {
   }
 
   // ---- Audit ---------------------------------------------------------------
+  if (parts[1] === "audit" && parts[2] === "verify" && parts.length === 3 && method === "GET") {
+    if (!isAdmin) return adminDenied();
+    return json(res, 200, verifyAuditChain(auditLog));
+  }
   if (parts[1] === "audit" && parts.length === 2 && method === "GET") {
     if (!isAdmin) return adminDenied();
     const limitRaw = Number(url.searchParams.get("limit") || 200);

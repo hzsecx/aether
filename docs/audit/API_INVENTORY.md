@@ -268,3 +268,8 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 
 - No endpoint or payload shape changed. New passwords are stored as `argon2id$m=19456,t=2,p=1$<salt>$<tag>` when Node provides `crypto.argon2Sync`; legacy `scrypt$` hashes still verify. Successful login with a legacy scrypt hash transparently upgrades the stored hash and records audit `auth.password.rehash` / security event `auth.password.rehashed`.
 - Operator env `AETHER_PASSWORD_HASHING=auto|argon2id|scrypt`; invalid values fail boot. User-facing responses remain unchanged (no hash exposure).
+
+## v0.2 audit verification API addition (2026-12-19)
+
+- `GET /api/audit/verify` (admin only; admin MFA enforcement applies) returns `{ ok: true, length, firstSeq, headSeq, headHash }` or `{ ok: false, length, brokenAt, entryId, reason, detail }`. Reasons: `invalid_entry`, `invalid_sequence`, `invalid_hash`, `invalid_prev_hash`, `hash_mismatch`, `prev_hash_mismatch`, `sequence_gap`. Non-admin `403`, unauthenticated `401`.
+- Existing `GET /api/audit` entries add `seq`, `prevHash` and `hash` fields; existing filters and response shape stay an array.
