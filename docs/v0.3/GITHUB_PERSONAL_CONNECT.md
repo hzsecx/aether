@@ -181,4 +181,6 @@ node tests/test-v03-github-oauth-unconfigured.mjs
   a separate developer-facing settings UI outside the Admin Center is not
   implemented yet, even though the connection and repo APIs are user-scoped.
 - Teams, invitations and providers admin placeholder pages remain.
-- No phase is marked PASS and v0.3 is not deployed.
+- No phase is marked PASS. v0.3 is deployed at
+  https://aether.129.121.102.62.sslip.io/; personal OAuth becomes active only
+  after the operator sets the OAuth env vars above and restarts the service.

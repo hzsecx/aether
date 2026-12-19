@@ -63,6 +63,7 @@ Required values:
 Optional additions:
 
 - **GitHub App auth:** set `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH` (or `GITHUB_APP_PRIVATE_KEY`) and optionally `GITHUB_APP_INSTALLATION_ID`. Aether signs short-lived RS256 installation tokens; `GITHUB_TOKEN` remains the fallback. Set `GITHUB_WEBHOOK_SECRET` and point the GitHub App webhook at `https://your-host/api/github/webhook` to receive PR merges/close events.
+- **Personal GitHub OAuth:** set `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` and `GITHUB_OAUTH_REDIRECT_URI=https://your-host/api/github/oauth/callback` (plus `AETHER_ENCRYPTION_KEY`) to enable personal account linking, repository discovery and the import wizard in Admin Center > GitHub. See `docs/v0.3/GITHUB_PERSONAL_CONNECT.md`.
 - **Usage cost estimates:** set `AETHER_MODEL_PRICES` JSON in USD per 1M tokens; no prices are invented when unset. Token budgets are always enforced from actual recorded token usage.
 - **Sandboxed terminal console:** install Docker or Podman, then set `AETHER_TERMINAL_RUNTIME=auto` (or `docker`/`podman`). Commands run in a one-off container with only the user workspace mounted, no network by default, dropped capabilities and resource limits. The workspace is mounted read-only by default; `AETHER_TERMINAL_WRITABLE=1` opts into writes and bypasses per-path write ACL inside the container (change requests still reject unauthorized paths). This is a command console, not an interactive PTY.
 

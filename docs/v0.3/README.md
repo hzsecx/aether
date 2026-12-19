@@ -18,7 +18,8 @@ paths. Security event details no longer render `[object Object]`. The other
 phases remain pending, except FAZ 04 and FAZ 06 have a shipped personal GitHub
 OAuth and import wizard slice, documented in
 [GITHUB_PERSONAL_CONNECT.md](./GITHUB_PERSONAL_CONNECT.md). No phase is marked
-PASS and v0.3 is not deployed.
+PASS. v0.3 is deployed to live at https://aether.129.121.102.62.sslip.io/
+(branch `aether-v0.3.0`).
 
 ## Verified findings from the source review
 
