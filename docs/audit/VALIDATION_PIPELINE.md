@@ -40,6 +40,10 @@ Report shape (`meta.validation` on change requests and returned in the submit re
 
 When a blocking check fails, submit returns `422 { error: "Validation failed", code: "VALIDATION_FAILED", validation: <report> }`, writes an audit entry `change.validation_failed` (blocking check ids and report hash only), and does not create a change request or write a snapshot. Clean submissions return `201` with `validation` in the metadata and record `validation`/`validationReportHash` in the `change.submit` audit detail.
 
+## UI display
+
+- Admin review detail (`renderChangeDetail`) and the Changes view detail render `renderValidationSummary(validation)`: localized overall ready/blocked badge, passed/failed/warning/skipped counts, short report hash, and a collapsible list of checks with Azerbaijani labels and status badges. Secret findings list path, line and localized rule name only (no secret values). Raw server check details are intentionally not shown to keep the interface Azerbaijani; the full report remains available via API (`validation` on change requests).
+
 ## Design decisions
 
 1. **Report hash and approval binding.** The report hash covers the report contents and is stored with the change request and audit entry. Approval now verifies the snapshot diff hash and validation report hash, then records `cr.approval = { approvedBy, approvedByUsername, approvedAt, diffHash, validationReportHash }` (also written to the `change.approve` audit detail). Push verifies the snapshot hash, report hash and approval binding before uploading; mismatches return `409`. Approvals remain mutable JSON records and are not separately signed/append-only yet.
@@ -52,6 +56,6 @@ When a blocking check fails, submit returns `422 { error: "Validation failed", c
 
 - Run static analysis, dependency analysis, unit/integration tests and build inside an isolated, resource-limited validation container with no production credentials; use pinned Gitleaks/Semgrep/Trivy/OSV tools only after image and network policy work.
 - Make approvals append-only/signed with expiry and full reviewer identity/history; bind pushed commit and PR metadata to the approval record.
-- Add a validation report detail endpoint or UI panel; the current UI displays the localized `Validation failed` error but not individual findings.
+- Add a dedicated validation report endpoint/audit artifact if external consumers need full raw details outside the change request payload.
 - Store validation reports as durable artifacts and include verification status in review/push flow; conflict management and revalidation after sync.
 - Execute the pipeline on a Linux host with container runtime; live execution cannot be verified on this Windows host without Docker/Podman.

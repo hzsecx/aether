@@ -2707,6 +2707,69 @@ async function loadChangeDetail(id) {
   }
 }
 
+function validationStatusLabel(status) {
+  const map = { passed: "Keçdi", failed: "Uğursuz", warning: "Xəbərdarlıq", skipped: "Atlandı" };
+  return map[String(status || "")] || "Naməlum";
+}
+function validationStatusBadge(status) {
+  if (status === "passed") return "ok";
+  if (status === "failed") return "err";
+  if (status === "warning") return "warn";
+  return "info";
+}
+function validationCheckLabel(check) {
+  const map = {
+    snapshot_integrity: "Snapshot bütövlüyü",
+    base_commit: "Baza commit yoxlaması",
+    path_permission: "Yol icazələri",
+    file_size: "Fayl ölçüsü",
+    protected_files: "Qorunan fayllar",
+    secret_scanning: "Sirr taraması",
+    static_analysis: "Statik analiz",
+    dependency_analysis: "Asılılıq analizi",
+    unit_tests: "Unit testlər",
+    integration_tests: "İnteqrasiya testləri",
+    build_verification: "Build yoxlaması",
+    review_readiness: "Rəyə hazırlıq",
+  };
+  return map[String(check?.id || "")] || "Yoxlama";
+}
+function validationSecretRuleLabel(rule) {
+  const map = {
+    private_key: "şəxsi açar",
+    aws_access_key: "AWS açarı",
+    github_token: "GitHub tokeni",
+    slack_token: "Slack tokeni",
+    openai_key: "OpenAI açarı",
+    google_api_key: "Google API açarı",
+  };
+  return map[String(rule || "")] || "sirr";
+}
+function renderValidationSummary(validation) {
+  if (!validation || typeof validation !== "object") return "";
+  const checks = Array.isArray(validation.checks) ? validation.checks : [];
+  if (!checks.length) return "";
+  const summary = validation.summary || {};
+  const items = checks
+    .map((check) => {
+      const findingHtml = Array.isArray(check.findings) && check.findings.length
+        ? `<div class="muted small">${check.findings.slice(0, 10).map((f) => `${escapeHtml(f.path)}:${escapeHtml(f.line)} (${escapeHtml(validationSecretRuleLabel(f.rule))})`).join(" · ")}</div>`
+        : "";
+      return `<li class="validation-check"><span class="badge badge-${validationStatusBadge(check.status)}">${escapeHtml(validationStatusLabel(check.status))}</span> <span class="validation-check-label">${escapeHtml(validationCheckLabel(check))}</span>${findingHtml}</li>`;
+    })
+    .join("");
+  const reportHash = String(validation.reportHash || "");
+  return `<div class="validation-summary">
+    <div class="row-wrap">
+      <strong>Yoxlama:</strong>
+      <span class="badge badge-${validation.ready ? "ok" : "err"}">${validation.ready ? "Rəyə hazırdır" : "Bloklanıb"}</span>
+      <span class="muted small">${Number(summary.passed) || 0} keçdi · ${Number(summary.failed) || 0} uğursuz · ${Number(summary.warning) || 0} xəbərdarlıq · ${Number(summary.skipped) || 0} atlandı</span>
+      ${reportHash ? `<code class="validation-hash" title="Hesabat hash-i">${escapeHtml(reportHash.slice(0, 12))}</code>` : ""}
+    </div>
+    <details class="validation-details"><summary>Yoxlama addımları (${checks.length})</summary><ul class="validation-list">${items}</ul></details>
+  </div>`;
+}
+
 function renderChangeDetail(detail) {
   const files = Array.isArray(detail.files) ? detail.files : [];
   const pushed = detail.pushed;
@@ -2717,6 +2780,7 @@ function renderChangeDetail(detail) {
   const reviewHtml = detail.reviewComment
     ? `<div class="change-review-note"><strong>Rəy şərhi:</strong> ${escapeHtml(detail.reviewComment)}</div>`
     : "";
+  const validationHtml = renderValidationSummary(detail.validation);
   const reviewMeta = `${detail.reviewedBy ? `Rəy verən: ${escapeHtml(detail.reviewedBy)}` : ""}${detail.reviewedAt ? ` · ${escapeHtml(formatTimestamp(detail.reviewedAt))}` : ""}`;
   const filesHtml = files.length
     ? files
@@ -2737,7 +2801,7 @@ function renderChangeDetail(detail) {
       <div class="admin-row-sub">${escapeHtml(detail.id)} · müəllif: ${escapeHtml(detail.username || "")} · ${escapeHtml(projectLabel(detail.projectId))} · ${escapeHtml(formatTimestamp(detail.createdAt))}</div>
       <div class="admin-row-sub">Baza commit: <code>${escapeHtml(String(detail.baseSha || "naməlum").slice(0, 12))}</code>${reviewMeta ? ` · ${reviewMeta}` : ""}</div>
     </div>
-    ${pushedHtml}${errHtml}${reviewHtml}
+    ${pushedHtml}${errHtml}${reviewHtml}${validationHtml}
     <div class="change-detail-stats muted small">${files.length} fayl · +${detail.additions || 0} −${detail.deletions || 0}</div>
     <div class="change-detail-files">${filesHtml}</div>`;
 }
@@ -6143,6 +6207,7 @@ function renderChangesView() {
       </div>
       <div class="muted small">Müəllif: ${escapeHtml(cr.username || "")} · ${escapeHtml(projectLabelSafe(cr.projectId))} · ${escapeHtml(formatTimestamp(cr.createdAt))} · ${files.length} fayl · +${cr.additions || 0} −${cr.deletions || 0}</div>
       ${cr.reviewComment ? `<div class="change-review-note" style="margin-top:10px"><strong>Rəy şərhi:</strong> ${escapeHtml(cr.reviewComment)}</div>` : ""}
+      ${renderValidationSummary(cr.validation)}
       ${pushed ? `<div class="change-pushed" style="margin-top:10px">Göndərilən budaq <code>${escapeHtml(pushed.branch || "")}</code> · commit <code>${escapeHtml(String(pushed.commitSha || "").slice(0, 12))}</code>${pushed.prUrl ? ` · <a href="${escapeHtml(pushed.prUrl)}" target="_blank" rel="noopener noreferrer">Pull request</a>` : ""}${cr.prMerged ? ` · <span class="badge badge-ok">birləşdirildi</span>` : cr.prState ? ` · <span class="badge badge-info">PR ${escapeHtml(statusLabel(cr.prState))}</span>` : ""}</div>` : ""}
       ${cr.pushError ? `<div class="ws-status error" style="margin-top:10px">Göndərmə xətası: ${escapeHtml(cr.pushError)}</div>` : ""}
       <div style="margin-top:12px">${files.length ? files.map((f) => `<div class="change-detail-file">

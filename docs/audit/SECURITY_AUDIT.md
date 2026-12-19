@@ -603,3 +603,13 @@ Tests executed after this update:
 - Regressions: `tests/test-localization-az.mjs` 7/7, `data/test-multiuser-api.mjs` 41/41, `data/test-multiuser-e2e.mjs` 24/24.
 
 Remaining gaps: approvals are mutable JSON without signature/append-only history or expiry; pushed commit/PR metadata is not cryptographically bound to the approval record; validation report file is not separately stored outside change request metadata; no UI for validation checks.
+
+## v0.2 validation summary UI update (2026-12-19, root agent)
+
+- Admin review detail and Changes view now show a localized validation summary (`renderValidationSummary`): ready/blocked badge, counts, short report hash, and a collapsible Azerbaijani check list (status labels, check labels, localized secret rule names with path/line). Raw English server details are not rendered; full report remains in API responses. CSS added in `public/styles/views.css`.
+
+Tests executed after this update:
+
+- `tests/test-localization-az.mjs`: 7/7; browser `data/test-optionc-ui.mjs`: 50/50.
+
+Remaining gaps unchanged: mutable approvals without signatures/expiry, no separate report artifact, execution-dependent validation checks skipped.

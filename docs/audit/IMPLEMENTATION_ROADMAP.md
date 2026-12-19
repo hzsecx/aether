@@ -473,3 +473,14 @@ Tests executed after this update:
 - Regressions: `tests/test-localization-az.mjs` 7/7, `data/test-multiuser-api.mjs` 41/41, `data/test-multiuser-e2e.mjs` 24/24.
 
 Blocked/remaining: append-only/signed approvals and commit/PR binding, validation container/tool execution, validation detail UI, self-service password reset, Argon2id, WebAuthn, step-up auth, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## Validation summary UI addendum (2026-12-19, root agent)
+
+Displayed localized validation report summary in admin review and Changes views, closing the validation UI display gap.
+
+Tests executed after this update:
+
+- `tests/test-localization-az.mjs`: 7/7
+- Browser `data/test-optionc-ui.mjs`: 50/50.
+
+Blocked/remaining: append-only/signed approvals and commit/PR binding, validation container/tool execution, self-service password reset, Argon2id, WebAuthn, step-up auth, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

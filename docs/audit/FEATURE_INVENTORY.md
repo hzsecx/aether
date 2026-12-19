@@ -230,3 +230,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Approvals now verify snapshot diff hash and validation report hash, record an approval binding (`diffHash`, `validationReportHash`, approver, timestamp), and push re-verifies report integrity and approval binding before upload. Tests: `tests/test-v02-validation-pipeline.mjs` 4/4, `tests/test-localization-az.mjs` 7/7, `data/test-multiuser-api.mjs` 41/41, `data/test-multiuser-e2e.mjs` 24/24.
 - Remaining gaps: append-only/signed approvals with expiry, commit/PR binding, separate report storage, validation detail UI, self-service password reset, Argon2id, WebAuthn, step-up auth, validation container execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live container/PostgreSQL verification.
+
+## v0.2 validation summary UI update (2026-12-19)
+
+- Admin review and Changes view display a localized validation summary (ready/blocked badge, counts, short report hash, collapsible check list, localized secret findings). Tests: `tests/test-localization-az.mjs` 7/7, browser `data/test-optionc-ui.mjs` 50/50.
+- Remaining gaps: append-only/signed approvals with expiry, commit/PR binding, separate report storage, self-service password reset, Argon2id, WebAuthn, step-up auth, validation container execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live container/PostgreSQL verification.

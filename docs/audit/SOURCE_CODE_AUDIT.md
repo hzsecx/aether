@@ -244,3 +244,9 @@ Not verified or not claimed:
 - `server.mjs`: approve route verifies snapshot and validation report hashes, stores `cr.approval` binding and audit hashes; push route verifies report hash and approval binding before uploading. `public/app.js` maps the two new errors.
 - `tests/test-v02-validation-pipeline.mjs`: expanded assertions for report hash verification, approval fields/audit and push success.
 - Limits: approvals remain mutable in `change-requests.json`; no separate report file or UI.
+
+## v0.2 validation summary UI update (2026-12-19)
+
+- `public/app.js`: added `validationStatusLabel`, `validationStatusBadge`, `validationCheckLabel`, `validationSecretRuleLabel`, `renderValidationSummary`; wired into `renderChangeDetail` and the Changes view detail; findings show path/line/localized rule only.
+- `public/styles/views.css`: added `.validation-summary`, `.validation-details`, `.validation-list`, `.validation-check`, `.validation-check-label`, `.validation-hash`.
+- No API or server changes.
