@@ -88,8 +88,19 @@ function ensureDevKeyFile(file) {
   return key;
 }
 
-function envelopeAad(kid) {
-  return Buffer.from(`aether:mfa-secret:v1:${kid}`, "utf8");
+const PURPOSE_RE = /^[a-z0-9-]{1,32}$/;
+
+function resolvePurpose(purpose) {
+  if (purpose === undefined || purpose === null || purpose === "") return "mfa-secret";
+  const value = String(purpose);
+  if (!PURPOSE_RE.test(value)) {
+    throw new SecretVaultError("Encryption purpose must match [a-z0-9-]{1,32}", "SECRET_VAULT_PURPOSE");
+  }
+  return value;
+}
+
+function envelopeAad(kid, purpose = "mfa-secret") {
+  return Buffer.from(`aether:${purpose}:v1:${kid}`, "utf8");
 }
 
 export function createSecretVault(options = {}) {
@@ -167,16 +178,17 @@ export function createSecretVault(options = {}) {
     return typeof value === "string" && value.startsWith(`${ENVELOPE_PREFIX}:`);
   }
 
-  function encrypt(plaintext) {
+  function encrypt(plaintext, { purpose } = {}) {
     requireConfigured();
     if (typeof plaintext !== "string" || !plaintext) {
       throw new SecretVaultError("Secret plaintext must be a non-empty string", "SECRET_VAULT_INPUT");
     }
+    const resolvedPurpose = resolvePurpose(purpose);
     const kid = activeKid;
     const key = keys.get(kid);
     const iv = crypto.randomBytes(IV_BYTES);
     const cipher = crypto.createCipheriv(CIPHER, key, iv, { authTagLength: TAG_BYTES });
-    cipher.setAAD(envelopeAad(kid));
+    cipher.setAAD(envelopeAad(kid, resolvedPurpose));
     const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
     const tag = cipher.getAuthTag();
     return [
@@ -188,7 +200,7 @@ export function createSecretVault(options = {}) {
     ].join(":");
   }
 
-  function decrypt(value, { allowLegacyPlaintext = true } = {}) {
+  function decrypt(value, { allowLegacyPlaintext = true, purpose } = {}) {
     if (typeof value !== "string" || !value) {
       throw new SecretVaultError("Secret value is missing", "SECRET_VAULT_INPUT");
     }
@@ -199,6 +211,7 @@ export function createSecretVault(options = {}) {
       return { plaintext: value, encrypted: false, legacy: true, kid: null, needsRotation: true };
     }
     requireConfigured();
+    const resolvedPurpose = resolvePurpose(purpose);
     const parts = value.split(":");
     if (parts.length !== 5 || parts[0] !== ENVELOPE_PREFIX) {
       throw new SecretVaultError("Secret envelope is malformed", "SECRET_VAULT_FORMAT");
@@ -226,7 +239,7 @@ export function createSecretVault(options = {}) {
     }
     try {
       const decipher = crypto.createDecipheriv(CIPHER, key, iv, { authTagLength: TAG_BYTES });
-      decipher.setAAD(envelopeAad(kid));
+      decipher.setAAD(envelopeAad(kid, resolvedPurpose));
       decipher.setAuthTag(tag);
       const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
       return { plaintext, encrypted: true, legacy: false, kid, needsRotation: kid !== activeKid };

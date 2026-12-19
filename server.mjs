@@ -59,6 +59,16 @@ import {
   verifyApprovalSignature,
 } from "./src/validation/approval-signature.mjs";
 import { buildLiveness, buildReadiness, checkWritableDir, summarizeReadiness } from "./src/runtime/health.mjs";
+import {
+  buildGitHubAuthorizeUrl,
+  createOAuthState,
+  exchangeGitHubCode,
+  fetchGitHubUser,
+  repoListFromGitHubApi,
+  resolveGitHubOAuthConfig,
+  verifyOAuthState,
+} from "./src/github/oauth.mjs";
+import { createGitHubConnectionStore } from "./src/github/connections.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const passwordHashingConfig = resolvePasswordHashing(process.env);
@@ -1084,8 +1094,13 @@ const TASKS_FILE = path.join(DATA_DIR, "tasks.json");
 const NOTIFICATIONS_FILE = path.join(DATA_DIR, "notifications.json");
 const SECURITY_EVENTS_FILE = path.join(DATA_DIR, "security-events.json");
 const USAGE_FILE = path.join(DATA_DIR, "usage.json");
+const GITHUB_CONNECTIONS_FILE = path.join(DATA_DIR, "github-connections.json");
 const WORKSPACES_META_DIR = path.join(DATA_DIR, "workspaces-meta");
 const REPOS_DIR = path.resolve(process.env.AETHER_REPOS_DIR || path.join(DATA_DIR, "repos"));
+const githubConnectionStore = createGitHubConnectionStore({
+  file: GITHUB_CONNECTIONS_FILE,
+  vault: secretVault,
+});
 const USER_WORKSPACES_DIR = path.resolve(
   process.env.AETHER_USER_WORKSPACES_DIR || path.join(WORKSPACES_DIR, "users"),
 );
@@ -2320,12 +2335,15 @@ function encodeRefPath(ref) {
 function projectBaseDir(projectId) {
   return path.join(REPOS_DIR, projectId, "base");
 }
-async function downloadProjectSnapshot(project, sha) {
+async function downloadProjectSnapshot(project, sha, tokenOverride) {
   const dest = projectBaseDir(project.id);
   const parent = path.dirname(dest);
   fs.mkdirSync(parent, { recursive: true });
   const zipUrl = `${GITHUB_CODELOAD_BASE}/${encodeURIComponent(project.owner)}/${encodeURIComponent(project.repo)}/zip/${sha || "HEAD"}`;
-  const token = await getGitHubToken({ owner: project.owner, repo: project.repo });
+  const token =
+    tokenOverride !== undefined
+      ? tokenOverride
+      : await getGitHubToken({ owner: project.owner, repo: project.repo });
   const zipBuf = await downloadZipBuffer(zipUrl, undefined, token);
   const tmp = path.join(parent, `.base.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   fs.mkdirSync(tmp, { recursive: true });
@@ -3004,6 +3022,15 @@ function json(res, status, body, extraHeaders) {
   res.end(data);
 }
 
+function redirect(res, location, status = 302, extraHeaders = {}) {
+  res.writeHead(status, {
+    location,
+    "cache-control": "no-store",
+    ...(extraHeaders || {}),
+  });
+  res.end();
+}
+
 async function readBody(req, maxBytes = 2 * 1024 * 1024) {
   const chunks = [];
   let total = 0;
@@ -3102,6 +3129,326 @@ function serveStatic(res, urlPath) {
     });
     res.end(data);
   });
+}
+
+// ---------------------------------------------------------------------------
+// GitHub personal account OAuth (FAZ 04)
+// ---------------------------------------------------------------------------
+const GITHUB_OAUTH_COOKIE = "aether_github_oauth_state";
+const GITHUB_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+const GITHUB_PERSONAL_TIMEOUT_MS = 15000;
+const GITHUB_OWNER_REPO_RE = /^[A-Za-z0-9_.-]{1,100}$/;
+
+function githubOAuthCookieAttrs(req) {
+  return cookieAttrs(req).replace("Path=/", "Path=/api/github/oauth");
+}
+
+function githubOAuthStateCookie(req, state) {
+  return `${GITHUB_OAUTH_COOKIE}=${encodeURIComponent(state)}; Max-Age=${Math.floor(GITHUB_OAUTH_STATE_TTL_MS / 1000)}; ${githubOAuthCookieAttrs(req)}`;
+}
+
+function githubOAuthClearCookie(req) {
+  return `${GITHUB_OAUTH_COOKIE}=; Max-Age=0; ${githubOAuthCookieAttrs(req)}`;
+}
+
+function resolveGitHubOAuthRedirectUri(req, config) {
+  if (config?.redirectUri) return config.redirectUri;
+  if (isProductionMode()) return null;
+  const host = String(req.headers?.host || "").trim();
+  if (!/^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(host)) return null;
+  return `${requestProto(req)}://${host}/api/github/oauth/callback`;
+}
+
+function githubOAuthStateSecret(config) {
+  return String(process.env.GITHUB_OAUTH_STATE_SECRET || "").trim() || config?.clientSecret || "";
+}
+
+function githubOAuthSummary(req) {
+  const config = resolveGitHubOAuthConfig(process.env);
+  const redirectUri = config.configured ? resolveGitHubOAuthRedirectUri(req, config) : null;
+  const missing = [];
+  if (!config.clientId) missing.push("GITHUB_OAUTH_CLIENT_ID");
+  if (!config.clientSecret) missing.push("GITHUB_OAUTH_CLIENT_SECRET");
+  if (!redirectUri) missing.push("GITHUB_OAUTH_REDIRECT_URI");
+  return {
+    configured: Boolean(config.configured && redirectUri),
+    authorizePath: "/api/github/oauth/start",
+    missing,
+  };
+}
+
+function githubResultPath(returnTo, code, reason) {
+  const base =
+    typeof returnTo === "string" && /^\/[A-Za-z0-9._~\-/]*$/.test(returnTo) && !returnTo.startsWith("//")
+      ? returnTo
+      : "/admin/github";
+  const params = new URLSearchParams();
+  params.set("github", code);
+  if (reason) params.set("reason", reason);
+  return `${base}?${params.toString()}`;
+}
+
+function handleGitHubOAuthStart(req, res, user) {
+  const config = resolveGitHubOAuthConfig(process.env);
+  const redirectUri = config.configured ? resolveGitHubOAuthRedirectUri(req, config) : null;
+  if (!config.configured || !redirectUri) {
+    return redirect(res, githubResultPath("/admin/github", "not_configured"));
+  }
+  try {
+    const { state } = createOAuthState({
+      userId: user.id,
+      returnTo: "/admin/github",
+      ttlMs: GITHUB_OAUTH_STATE_TTL_MS,
+      secret: githubOAuthStateSecret(config),
+    });
+    const authorizeUrl = buildGitHubAuthorizeUrl({ config, state, redirectUri });
+    return redirect(res, authorizeUrl, 302, {
+      "set-cookie": githubOAuthStateCookie(req, state),
+    });
+  } catch (err) {
+    return redirect(res, githubResultPath("/admin/github", "error", "start"));
+  }
+}
+
+function denyGitHubOAuth(req, res, user, code, reason, detail = {}) {
+  try {
+    auditAction(user, "github.oauth.denied", null, user.id, { reason, ...detail }, req);
+  } catch {
+    /* ignore audit failures */
+  }
+  try {
+    recordSecurityEvent("github.oauth.denied", {
+      req,
+      userId: user.id,
+      username: user.username,
+      severity: "warning",
+      detail: { reason, ...detail },
+    });
+  } catch {
+    /* ignore security event failures */
+  }
+  return redirect(res, githubResultPath("/admin/github", code, reason), 302, {
+    "set-cookie": githubOAuthClearCookie(req),
+  });
+}
+
+async function handleGitHubOAuthCallback(req, res, url, user) {
+  const config = resolveGitHubOAuthConfig(process.env);
+  const redirectUri = config.configured ? resolveGitHubOAuthRedirectUri(req, config) : null;
+  if (!config.configured || !redirectUri) {
+    return redirect(res, githubResultPath("/admin/github", "not_configured"), 302, {
+      "set-cookie": githubOAuthClearCookie(req),
+    });
+  }
+  const stateParam = String(url.searchParams.get("state") || "");
+  const stateCookie = String(parseCookies(req)[GITHUB_OAUTH_COOKIE] || "");
+  const payload = verifyOAuthState({
+    state: stateParam,
+    secret: githubOAuthStateSecret(config),
+  });
+  if (!payload || payload.userId !== user.id || !stateCookie || !safeStringEqual(stateCookie, stateParam)) {
+    return denyGitHubOAuth(req, res, user, "invalid_state", "state");
+  }
+  const returnTo = payload.returnTo || "/admin/github";
+  const fail = (code, reason, detail = {}) => {
+    try {
+      auditAction(user, "github.oauth.denied", null, user.id, { reason, ...detail }, req);
+    } catch {
+      /* ignore audit failures */
+    }
+    try {
+      recordSecurityEvent("github.oauth.denied", {
+        req,
+        userId: user.id,
+        username: user.username,
+        severity: "warning",
+        detail: { reason, ...detail },
+      });
+    } catch {
+      /* ignore security event failures */
+    }
+    return redirect(res, githubResultPath(returnTo, code, reason), 302, {
+      "set-cookie": githubOAuthClearCookie(req),
+    });
+  };
+  const ghError = String(url.searchParams.get("error") || "");
+  if (ghError) {
+    return fail(
+      ghError === "access_denied" ? "denied" : "error",
+      ghError === "access_denied" ? "access_denied" : "oauth",
+    );
+  }
+  const code = String(url.searchParams.get("code") || "");
+  if (!code) return fail("error", "missing_code");
+  const exchange = await exchangeGitHubCode({ config, code, redirectUri });
+  if (!exchange.ok || !exchange.token) {
+    return fail("error", "exchange", { error: String(exchange.error || "").slice(0, 200) });
+  }
+  const userRes = await fetchGitHubUser({ config, token: exchange.token });
+  if (!userRes.ok || !userRes.user || !userRes.user.login) {
+    return fail("error", "user", {
+      status: userRes.status || 0,
+      error: String(userRes.error || "").slice(0, 200),
+    });
+  }
+  let summary;
+  try {
+    summary = githubConnectionStore.connect(user.id, {
+      githubUserId: userRes.user.id,
+      login: userRes.user.login,
+      avatarUrl: userRes.user.avatarUrl,
+      name: userRes.user.name,
+      token: exchange.token,
+      scopes: exchange.scope,
+    });
+  } catch (err) {
+    return fail("error", "vault", { message: String(err?.message || "").slice(0, 200) });
+  }
+  try {
+    auditAction(
+      user,
+      "github.connect",
+      null,
+      user.id,
+      {
+        githubUserId: summary.githubUserId,
+        login: summary.login,
+        scopes: summary.scopes,
+      },
+      req,
+    );
+  } catch {
+    /* ignore audit failures */
+  }
+  return redirect(res, githubResultPath(returnTo, "connected"), 302, {
+    "set-cookie": githubOAuthClearCookie(req),
+  });
+}
+
+function githubHeaderValue(headers, name) {
+  if (!headers) return null;
+  if (typeof headers.get === "function") return headers.get(name);
+  const lower = String(name).toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (String(key).toLowerCase() === lower) return value;
+  }
+  return null;
+}
+
+function githubRateLimitInfo(headers) {
+  const remainingRaw = githubHeaderValue(headers, "x-ratelimit-remaining");
+  const resetRaw = githubHeaderValue(headers, "x-ratelimit-reset");
+  const retryRaw = githubHeaderValue(headers, "retry-after");
+  const remaining = remainingRaw === null || remainingRaw === undefined ? null : Number(remainingRaw);
+  const reset = resetRaw === null || resetRaw === undefined ? null : Number(resetRaw);
+  const retryAfter = retryRaw === null || retryRaw === undefined ? null : Number(retryRaw);
+  return {
+    remaining: Number.isFinite(remaining) ? remaining : null,
+    reset: Number.isFinite(reset) ? reset : null,
+    retryAfter: Number.isFinite(retryAfter) ? retryAfter : null,
+  };
+}
+
+async function fetchGitHubPersonal(config, apiUrl, token) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GITHUB_PERSONAL_TIMEOUT_MS);
+  try {
+    const response = await fetch(apiUrl, {
+      method: "GET",
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "User-Agent": "Aether",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    let data = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = text.slice(0, 500);
+      }
+    }
+    return {
+      ok: response.ok,
+      status: response.status,
+      data,
+      headers: response.headers,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      data: null,
+      headers: null,
+      error: err?.name === "AbortError" ? "timeout" : "network",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function sendGitHubPersonalFailure(res, result, { notFoundMessage } = {}) {
+  if (result.status === 404) {
+    return json(res, 404, {
+      error: notFoundMessage || "GitHub repository not found or not accessible",
+      code: "GITHUB_NOT_FOUND",
+    });
+  }
+  if (result.status === 401) {
+    return json(res, 409, {
+      error: "GitHub connection is no longer authorized. Reconnect your account.",
+      code: "GITHUB_TOKEN_INVALID",
+    });
+  }
+  if (result.status === 403) {
+    const rate = githubRateLimitInfo(result.headers);
+    if (rate.remaining === 0 || rate.retryAfter !== null) {
+      const retryAt =
+        rate.reset !== null
+          ? rate.reset * 1000
+          : rate.retryAfter !== null
+            ? Date.now() + rate.retryAfter * 1000
+            : null;
+      return json(res, 429, {
+        error: "GitHub API rate limit exceeded. Try again later.",
+        code: "GITHUB_RATE_LIMIT",
+        retryAt,
+      });
+    }
+    return json(res, 502, {
+      error: "GitHub denied this request. Check the granted scopes.",
+      code: "GITHUB_FORBIDDEN",
+    });
+  }
+  return json(res, 502, {
+    error: result.error === "timeout" ? "GitHub did not respond (timeout)" : "GitHub API request failed",
+    code: "GITHUB_API_ERROR",
+  });
+}
+
+function requireGitHubPersonalToken(res, user) {
+  const connection = githubConnectionStore.getPublic(user.id);
+  if (!connection.connected) {
+    json(res, 409, {
+      error: "Connect your personal GitHub account first.",
+      code: "GITHUB_NOT_CONNECTED",
+    });
+    return null;
+  }
+  const token = githubConnectionStore.getToken(user.id);
+  if (!token) {
+    json(res, 409, {
+      error: "GitHub connection could not be read. Reconnect your account.",
+      code: "GITHUB_TOKEN_UNAVAILABLE",
+    });
+    return null;
+  }
+  return { connection, token };
 }
 
 // ---------------------------------------------------------------------------
@@ -3610,6 +3957,23 @@ async function handleApi(req, res, url) {
       recordSecurityEvent("auth.mfa.disabled", { req, userId: current.id, username: current.username });
       return json(res, 200, { user: authUserSummary(current) });
     }
+  }
+
+  // GitHub personal OAuth browser flow: unauthenticated starts go back to the
+  // login screen instead of a JSON 401. GET requests are CSRF-safe and the
+  // state parameter is HMAC-signed, bound to the user, and checked against
+  // the short-lived state cookie.
+  if (
+    parts[1] === "github" &&
+    parts[2] === "oauth" &&
+    parts.length === 4 &&
+    (parts[3] === "start" || parts[3] === "callback") &&
+    method === "GET"
+  ) {
+    const oauthUser = authenticate(req);
+    if (!oauthUser) return redirect(res, "/", 302);
+    if (parts[3] === "start") return handleGitHubOAuthStart(req, res, oauthUser);
+    return await handleGitHubOAuthCallback(req, res, url, oauthUser);
   }
 
   // ---- Authentication required for everything below ------------------------
@@ -4310,6 +4674,116 @@ async function handleApi(req, res, url) {
   }
 
   // ---- GitHub status -------------------------------------------------------
+  if (parts[1] === "github" && parts[2] === "connection" && parts.length === 3 && method === "GET") {
+    const connection = githubConnectionStore.getPublic(user.id);
+    const serverIntegrationConfigured = isGitHubAppConfigured() || Boolean(process.env.GITHUB_TOKEN);
+    return json(res, 200, {
+      oauth: githubOAuthSummary(req),
+      connection,
+      serverIntegration: { configured: serverIntegrationConfigured },
+      capabilities: {
+        repoDiscovery: Boolean(connection.connected),
+        personalSnapshotReadFallback: Boolean(connection.connected && !serverIntegrationConfigured),
+      },
+    });
+  }
+
+  if (parts[1] === "github" && parts[2] === "oauth" && parts[3] === "disconnect" && parts.length === 4 && method === "POST") {
+    const existed = githubConnectionStore.disconnect(user.id);
+    if (existed) auditAction(user, "github.disconnect", null, user.id, null, req);
+    return json(res, 200, { ok: true, connection: githubConnectionStore.getPublic(user.id) });
+  }
+
+  if (parts[1] === "github" && parts[2] === "repos" && parts.length === 3 && method === "GET") {
+    const auth = requireGitHubPersonalToken(res, user);
+    if (!auth) return;
+    const config = resolveGitHubOAuthConfig(process.env);
+    const apiBase = (config.apiBase || GITHUB_API_BASE).replace(/\/+$/, "");
+    const pageRaw = Number(url.searchParams.get("page") || "1");
+    const perPageRaw = Number(url.searchParams.get("perPage") || url.searchParams.get("per_page") || "50");
+    const page = Number.isFinite(pageRaw) ? Math.min(1000, Math.max(1, Math.trunc(pageRaw))) : 1;
+    const perPage = Number.isFinite(perPageRaw) ? Math.min(100, Math.max(1, Math.trunc(perPageRaw))) : 50;
+    const q = String(url.searchParams.get("q") || "").trim().slice(0, 100);
+    const query = new URLSearchParams();
+    let endpoint;
+    if (q) {
+      query.set("q", `${q} user:${auth.connection.login}`);
+      query.set("sort", "updated");
+      query.set("order", "desc");
+      query.set("per_page", String(perPage));
+      query.set("page", String(page));
+      endpoint = `${apiBase}/search/repositories?${query.toString()}`;
+    } else {
+      query.set("affiliation", "owner,collaborator,organization_member");
+      query.set("visibility", "all");
+      query.set("sort", "updated");
+      query.set("direction", "desc");
+      query.set("per_page", String(perPage));
+      query.set("page", String(page));
+      endpoint = `${apiBase}/user/repos?${query.toString()}`;
+    }
+    const result = await fetchGitHubPersonal(config, endpoint, auth.token);
+    if (!result.ok) return sendGitHubPersonalFailure(res, result);
+    const importedSet = new Set(projects.map((p) => `${p.owner}/${p.repo}`.toLowerCase()));
+    const items = repoListFromGitHubApi(result.data, importedSet);
+    const linkHeader = String(githubHeaderValue(result.headers, "link") || "");
+    const rate = githubRateLimitInfo(result.headers);
+    const totalFromSearch =
+      q && result.data && typeof result.data.total_count === "number" ? result.data.total_count : null;
+    const hasMore = q
+      ? totalFromSearch !== null
+        ? page * perPage < totalFromSearch
+        : items.length === perPage
+      : /rel="next"/i.test(linkHeader);
+    return json(res, 200, {
+      items,
+      page,
+      perPage,
+      hasMore,
+      total: totalFromSearch,
+      query: q || null,
+      source: q ? "search" : "user-repos",
+      rateLimit: {
+        remaining: rate.remaining,
+        resetAt: rate.reset !== null ? rate.reset * 1000 : null,
+      },
+    });
+  }
+
+  if (
+    parts[1] === "github" &&
+    parts[2] === "repos" &&
+    parts.length === 6 &&
+    parts[5] === "branches" &&
+    method === "GET"
+  ) {
+    const auth = requireGitHubPersonalToken(res, user);
+    if (!auth) return;
+    const owner = safeDecode(parts[3]);
+    const repo = safeDecode(parts[4]);
+    if (!GITHUB_OWNER_REPO_RE.test(owner) || !GITHUB_OWNER_REPO_RE.test(repo)) {
+      return json(res, 400, { error: "Invalid GitHub owner or repository" });
+    }
+    const config = resolveGitHubOAuthConfig(process.env);
+    const apiBase = (config.apiBase || GITHUB_API_BASE).replace(/\/+$/, "");
+    const endpoint = `${apiBase}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches?per_page=100`;
+    const result = await fetchGitHubPersonal(config, endpoint, auth.token);
+    if (!result.ok) {
+      return sendGitHubPersonalFailure(res, result, {
+        notFoundMessage: "Repository not found on GitHub or access is denied",
+      });
+    }
+    const rawBranches = Array.isArray(result.data) ? result.data : [];
+    const branches = rawBranches
+      .map((branch) => ({
+        name: typeof branch?.name === "string" ? branch.name.trim() : "",
+        sha: typeof branch?.commit?.sha === "string" ? branch.commit.sha : null,
+        protected: Boolean(branch?.protected),
+      }))
+      .filter((branch) => branch.name);
+    return json(res, 200, { owner, repo, branches });
+  }
+
   if (parts[1] === "github" && parts[2] === "status" && parts.length === 3 && method === "GET") {
     if (!isAdmin) return adminDenied();
     const appConfigured = isGitHubAppConfigured();
@@ -4357,10 +4831,18 @@ async function handleApi(req, res, url) {
       }
       let defaultBranch = branchOverride || "main";
       let baseSha = null;
+      const serverGitHubConfigured = isGitHubAppConfigured() || Boolean(process.env.GITHUB_TOKEN);
+      // A connected personal account can be used ONLY as a read fallback for
+      // importing a snapshot when the server has no trusted integration
+      // configured. Push/sync still requires the server GitHub App/token.
+      const personalReadToken = serverGitHubConfigured
+        ? undefined
+        : githubConnectionStore.getToken(user.id) || null;
       try {
         const repoRes = await ghFetch(`/repos/${encodeURIComponent(repoInfo.owner)}/${encodeURIComponent(repoInfo.repo)}`, {
           owner: repoInfo.owner,
           repo: repoInfo.repo,
+          token: personalReadToken,
         });
         if (repoRes.ok && repoRes.data?.default_branch && !branchOverride) defaultBranch = repoRes.data.default_branch;
       } catch {
@@ -4370,7 +4852,7 @@ async function handleApi(req, res, url) {
         const ref = branchOverride || defaultBranch;
         const commitRes = await ghFetch(
           `/repos/${encodeURIComponent(repoInfo.owner)}/${encodeURIComponent(repoInfo.repo)}/commits/${encodeRefPath(ref)}`,
-          { owner: repoInfo.owner, repo: repoInfo.repo },
+          { owner: repoInfo.owner, repo: repoInfo.repo, token: personalReadToken },
         );
         if (commitRes.ok && commitRes.data?.sha) baseSha = commitRes.data.sha;
       } catch {
@@ -4392,7 +4874,7 @@ async function handleApi(req, res, url) {
         updatedAt: now,
       };
       try {
-        await downloadProjectSnapshot(project, baseSha);
+        await downloadProjectSnapshot(project, baseSha, personalReadToken);
       } catch (err) {
         try {
           fs.rmSync(path.join(REPOS_DIR, id), { recursive: true, force: true });
@@ -4403,7 +4885,23 @@ async function handleApi(req, res, url) {
       }
       projects.push(project);
       saveProjects();
-      auditAction(user, "project.create", project.id, project.id, { owner: project.owner, repo: project.repo, baseSha }, req);
+      auditAction(
+        user,
+        "project.create",
+        project.id,
+        project.id,
+        {
+          owner: project.owner,
+          repo: project.repo,
+          baseSha,
+          snapshotAuth: personalReadToken
+            ? "personal-read"
+            : serverGitHubConfigured
+              ? "server"
+              : "anonymous",
+        },
+        req,
+      );
       return json(res, 201, projectPublic(project, user));
     }
     if (parts.length >= 3) {
@@ -5940,7 +6438,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    "default-src 'self'; img-src 'self' data: blob: https://avatars.githubusercontent.com; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
   );
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   try {

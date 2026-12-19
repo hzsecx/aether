@@ -15,7 +15,10 @@ and `command-policy` extraction. FAZ 03 has started with `router.js`,
 overview, page headers, primary actions, route-backed section URLs, real
 read-only user/project detail pages and a server SPA fallback for `/admin`
 paths. Security event details no longer render `[object Object]`. The other
-phases remain pending. No phase is marked PASS.
+phases remain pending, except FAZ 04 and FAZ 06 have a shipped personal GitHub
+OAuth and import wizard slice, documented in
+[GITHUB_PERSONAL_CONNECT.md](./GITHUB_PERSONAL_CONNECT.md). No phase is marked
+PASS and v0.3 is not deployed.
 
 ## Verified findings from the source review
 
@@ -25,12 +28,14 @@ phases remain pending. No phase is marked PASS.
   CSS Grid automatic placement when the sidebar was removed with `display:none`.
 - `public/app.js` was 7979 lines and `server.mjs` 5958 lines on the reviewed
   tree, matching the plan's size warning.
-- Personal GitHub account linking, invitation onboarding and the visual
-  permission explorer do not exist yet in this tree. FAZ 03 now provides a
-  full-screen Admin Center application workspace with real overview data and
-  route-backed section pages plus real user and project detail pages; pending
-  teams/invitations/providers sections and the complete route inventory from
-  the plan are still incomplete.
+- Personal GitHub account linking now exists as a FAZ 04/06 slice (personal
+  OAuth, encrypted token storage, repository picker and four-step import
+  wizard), see [GITHUB_PERSONAL_CONNECT.md](./GITHUB_PERSONAL_CONNECT.md).
+  Invitation onboarding and the visual permission explorer do not exist yet in
+  this tree. FAZ 03 provides a full-screen Admin Center application workspace
+  with real overview data and route-backed section pages plus real user and
+  project detail pages; pending teams/invitations/providers sections and the
+  complete route inventory from the plan are still incomplete.
 - Container isolation for ACP runtimes is already implemented in v0.2.0 and
   live verified on the production Linux host. Provider credentials are passed
   through the runtime env allowlist; there is still no central AI Gateway.
@@ -48,9 +53,9 @@ phases remain pending. No phase is marked PASS.
 | FAZ 01 UI bug audit and sidebar layout | In progress, P0 fixed |
 | FAZ 02 Shared components and frontend modularization | Started with layout controller extraction |
 | FAZ 03 Admin Center and router | Started: full-screen Admin Center shell, real-data overview, page headers/primary actions, history router, 10 section routes, read-only user/project detail routes, pending route pages, structured security details and SPA deep-link fallback |
-| FAZ 04 Personal GitHub connection | Not started |
+| FAZ 04 Personal GitHub connection | Started: personal OAuth connection slice shipped, see [GITHUB_PERSONAL_CONNECT.md](./GITHUB_PERSONAL_CONNECT.md) |
 | FAZ 05 Organization GitHub App installation | Not started |
-| FAZ 06 Visual repository import wizard | Not started |
+| FAZ 06 Visual repository import wizard | Started: four-step import wizard slice shipped, see [GITHUB_PERSONAL_CONNECT.md](./GITHUB_PERSONAL_CONNECT.md) |
 | FAZ 07 Invitations and developer onboarding | Not started |
 | FAZ 08 Visual permission explorer | Not started |
 | FAZ 09 Project management and workspace launcher | Not started |
@@ -60,3 +65,12 @@ phases remain pending. No phase is marked PASS.
 | FAZ 13 Notification center and settings | Not started |
 | FAZ 14 Responsive, accessibility and performance | Initial responsive layout test added |
 | FAZ 15 Security review, browser E2E and final regression | Not started |
+
+## GitHub personal connection test commands
+
+```
+node tests/test-v03-github-oauth.mjs
+node tests/test-v03-github-picker.mjs
+node tests/test-v03-github-connect-ui.mjs
+node tests/test-v03-github-oauth-unconfigured.mjs
+```

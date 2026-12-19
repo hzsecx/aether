@@ -50,6 +50,12 @@ Additional extracted modules:
     fallbacks, without `[object Object]`.
   - `userDetailView()` and `projectDetailView()` build pure real-data summaries
     for detail pages without inventing ownership or members.
+- `public/github-picker.js`
+  - Pure presentation helpers for the visual GitHub repository import wizard:
+    repository normalization/deduplication, client filter, sorting, summary
+    counts, Azerbaijani visibility/imported labels, branch options, wizard
+    step gating and coarse progress labels via `formatCommitProgress`.
+  - No DOM, network or dependency use; never invents counts or percentages.
 
 `public/app.js` still contains the rest of the application and remains large.
 Future phases will continue extracting modules incrementally with regression
@@ -61,8 +67,10 @@ The plan lists layout, router, API client, auth state, GitHub connections,
 pickers, invitations, permission tree, user management, admin center, command
 policy/palette, model picker, workspace launcher, notification center, composer
 and runtime status modules. `layout-controller`, `api-client`,
-`command-policy`, `router`, `admin-routes` and `admin-detail` are implemented
-so far.
+`command-policy`, `router`, `admin-routes`, `admin-detail` and
+`github-picker` are implemented so far. The Admin Center GitHub page and its
+connection card, repository picker and import wizard state live in
+`public/app.js`. PAGES count is unchanged (still 14).
 
 ## Rules kept
 

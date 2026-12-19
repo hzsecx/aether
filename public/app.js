@@ -7,6 +7,17 @@ import { filterRuntimeCommands, runtimeCommandGroup } from "./command-policy.js"
 import { createRouter } from "./router.js";
 import { ADMIN_PAGES, ADMIN_PAGE_META, adminPathForTab, resolveAdminRoute } from "./admin-routes.js";
 import { eventDetailText, formatStructuredDetail, parseAdminDetailRoute, projectDetailView, userDetailView } from "./admin-detail.js";
+import {
+  branchOptionList,
+  filterRepoList,
+  formatCommitProgress,
+  normalizeRepoList,
+  repoImportedLabel,
+  repoPickerSummary,
+  repoVisibilityLabel,
+  sortedRepoList,
+  wizardStepState,
+} from "./github-picker.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -1381,6 +1392,16 @@ const SERVER_ERROR_AZ = {
   "Invalid defaultTheme": "Yanlış defaultTheme",
   "Invalid GitHub repository URL": "Yanlış GitHub repozitoriya URL-i",
   "Invalid GitHub repository (expected owner/repo or https://github.com/owner/repo)": "Yanlış GitHub repozitoriyası (owner/repo və ya https://github.com/owner/repo gözlənilir)",
+  "Invalid GitHub owner or repository": "Yanlış GitHub sahibi və ya repozitoriya adı",
+  "GitHub repository not found or not accessible": "GitHub repozitoriyası tapılmadı və ya əlçatan deyil",
+  "Repository not found on GitHub or access is denied": "Repository GitHub-da tapılmadı və ya çıxış yoxdur",
+  "GitHub connection is no longer authorized. Reconnect your account.": "GitHub bağlantısının icazəsi etibarsızdır. Hesabı yenidən bağlayın.",
+  "GitHub API rate limit exceeded. Try again later.": "GitHub API limiti tükəndi. Bir az sonra yenidən yoxlayın.",
+  "GitHub denied this request. Check the granted scopes.": "GitHub bu əməliyyata icazə vermədi. Lazımi scope-ların verildiyini yoxlayın.",
+  "Connect your personal GitHub account first.": "Əvvəlcə şəxsi GitHub hesabını bağlayın.",
+  "GitHub connection could not be read. Reconnect your account.": "GitHub bağlantısı oxuna bilmədi. Hesabı yenidən bağlayın.",
+  "GitHub did not respond (timeout)": "GitHub cavab vermədi (timeout)",
+  "GitHub API request failed": "GitHub API sorğusu alınmadı",
   "Invalid or expired challenge": "Doğrulama sorğusu yanlışdır və ya vaxtı bitib",
   "Invalid JSON body": "Yanlış JSON məzmunu",
   "invalid JSON body": "Yanlış JSON məzmunu",
@@ -2546,7 +2567,7 @@ async function runAdminPrimaryAction() {
     else if (action === "refresh-changes") await loadAdminChanges();
     else if (action === "audit-verify") $("#admin-audit-verify-btn")?.click();
     else if (action === "refresh-security") await loadAdminSecurity();
-    else if (action === "refresh-github") await loadAdminGithub();
+    else if (action === "refresh-github") await loadAdminGithub({ resetRepos: true });
     else if (action === "refresh-usage") await loadAdminUsage();
     else if (action === "refresh-system") await loadAdminSystem();
     else if (action === "save-settings") $("#admin-settings-save")?.click();
@@ -7673,23 +7694,616 @@ function renderAdminSecurity() {
     </div>`;
 }
 
-const adminGithubState = { status: null, statusError: "", projects: [], projectId: null, branches: null, branchesError: "", pulls: null, pullsError: "", loading: false };
+function createAdminGithubWizard() {
+  return {
+    open: false,
+    step: 2,
+    repo: null,
+    branches: null,
+    branchesError: "",
+    branchesLoading: false,
+    name: "",
+    branch: "",
+    permissionPaths: "**",
+    users: null,
+    usersError: "",
+    selectedUsers: new Set(),
+    submitting: false,
+    progress: null,
+    error: "",
+    created: null,
+    permissionFailures: [],
+  };
+}
 
-async function loadAdminGithub() {
+const adminGithubState = {
+  status: null,
+  statusError: "",
+  projects: [],
+  projectId: null,
+  branches: null,
+  branchesError: "",
+  pulls: null,
+  pullsError: "",
+  loading: false,
+  connection: null,
+  connectionError: "",
+  oauth: null,
+  serverIntegration: null,
+  capabilities: null,
+  repoQuery: "",
+  repoSearchQuery: "",
+  repos: [],
+  repoPage: 1,
+  perPage: 50,
+  repoHasMore: false,
+  repoTotal: null,
+  repoSource: null,
+  repoRateLimit: null,
+  repoLoading: false,
+  repoError: "",
+  repoLoaded: false,
+  repoRequestId: 0,
+  wizard: createAdminGithubWizard(),
+  oauthNoticeFor: "",
+};
+
+function resetAdminGithubState() {
+  adminGithubState.status = null;
+  adminGithubState.statusError = "";
+  adminGithubState.projects = [];
+  adminGithubState.projectId = null;
+  adminGithubState.branches = null;
+  adminGithubState.branchesError = "";
+  adminGithubState.pulls = null;
+  adminGithubState.pullsError = "";
+  adminGithubState.loading = false;
+  adminGithubState.connection = null;
+  adminGithubState.connectionError = "";
+  adminGithubState.oauth = null;
+  adminGithubState.serverIntegration = null;
+  adminGithubState.capabilities = null;
+  adminGithubState.repoQuery = "";
+  adminGithubState.repoSearchQuery = "";
+  adminGithubState.repos = [];
+  adminGithubState.repoPage = 1;
+  adminGithubState.repoHasMore = false;
+  adminGithubState.repoTotal = null;
+  adminGithubState.repoSource = null;
+  adminGithubState.repoRateLimit = null;
+  adminGithubState.repoLoading = false;
+  adminGithubState.repoError = "";
+  adminGithubState.repoLoaded = false;
+  adminGithubState.repoRequestId = 0;
+  adminGithubState.wizard = createAdminGithubWizard();
+  adminGithubState.oauthNoticeFor = "";
+}
+
+function consumeGithubOAuthNotice() {
+  const search = window.location.search || "";
+  const params = new URLSearchParams(search);
+  const result = params.get("github");
+  if (!result) return;
+  if (adminGithubState.oauthNoticeFor === search) return;
+  adminGithubState.oauthNoticeFor = search;
+  const reason = params.get("reason") || "";
+  if (result === "connected") toast("GitHub hesabı bağlandı");
+  else if (result === "denied") toast("GitHub icazəsi ləğv edildi", true);
+  else if (result === "not_configured") toast("GitHub OAuth serverdə konfiqurasiya edilməyib", true);
+  else if (result === "invalid_state") toast("OAuth state yoxlaması uğursuz oldu. Yenidən cəhd edin.", true);
+  else toast(`GitHub bağlantısı alınmadı${reason ? ` (${reason})` : ""}`, true);
+  try {
+    window.history.replaceState({}, "", window.location.pathname + (window.location.hash || ""));
+  } catch {
+    /* ignore history failures */
+  }
+}
+
+function isSafeGitHubAvatar(url) {
+  return typeof url === "string" && /^https:\/\/avatars\.githubusercontent\.com\//.test(url);
+}
+
+function githubConnectionCardHtml() {
+  const st = adminGithubState;
+  if (st.connectionError) {
+    return `<div class="card" style="margin-bottom:12px">
+      <div class="overview-panel-head"><h2>Şəxsi GitHub hesabı</h2><button class="btn-ghost btn-sm" type="button" data-admin-action="github-refresh">Yenilə</button></div>
+      <div class="unavailable-state"><div class="state-title">GitHub bağlantısı əlçatan deyil</div><div>${escapeHtml(st.connectionError)}</div></div>
+    </div>`;
+  }
+  const conn = st.connection;
+  const oauth = st.oauth || {};
+  if (conn?.connected) {
+    const avatar = isSafeGitHubAvatar(conn.avatarUrl)
+      ? `<img class="github-account-avatar" src="${escapeHtml(conn.avatarUrl)}" alt="" width="40" height="40" loading="lazy" />`
+      : `<span class="github-account-avatar github-account-avatar-fallback" aria-hidden="true">${escapeHtml((conn.login || "?").slice(0, 1).toUpperCase())}</span>`;
+    const scopes = Array.isArray(conn.scopes) && conn.scopes.length ? conn.scopes.join(", ") : "göstərilməyib";
+    return `<div class="card github-connect-card" style="margin-bottom:12px">
+      <div class="overview-panel-head"><h2>Şəxsi GitHub hesabı</h2><div class="row-wrap"><span class="badge badge-ok">Bağlıdır</span><button class="btn-ghost btn-sm" type="button" data-github-action="disconnect">Bağlantını kəs</button></div></div>
+      <div class="github-account">
+        ${avatar}
+        <div class="github-account-main">
+          <div class="row-wrap"><strong>@${escapeHtml(conn.login || "")}</strong>${conn.name ? `<span class="muted small">${escapeHtml(conn.name)}</span>` : ""}</div>
+          <div class="muted small">Bağlandı: ${conn.connectedAt ? escapeHtml(formatTimestamp(conn.connectedAt)) : "məlum deyil"} · Scope-lar: ${escapeHtml(scopes)}</div>
+        </div>
+      </div>
+      <div class="muted small" style="margin-top:8px">Şəxsi hesab yalnız repository kəşfi və oxuma üçün istifadə olunur. Push və sinxronizasiya server GitHub App/token axını ilə aparılır; bu bağlantı admin hüququ və ya avtomatik push icazəsi vermir.</div>
+    </div>`;
+  }
+  const missing = Array.isArray(oauth.missing) && oauth.missing.length ? oauth.missing.join(", ") : "GITHUB_OAUTH_CLIENT_ID, GITHUB_OAUTH_CLIENT_SECRET, GITHUB_OAUTH_REDIRECT_URI";
+  const configured = Boolean(oauth.configured);
+  return `<div class="card github-connect-card" style="margin-bottom:12px">
+    <div class="overview-panel-head"><h2>Şəxsi GitHub hesabı</h2><span class="badge">Bağlanmayıb</span></div>
+    ${configured
+      ? `<div class="muted small" style="margin-bottom:10px">Repository siyahısını görmək və layihə idxal etmək üçün şəxsi GitHub hesabınızı bağlayın.</div>
+         <div class="admin-actions-row"><button class="btn-primary btn-sm" type="button" data-github-action="connect">GitHub hesabını bağla</button></div>`
+      : `<div class="unavailable-state"><div class="state-title">GitHub OAuth serverdə konfiqurasiya edilməyib</div><div>Lazımi mühit dəyişənləri: <code>${escapeHtml(missing)}</code></div><div class="muted small" style="margin-top:6px">Konfiqurasiya olmadan bağlantı düyməsi göstərilmir və saxta "bağlıdır" vəziyyəti yaradılmır.</div></div>`}
+  </div>`;
+}
+
+function renderGithubRepoCard(repo) {
+  return `<div class="github-repo-card${repo.imported ? " is-imported" : ""}">
+    <div class="github-repo-head">
+      <div class="github-repo-title"><strong>${escapeHtml(repo.fullName)}</strong>${repo.archived ? ` <span class="badge">Arxivləşdirilib</span>` : ""}</div>
+      <span class="badge ${repo.private ? "badge-warn" : "badge-info"}">${escapeHtml(repoVisibilityLabel(repo))}</span>
+    </div>
+    <div class="muted small github-repo-desc">${escapeHtml(repo.description || "Təsvir yoxdur.")}</div>
+    <div class="github-repo-meta muted small">
+      ${repo.language ? `<span>${escapeHtml(repo.language)}</span>` : ""}
+      <span>Budaq: ${escapeHtml(repo.defaultBranch || "məlum deyil")}</span>
+      ${repo.updatedAt ? `<span>Yeniləndi: ${escapeHtml(formatTimestamp(repo.updatedAt))}</span>` : ""}
+    </div>
+    <div class="github-repo-actions">
+      <span class="muted small">${escapeHtml(repoImportedLabel(repo))}</span>
+      ${repo.imported ? "" : `<button class="btn-primary btn-sm" type="button" data-github-repo-import="${escapeHtml(repo.fullName)}">İdxal et</button>`}
+    </div>
+  </div>`;
+}
+
+function renderGithubRepoResults() {
+  const st = adminGithubState;
+  const importedSet = new Set(st.projects.map((p) => `${p.owner}/${p.repo}`.toLowerCase()));
+  const repos = st.repos.map((repo) => ({
+    ...repo,
+    imported: importedSet.has(String(repo.fullName || "").toLowerCase()) || repo.imported,
+  }));
+  const filtered = sortedRepoList(filterRepoList(repos, st.repoQuery), "updated");
+  const summary = repoPickerSummary(repos);
+  const meta = `<div class="github-repo-summary muted small" role="status">Yükləndi: ${summary.total} repo · ${summary.imported} artıq layihədədir · ${summary.privateCount} şəxsi · ${summary.publicCount} ictimai${st.repoQuery.trim() ? ` · Filtr nəticəsi: ${filtered.length}` : ""}${st.repoSource === "search" && st.repoTotal !== null ? ` · GitHub axtarışı: ${st.repoTotal} nəticə` : ""}${st.repoRateLimit && st.repoRateLimit.remaining !== null ? ` · GitHub API limiti: ${st.repoRateLimit.remaining}` : ""}</div>`;
+  if (st.repoLoading && !repos.length) {
+    return meta + `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+  }
+  if (st.repoError) {
+    return meta + `<div class="unavailable-state"><div class="state-title">Repolar yüklənmədi</div><div>${escapeHtml(st.repoError)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-github-action="repo-refresh">Yenidən cəhd et</button></div></div>`;
+  }
+  if (!repos.length) {
+    const searched = Boolean(st.repoSearchQuery.trim() || st.repoQuery.trim());
+    return meta + `<div class="empty-state-sm">${searched ? "Axtarış üzrə repository tapılmadı." : "Bağlı hesabda əlçatan repository tapılmadı."}</div>`;
+  }
+  if (!filtered.length) {
+    return meta + `<div class="empty-state-sm">Yüklənmiş repolarda nəticə yoxdur. <button class="btn-ghost btn-sm" type="button" data-github-action="repo-search">GitHub-da axtar</button></div>`;
+  }
+  const more = st.repoHasMore
+    ? `<div class="admin-actions-row"><button class="btn-ghost btn-sm" type="button" data-github-action="repo-more" ${st.repoLoading ? "disabled" : ""}>${st.repoLoading ? "Yüklənir..." : "Daha çox yüklə"}</button></div>`
+    : "";
+  return `${meta}<div class="github-repo-list">${filtered.map(renderGithubRepoCard).join("")}</div>${st.repoLoading ? `<div class="skeleton skeleton-row"></div>` : ""}${more}<div class="muted small" style="margin-top:6px">Axtarış yüklənmiş repolar üzrə işləyir. Bütün GitHub repolarında axtarmaq üçün "GitHub-da axtar" düyməsindən istifadə edin.</div>`;
+}
+
+function renderGithubRepoPicker() {
+  const st = adminGithubState;
+  if (!st.connection?.connected) return "";
+  return `<div class="card github-repo-picker" id="github-repo-picker" style="margin-bottom:12px">
+    <div class="overview-panel-head"><h2>Repository seçimi</h2><button class="btn-ghost btn-sm" type="button" data-github-action="repo-refresh">Yenilə</button></div>
+    <div class="github-repo-toolbar">
+      <input id="github-repo-search" class="ws-input" type="search" placeholder="Ad, təsvir və ya dil üzrə axtar" value="${escapeHtml(st.repoQuery)}" aria-label="Repository axtar" />
+      <button class="btn-primary btn-sm" type="button" data-github-action="repo-search">GitHub-da axtar</button>
+    </div>
+    <div id="github-repo-results">${renderGithubRepoResults()}</div>
+  </div>`;
+}
+
+function renderGithubWizard() {
+  const w = adminGithubState.wizard;
+  if (!w.open || !w.repo) return "";
+  const repo = w.repo;
+  const repoSelected = Boolean(repo);
+  const branchSelected = Boolean(w.branch);
+  const steps = [1, 2, 3, 4]
+    .map((n) => {
+      const info = wizardStepState(n, { repoSelected, branchSelected });
+      const done = Boolean(w.created) || n < w.step;
+      const active = !w.created && n === w.step;
+      return `<li class="github-wizard-step${done ? " done" : ""}${active ? " active" : ""}"${active ? ` aria-current="step"` : ""}><span class="github-wizard-step-num">${done ? "✓" : n}</span><span>${escapeHtml(info.label)}</span></li>`;
+    })
+    .join("");
+  let body = "";
+  if (w.created) {
+    const failures = Array.isArray(w.permissionFailures) ? w.permissionFailures : [];
+    body = `<div class="github-wizard-success">
+      <div class="state-title">Layihə yaradıldı</div>
+      <div class="muted small">${escapeHtml(repo.fullName)} repository-si üçün "${escapeHtml(w.created.name || w.name)}" layihəsi yaradıldı.</div>
+      ${failures.length ? `<div class="ws-status error" role="alert">Bəzi icazələr tətbiq olunmadı: ${escapeHtml(failures.join("; "))}</div>` : ""}
+      <div class="admin-actions-row"><button class="btn-primary btn-sm" type="button" data-admin-path="/admin/projects/${encodeURIComponent(w.created.id)}">Layihəyə bax</button><button class="btn-ghost btn-sm" type="button" data-github-action="wizard-close">Bağla</button></div>
+    </div>`;
+  } else if (w.step === 2) {
+    const branches = Array.isArray(w.branches) ? w.branches : branchOptionList(w.branches);
+    const branchOptions = branches
+      .map((b) => `<option value="${escapeHtml(b.value)}"${w.branch === b.value ? " selected" : ""}>${escapeHtml(b.label)}${b.protected ? " (qorunur)" : ""}</option>`)
+      .join("");
+    const branchField = w.branchesLoading
+      ? `<div class="skeleton skeleton-row"></div>`
+      : w.branchesError
+        ? `<div class="unavailable-state"><div class="state-title">Budaqlar yüklənmədi</div><div>${escapeHtml(w.branchesError)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-github-action="wizard-branches-retry">Yenidən cəhd et</button></div></div>`
+        : branchOptions
+          ? `<select id="github-wizard-branch" class="ws-input" aria-label="Budaq">${branchOptions}</select>`
+          : `<div class="empty-state-sm">Bu repository-də budaq tapılmadı.</div>`;
+    const nextState = wizardStepState(2, { repoSelected, branchSelected });
+    const canNext = nextState.canNext && Boolean(w.name.trim());
+    body = `<div class="github-wizard-body">
+      <div class="github-wizard-selected"><strong>${escapeHtml(repo.fullName)}</strong><span class="muted small">${escapeHtml(repoVisibilityLabel(repo))}${repo.defaultBranch ? ` · default: ${escapeHtml(repo.defaultBranch)}` : ""}</span></div>
+      <div class="field"><label for="github-wizard-name">Layihə adı</label><input id="github-wizard-name" class="ws-input" type="text" maxlength="120" value="${escapeHtml(w.name)}" autocomplete="off" /></div>
+      <div class="field"><label for="github-wizard-branch">Budaq</label>${branchField}<span class="field-hint">Budaqlar bağlı GitHub hesabınızdan real olaraq yüklənir.</span></div>
+      ${w.error ? `<div class="ws-status error" role="alert">${escapeHtml(w.error)}</div>` : ""}
+      <div class="admin-actions-row"><button class="btn-ghost btn-sm" type="button" data-github-action="wizard-back">Repo seçiminə qayıt</button><button id="github-wizard-next" class="btn-primary btn-sm" type="button" data-github-action="wizard-next"${canNext ? "" : " disabled"}>Növbəti</button></div>
+    </div>`;
+  } else if (w.step === 3) {
+    const usersHtml = w.usersError
+      ? `<div class="unavailable-state"><div class="state-title">İstifadəçilər yüklənmədi</div><div>${escapeHtml(w.usersError)}</div><div class="state-actions"><button class="btn-ghost btn-sm" type="button" data-github-action="wizard-users-retry">Yenidən cəhd et</button></div></div>`
+      : w.users == null
+        ? `<div class="skeleton skeleton-row"></div>`
+        : !w.users.length
+          ? `<div class="empty-state-sm">Seçilə bilən istifadəçi yoxdur.</div>`
+          : `<div class="github-user-list">${w.users
+              .map((u) => `<label class="github-user-option"><input type="checkbox" data-github-wizard-user="${escapeHtml(u.id)}"${w.selectedUsers.has(u.id) ? " checked" : ""} /><span><strong>${escapeHtml(u.username || u.id)}</strong> <span class="muted small">${escapeHtml(roleLabel(u.role || ""))}</span></span></label>`)
+              .join("")}</div>
+             <div class="muted small" id="github-wizard-team-count">Seçildi: ${w.selectedUsers.size}</div>`;
+    body = `<div class="github-wizard-body">
+      <div class="github-wizard-selected"><strong>${escapeHtml(repo.fullName)}</strong><span class="muted small">${escapeHtml(w.name)} · ${escapeHtml(w.branch || "")}</span></div>
+      <div class="field"><label>Komanda seçimi (istəyə bağlı)</label>${usersHtml}</div>
+      <div class="field"><label for="github-wizard-paths">İcazəli yollar (hər sətirdə bir pattern)</label><textarea id="github-wizard-paths" class="ws-input" rows="2" placeholder="**">${escapeHtml(w.permissionPaths)}</textarea><span class="field-hint">Seçilmiş istifadəçilərə yalnız bu yollar üzrə icazə veriləcək. <code>**</code> bütün repository faylları deməkdir; sonra Layihələr bölməsində dəyişə bilərsiniz.</span></div>
+      ${w.error ? `<div class="ws-status error" role="alert">${escapeHtml(w.error)}</div>` : ""}
+      <div class="admin-actions-row"><button class="btn-ghost btn-sm" type="button" data-github-action="wizard-back">Geri</button><button class="btn-primary btn-sm" type="button" data-github-action="wizard-next">Növbəti</button></div>
+    </div>`;
+  } else {
+    const selectedNames = [...w.selectedUsers].map((id) => {
+      const found = (w.users || []).find((u) => u.id === id);
+      return found ? found.username || id : id;
+    });
+    const paths = String(w.permissionPaths || "").split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+    body = `<div class="github-wizard-body">
+      <div class="github-wizard-selected"><strong>${escapeHtml(repo.fullName)}</strong><span class="muted small">${escapeHtml(repo.htmlUrl || "")}</span></div>
+      <div class="github-review-grid">
+        <div><span class="muted small">Layihə adı</span><strong>${escapeHtml(w.name)}</strong></div>
+        <div><span class="muted small">Budaq</span><strong>${escapeHtml(w.branch || "")}</strong></div>
+        <div><span class="muted small">Komanda</span><strong>${selectedNames.length ? escapeHtml(selectedNames.join(", ")) : "Seçilməyib"}</strong></div>
+        <div><span class="muted small">İcazə yolları</span><strong>${paths.length ? escapeHtml(paths.join(", ")) : "Yoxdur"}</strong></div>
+      </div>
+      <div class="muted small" style="margin-top:8px">Yaratma zamanı server GitHub-dan repository snapshot-ı endirəcək. GitHub push/sync üçün server inteqrasiyası tələb olunur və bu sehrbaz heç bir admin hüququ və ya avtomatik push icazəsi vermir.</div>
+      ${w.progress ? `<div class="github-wizard-progress" role="status">${escapeHtml(w.progress.label)}</div>` : ""}
+      ${w.error ? `<div class="ws-status error" role="alert">${escapeHtml(w.error)}</div>` : ""}
+      <div class="admin-actions-row"><button class="btn-ghost btn-sm" type="button" data-github-action="wizard-back"${w.submitting ? " disabled" : ""}>Geri</button><button class="btn-primary btn-sm" type="button" data-github-action="wizard-create"${w.submitting ? " disabled" : ""}>${w.submitting ? "Yaradılır..." : "Layihəni yarat"}</button></div>
+    </div>`;
+  }
+  return `<section class="card github-import-wizard" id="github-import-wizard" aria-label="GitHub layihə idxal sehrbazı" style="margin-bottom:12px">
+    <div class="overview-panel-head"><h2>Layihə idxalı</h2><button class="btn-ghost btn-sm" type="button" data-github-action="wizard-close"${w.submitting ? " disabled" : ""}>Bağla</button></div>
+    <ol class="github-wizard-steps">${steps}</ol>
+    ${body}
+  </section>`;
+}
+
+async function loadAdminGithub(opts = {}) {
   const root = $("#admin-github");
   if (!root) return;
+  consumeGithubOAuthNotice();
   adminGithubState.loading = true;
-  root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
-  const [st, projs] = await Promise.allSettled([api("/api/github/status"), api("/api/projects")]);
-  if (st.status === "fulfilled") { adminGithubState.status = st.value || null; adminGithubState.statusError = ""; }
-  else { adminGithubState.status = null; adminGithubState.statusError = st.reason?.status === 404 ? "GitHub statusu API-si bu serverdə hələ əlçatan deyil." : st.reason?.message || "GitHub statusu yüklənmədi"; }
+  if (!adminGithubState.connection && !adminGithubState.connectionError) {
+    root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+  }
+  const [st, projs, conn] = await Promise.allSettled([
+    api("/api/github/status"),
+    api("/api/projects"),
+    api("/api/github/connection"),
+  ]);
+  if (st.status === "fulfilled") {
+    adminGithubState.status = st.value || null;
+    adminGithubState.statusError = "";
+  } else {
+    adminGithubState.status = null;
+    adminGithubState.statusError =
+      st.reason?.status === 404
+        ? "GitHub statusu API-si bu serverdə hələ əlçatan deyil."
+        : st.reason?.message || "GitHub statusu yüklənmədi";
+  }
   if (projs.status === "fulfilled") adminGithubState.projects = Array.isArray(projs.value) ? projs.value : [];
   if (!adminGithubState.projectId || !adminGithubState.projects.some((p) => p.id === adminGithubState.projectId)) {
     adminGithubState.projectId = adminGithubState.projects[0]?.id || null;
   }
+  let connectionConnected = false;
+  if (conn.status === "fulfilled") {
+    const payload = conn.value || {};
+    adminGithubState.connection =
+      payload.connection && typeof payload.connection === "object"
+        ? payload.connection
+        : { connected: false };
+    adminGithubState.oauth = payload.oauth && typeof payload.oauth === "object" ? payload.oauth : null;
+    adminGithubState.serverIntegration = payload.serverIntegration || null;
+    adminGithubState.capabilities = payload.capabilities || null;
+    adminGithubState.connectionError = "";
+    connectionConnected = Boolean(adminGithubState.connection.connected);
+  } else {
+    adminGithubState.connection = null;
+    adminGithubState.oauth = null;
+    adminGithubState.serverIntegration = null;
+    adminGithubState.capabilities = null;
+    adminGithubState.connectionError =
+      conn.reason?.status === 404
+        ? "GitHub bağlantı API-si bu serverdə hələ əlçatan deyil."
+        : conn.reason?.message || "GitHub bağlantısı yüklənmədi";
+  }
+  if (!connectionConnected) {
+    adminGithubState.repos = [];
+    adminGithubState.repoLoaded = false;
+    adminGithubState.repoError = "";
+    adminGithubState.repoQuery = "";
+    adminGithubState.repoSearchQuery = "";
+    adminGithubState.repoPage = 1;
+    adminGithubState.repoHasMore = false;
+    adminGithubState.repoTotal = null;
+    adminGithubState.repoSource = null;
+    adminGithubState.repoRateLimit = null;
+    adminGithubState.repoRequestId++;
+  }
   adminGithubState.loading = false;
   renderAdminGithub();
+  if (connectionConnected) {
+    await loadAdminGithubRepos({ reset: opts.resetRepos || !adminGithubState.repoLoaded });
+  }
   if (adminGithubState.projectId) loadAdminGithubProject(adminGithubState.projectId);
+}
+
+async function loadAdminGithubRepos({ reset = false, page = null } = {}) {
+  const st = adminGithubState;
+  if (!st.connection?.connected) return;
+  if (reset) {
+    st.repoPage = 1;
+    st.repos = [];
+    st.repoHasMore = false;
+    st.repoTotal = null;
+    st.repoError = "";
+    st.repoLoaded = false;
+  }
+  const targetPage = page ?? (reset ? 1 : st.repoPage);
+  const requestId = ++st.repoRequestId;
+  st.repoLoading = true;
+  st.repoError = "";
+  if (reset) renderAdminGithub();
+  else {
+    const results = $("#github-repo-results");
+    if (results) results.innerHTML = renderGithubRepoResults();
+  }
+  try {
+    const params = new URLSearchParams({ page: String(targetPage), perPage: String(st.perPage) });
+    const q = st.repoSearchQuery.trim();
+    if (q) params.set("q", q);
+    const data = await api(`/api/github/repos?${params.toString()}`);
+    if (requestId !== st.repoRequestId) return;
+    const importedSet = new Set(st.projects.map((p) => `${p.owner}/${p.repo}`.toLowerCase()));
+    const incoming = normalizeRepoList(Array.isArray(data?.items) ? data.items : [], importedSet);
+    st.repos = reset ? incoming : normalizeRepoList([...st.repos, ...incoming], importedSet);
+    st.repoPage = Number.isFinite(Number(data?.page)) ? Number(data.page) : targetPage;
+    st.repoHasMore = Boolean(data?.hasMore);
+    st.repoTotal = typeof data?.total === "number" ? data.total : null;
+    st.repoSource = typeof data?.source === "string" ? data.source : null;
+    st.repoRateLimit = data?.rateLimit && typeof data.rateLimit === "object" ? data.rateLimit : null;
+    st.repoLoaded = true;
+  } catch (err) {
+    if (requestId !== st.repoRequestId) return;
+    st.repoError = err.message || "Repository siyahısı yüklənmədi";
+  } finally {
+    if (requestId === st.repoRequestId && st.connection?.connected) {
+      st.repoLoading = false;
+      renderAdminGithub();
+    }
+  }
+}
+
+function openAdminGithubWizard(repo) {
+  if (!repo) return;
+  adminGithubState.wizard = {
+    ...createAdminGithubWizard(),
+    open: true,
+    step: 2,
+    repo,
+    name: repo.name || repo.fullName || "",
+    branch: repo.defaultBranch || "",
+  };
+  renderAdminGithub();
+  try {
+    $("#github-import-wizard")?.scrollIntoView({ block: "nearest" });
+  } catch {
+    /* ignore scroll failures */
+  }
+  loadAdminGithubWizardBranches();
+}
+
+function closeAdminGithubWizard() {
+  const w = adminGithubState.wizard;
+  if (w.submitting) return;
+  const created = Boolean(w.created);
+  adminGithubState.wizard = createAdminGithubWizard();
+  renderAdminGithub();
+  if (created) loadAdminGithubRepos({ reset: true });
+}
+
+async function loadAdminGithubWizardBranches() {
+  const w = adminGithubState.wizard;
+  const repo = w.repo;
+  if (!w.open || !repo) return;
+  w.branchesLoading = true;
+  w.branchesError = "";
+  w.branches = null;
+  renderAdminGithub();
+  try {
+    const data = await api(
+      `/api/github/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/branches`,
+    );
+    if (adminGithubState.wizard !== w || !w.open || w.repo !== repo) return;
+    const options = branchOptionList(data?.branches || []);
+    w.branches = options;
+    if (!w.branch || !options.some((o) => o.value === w.branch)) {
+      w.branch =
+        repo.defaultBranch && options.some((o) => o.value === repo.defaultBranch)
+          ? repo.defaultBranch
+          : options[0]?.value || "";
+    }
+  } catch (err) {
+    if (adminGithubState.wizard !== w || !w.open || w.repo !== repo) return;
+    w.branchesError = err.message || "Budaqlar yüklənmədi";
+  } finally {
+    if (adminGithubState.wizard === w && w.open) {
+      w.branchesLoading = false;
+      renderAdminGithub();
+    }
+  }
+}
+
+async function loadAdminGithubWizardUsers() {
+  const w = adminGithubState.wizard;
+  if (!w.open) return;
+  w.usersError = "";
+  w.users = null;
+  renderAdminGithub();
+  try {
+    const list = await api("/api/users");
+    if (adminGithubState.wizard !== w || !w.open) return;
+    w.users = Array.isArray(list) ? list.filter((u) => u && u.active !== false) : [];
+  } catch (err) {
+    if (adminGithubState.wizard !== w || !w.open) return;
+    w.users = [];
+    w.usersError = err.message || "İstifadəçilər yüklənmədi";
+  }
+  if (adminGithubState.wizard === w && w.open) renderAdminGithub();
+}
+
+function syncGithubWizardNextButton() {
+  const w = adminGithubState.wizard;
+  const btn = $("#github-wizard-next");
+  if (!btn || !w.open) return;
+  const state = wizardStepState(w.step, { repoSelected: Boolean(w.repo), branchSelected: Boolean(w.branch) });
+  const ok = w.step === 2 ? state.canNext && Boolean(w.name.trim()) : state.canNext;
+  btn.disabled = !ok || w.submitting;
+}
+
+async function adminGithubWizardNext() {
+  const w = adminGithubState.wizard;
+  if (!w.open || w.created || w.submitting) return;
+  if (w.step === 2) {
+    if (!String(w.name || "").trim()) {
+      w.error = "Layihə adı boş ola bilməz.";
+      renderAdminGithub();
+      return;
+    }
+    if (!w.branch) {
+      w.error = "Budaq seçin.";
+      renderAdminGithub();
+      return;
+    }
+    w.error = "";
+    w.step = 3;
+    renderAdminGithub();
+    if (w.users == null && !w.usersError) await loadAdminGithubWizardUsers();
+    return;
+  }
+  if (w.step === 3) {
+    w.error = "";
+    w.step = 4;
+    renderAdminGithub();
+  }
+}
+
+function adminGithubWizardBack() {
+  const w = adminGithubState.wizard;
+  if (!w.open || w.submitting) return;
+  w.error = "";
+  if (w.step <= 2) {
+    closeAdminGithubWizard();
+    return;
+  }
+  w.step -= 1;
+  renderAdminGithub();
+}
+
+async function createAdminGithubWizardProject() {
+  const w = adminGithubState.wizard;
+  if (!w.open || w.submitting || w.created) return;
+  const repo = w.repo;
+  const name = String(w.name || "").trim();
+  if (!repo || !name) {
+    w.error = "Repository və layihə adı tələb olunur.";
+    renderAdminGithub();
+    return;
+  }
+  if (!w.branch) {
+    w.error = "Budaq seçilməyib.";
+    renderAdminGithub();
+    return;
+  }
+  w.submitting = true;
+  w.error = "";
+  w.permissionFailures = [];
+  w.progress = formatCommitProgress("creating_project");
+  renderAdminGithub();
+  try {
+    const body = {
+      repoUrl: repo.htmlUrl || `https://github.com/${repo.owner}/${repo.name}`,
+      name,
+      defaultBranch: w.branch,
+    };
+    const created = await api("/api/projects", { method: "POST", body: JSON.stringify(body) });
+    w.created = created;
+    adminGithubState.projects = [
+      ...adminGithubState.projects.filter((p) => p.id !== created.id),
+      created,
+    ];
+    if (w.selectedUsers.size) {
+      w.progress = formatCommitProgress("applying_permissions");
+      renderAdminGithub();
+      const paths = String(w.permissionPaths || "")
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (!paths.length) {
+        w.permissionFailures.push("İcazə yolları boşdur; istifadəçilərə icazə verilmədi.");
+      } else {
+        for (const userId of [...w.selectedUsers]) {
+          try {
+            await api(`/api/projects/${encodeURIComponent(created.id)}/permissions`, {
+              method: "PUT",
+              body: JSON.stringify({ userId, paths }),
+            });
+          } catch (err) {
+            w.permissionFailures.push(`${userId}: ${err.message || "icazə verilmədi"}`);
+          }
+        }
+      }
+    }
+    w.progress = formatCommitProgress(w.permissionFailures.length ? "failed" : "completed");
+    const fullName = String(repo.fullName || `${repo.owner}/${repo.name}`).toLowerCase();
+    adminGithubState.repos = adminGithubState.repos.map((r) =>
+      String(r.fullName || "").toLowerCase() === fullName ? { ...r, imported: true } : r,
+    );
+    await loadAdminProjects().catch(() => {});
+    await loadProjects().catch(() => {});
+    if (w.permissionFailures.length) toast("Layihə yaradıldı, bəzi icazələr tətbiq olunmadı", true);
+    else toast("Layihə yaradıldı");
+  } catch (err) {
+    w.error = err.message || "Layihə yaradılmadı";
+    w.progress = formatCommitProgress("failed");
+    toast(w.error, true);
+  } finally {
+    w.submitting = false;
+    renderAdminGithub();
+  }
 }
 
 async function loadAdminGithubProject(projectId) {
@@ -7748,6 +8362,9 @@ function renderAdminGithub() {
             </div>`).join("")}</div>`
           : `<div class="empty-state-sm">Açıq pull request yoxdur.</div>`;
   root.innerHTML = `
+    ${githubConnectionCardHtml()}
+    ${renderGithubWizard()}
+    ${renderGithubRepoPicker()}
     <div class="card" style="margin-bottom:12px"><div class="overview-panel-head"><h2>GitHub inteqrasiyası statusu</h2><button class="btn-ghost btn-sm" type="button" data-admin-action="github-refresh">Yenilə</button></div>${statusCard}
       <div class="muted small" style="margin-top:8px">Birləşdirmə və ya yenidən açma əməliyyatları təqdim olunmur, çünki onlar üçün API mövcud deyil. Pull request-lər dəyişiklik sorğusunun göndərmə axını ilə açılır.</div>
     </div>
@@ -7948,8 +8565,7 @@ function resetFeatureState() {
   overviewState.data = null;
   adminSecurityState.events = [];
   adminSecurityState.sessions = [];
-  adminGithubState.status = null;
-  adminGithubState.projects = [];
+  resetAdminGithubState();
   adminUsageState.data = null;
   terminalState.status = null;
   terminalState.entries = [];
@@ -8052,11 +8668,60 @@ function initFeatureUi() {
   el.adminModal?.addEventListener("click", async (event) => {
     const act = event.target.closest("[data-admin-action]")?.dataset.adminAction;
     if (act === "security-refresh") return loadAdminSecurity();
-    if (act === "github-refresh") return loadAdminGithub();
+    if (act === "github-refresh") return loadAdminGithub({ resetRepos: true });
     if (act === "usage-refresh") return loadAdminUsage();
     if (act === "system-refresh") return loadAdminSystem();
     if (act === "system-settings-refresh") return loadAdminSystemSettings();
     if (event.target.closest("#admin-settings-save")) return saveAdminSystemSettings();
+    const githubBtn = event.target.closest("[data-github-action]");
+    if (githubBtn) {
+      const action = githubBtn.dataset.githubAction;
+      if (action === "connect") {
+        window.location.href = adminGithubState.oauth?.authorizePath || "/api/github/oauth/start";
+        return;
+      }
+      if (action === "disconnect") {
+        if (!window.confirm("Şəxsi GitHub hesabının bağlantısı kəsiləcək. Davam edilsin?")) return;
+        try {
+          await api("/api/github/oauth/disconnect", { method: "POST" });
+          adminGithubState.wizard = createAdminGithubWizard();
+          adminGithubState.connection = { connected: false };
+          adminGithubState.repos = [];
+          toast("GitHub bağlantısı kəsildi");
+          await loadAdminGithub({ resetRepos: true });
+        } catch (err) {
+          toast(err.message || "GitHub bağlantısı kəsilmədi", true);
+        }
+        return;
+      }
+      if (action === "repo-refresh") {
+        adminGithubState.repoSearchQuery = adminGithubState.repoQuery.trim();
+        return loadAdminGithubRepos({ reset: true });
+      }
+      if (action === "repo-search") {
+        adminGithubState.repoSearchQuery = adminGithubState.repoQuery.trim();
+        return loadAdminGithubRepos({ reset: true });
+      }
+      if (action === "repo-more") return loadAdminGithubRepos({ page: adminGithubState.repoPage + 1 });
+      if (action === "wizard-branches-retry") return loadAdminGithubWizardBranches();
+      if (action === "wizard-users-retry") return loadAdminGithubWizardUsers();
+      if (action === "wizard-next") return adminGithubWizardNext();
+      if (action === "wizard-back") return adminGithubWizardBack();
+      if (action === "wizard-close") return closeAdminGithubWizard();
+      if (action === "wizard-create") return createAdminGithubWizardProject();
+    }
+    const repoImportBtn = event.target.closest("[data-github-repo-import]");
+    if (repoImportBtn) {
+      const fullName = String(repoImportBtn.dataset.githubRepoImport || "").toLowerCase();
+      const repo = adminGithubState.repos.find((r) => String(r.fullName || "").toLowerCase() === fullName);
+      if (!repo) return;
+      if (repo.imported) {
+        toast("Bu repository artıq layihədədir", true);
+        return;
+      }
+      openAdminGithubWizard(repo);
+      return;
+    }
     const secRow = event.target.closest("[data-sec-idx]");
     if (secRow) {
       const idx = Number(secRow.dataset.secIdx);
@@ -8090,7 +8755,46 @@ function initFeatureUi() {
     else if (event.target.id === "sec-filter-severity") { adminSecurityState.filterSeverity = event.target.value; renderAdminSecurity(); }
   });
   $("#admin-github")?.addEventListener("change", (event) => {
-    if (event.target.id === "github-project-select") loadAdminGithubProject(event.target.value);
+    const target = event.target;
+    if (target.id === "github-project-select") {
+      loadAdminGithubProject(target.value);
+    } else if (target.id === "github-wizard-branch") {
+      adminGithubState.wizard.branch = target.value;
+      adminGithubState.wizard.error = "";
+      renderAdminGithub();
+    } else if (target.matches?.("[data-github-wizard-user]")) {
+      const wizard = adminGithubState.wizard;
+      const userId = target.dataset.githubWizardUser;
+      if (target.checked) wizard.selectedUsers.add(userId);
+      else wizard.selectedUsers.delete(userId);
+      const count = $("#github-wizard-team-count");
+      if (count) count.textContent = `Seçildi: ${wizard.selectedUsers.size}`;
+    }
+  });
+  $("#admin-github")?.addEventListener("input", (event) => {
+    const target = event.target;
+    if (target.id === "github-repo-search") {
+      adminGithubState.repoQuery = target.value;
+      const results = $("#github-repo-results");
+      if (results) results.innerHTML = renderGithubRepoResults();
+    } else if (target.id === "github-wizard-name") {
+      adminGithubState.wizard.name = target.value;
+      syncGithubWizardNextButton();
+    } else if (target.id === "github-wizard-paths") {
+      adminGithubState.wizard.permissionPaths = target.value;
+    }
+  });
+  $("#admin-github")?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    const target = event.target;
+    if (target.id === "github-repo-search") {
+      event.preventDefault();
+      adminGithubState.repoSearchQuery = target.value.trim();
+      loadAdminGithubRepos({ reset: true }).catch(() => {});
+    } else if (target.id === "github-wizard-name") {
+      event.preventDefault();
+      if (!$("#github-wizard-next")?.disabled) adminGithubWizardNext().catch(() => {});
+    }
   });
   $("#admin-usage")?.addEventListener("change", (event) => {
     if (event.target.id === "admin-usage-month") loadAdminUsage();

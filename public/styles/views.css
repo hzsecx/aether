@@ -208,6 +208,131 @@
 .system-kv span:last-child { color: var(--text); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
 .github-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-3); }
 
+.github-account { display: flex; align-items: center; gap: var(--space-3); }
+.github-account-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  flex: none;
+  object-fit: cover;
+}
+.github-account-avatar-fallback {
+  display: inline-grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+.github-account-main { min-width: 0; display: grid; gap: 2px; }
+.github-repo-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+.github-repo-toolbar .ws-input { flex: 1 1 240px; min-width: 0; }
+.github-repo-summary { margin-bottom: var(--space-2); }
+.github-repo-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-2);
+}
+.github-repo-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--bg-elevated);
+  padding: var(--space-3);
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.github-repo-card.is-imported { opacity: 0.82; }
+.github-repo-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.github-repo-title { min-width: 0; overflow-wrap: anywhere; }
+.github-repo-desc { overflow-wrap: anywhere; }
+.github-repo-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.github-repo-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: 2px; }
+.github-import-wizard .overview-panel-head { margin-bottom: var(--space-2); }
+.github-wizard-steps {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.github-wizard-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.github-wizard-step.active { color: var(--text); border-color: var(--accent-border); background: var(--accent-soft); }
+.github-wizard-step.done { color: var(--text); }
+.github-wizard-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 700;
+}
+.github-wizard-step.active .github-wizard-step-num { background: var(--accent); color: var(--accent-contrast, #fff); border-color: transparent; }
+.github-wizard-step.done .github-wizard-step-num { background: var(--ok-soft, var(--accent-soft)); color: var(--ok, var(--accent)); }
+.github-wizard-body { display: grid; gap: var(--space-2); }
+.github-wizard-selected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--bg-elevated);
+}
+.github-user-list { display: grid; gap: 6px; max-height: 220px; overflow: auto; padding: 2px; }
+.github-user-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  cursor: pointer;
+}
+.github-review-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-2);
+}
+.github-review-grid > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.github-wizard-progress {
+  padding: 8px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-panel);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+}
+.github-wizard-success { display: grid; gap: var(--space-2); }
+
+@media (max-width: 640px) {
+  .github-wizard-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .github-repo-list { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 1100px) {
   .overview-grid, .usage-grid, .changes-view-layout { grid-template-columns: minmax(0, 1fr); }
   .files-layout { grid-template-columns: 220px minmax(0, 1fr); }
