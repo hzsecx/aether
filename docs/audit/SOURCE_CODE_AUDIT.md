@@ -162,3 +162,10 @@ Not verified or not claimed:
 - Added `dummyPasswordCheck` to equalize unknown-user login cost, plus `pruneLoginAttempts`/`pruneMfaChallenges` helpers, a 60 second unref sweep timer, insertion-time caps (5000 entries) and expired-entry cleanup for both auth maps.
 - Added `tests/test-v02-webhook-dedup.mjs` (7 checks).
 - Limits: dedup store is local to one data dir; replay after TTL or across instances is possible; no timestamped signature scheme; auth throttle still resets on restart; no timing distribution test.
+
+## v0.2 strict CSRF update (2026-12-19)
+
+- Added `src/security/csrf.mjs`: `createCsrfPolicy({multiUser, strict, production})` evaluates safe methods, `Origin`, `Referer`, `Sec-Fetch-Site`, `x-forwarded-host`/`host` and strict missing-evidence rejection; `isCsrfStrictConfigured` parses `AETHER_CSRF_STRICT`.
+- `server.mjs` creates `csrfPolicy` at startup and replaces the inline Origin check in `handleApi` with `csrfPolicy.evaluate({method, headers})`; denied requests return 403 `{error: "invalid origin"}`. The GitHub webhook remains before the CSRF check.
+- Added `tests/test-v02-csrf.mjs` (3 checks). `deploy/aether.env.example` documents `AETHER_CSRF_STRICT=1`.
+- Limits: no CSRF token/double-submit; strict mode requires browser same-origin evidence; production legacy and non-strict dev behavior unchanged.

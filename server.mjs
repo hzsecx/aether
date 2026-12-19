@@ -17,6 +17,7 @@ import {
 import { buildRuntimeEnv } from "./src/runtime/env-policy.mjs";
 import { assertRuntimePolicy, getRuntimePolicy } from "./src/runtime/runtime-policy.mjs";
 import { clientIp, requestProto } from "./src/security/proxy-trust.mjs";
+import { createCsrfPolicy, isCsrfStrictConfigured } from "./src/security/csrf.mjs";
 import { createAcpManager } from "./src/runtime/acp-manager.mjs";
 import { createSecretVault } from "./src/auth/secret-vault.mjs";
 import { createDeliveryTracker, deriveDeliveryId } from "./src/gateway/webhook-dedup.mjs";
@@ -47,6 +48,11 @@ const secretVault = createSecretVault({
 });
 const webhookDeliveries = createDeliveryTracker({
   file: path.join(DATA_DIR, "webhook-deliveries.json"),
+});
+const csrfPolicy = createCsrfPolicy({
+  multiUser: MULTI_USER,
+  strict: isCsrfStrictConfigured(process.env),
+  production: isProductionMode(),
 });
 
 /** @type {{id:string,title:string,cwd:string,createdAt:number,updatedAt:number}[]} */
@@ -2953,22 +2959,11 @@ async function handleApi(req, res, url) {
     return handleGithubWebhook(req, res);
   }
 
-  // CSRF protection: mutating requests with an Origin header must match this host.
-  if (MULTI_USER && !["GET", "HEAD", "OPTIONS"].includes(method)) {
-    const origin = req.headers.origin;
-    if (origin) {
-      let originHost = null;
-      try {
-        originHost = new URL(origin).host;
-      } catch {
-        originHost = null;
-      }
-      const reqHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
-      if (!originHost || originHost.toLowerCase() !== reqHost.toLowerCase()) {
-        return json(res, 403, { error: "invalid origin" });
-      }
-    }
-  }
+  // CSRF protection: misconfigured Origin/Referer/Sec-Fetch-Site headers are
+  // rejected. Strict mode (default in production) also requires same-origin
+  // evidence on cookie-authenticated mutating requests.
+  const csrf = csrfPolicy.evaluate({ method, headers: req.headers });
+  if (!csrf.allowed) return json(res, 403, { error: "invalid origin" });
 
   function validateUsername(raw) {
     if (typeof raw !== "string") return null;

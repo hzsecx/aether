@@ -346,3 +346,15 @@ Tests executed after this update:
 - `tests/test-v02-auth-hardening.mjs`: 4/4
 
 Remaining gaps: webhook replay after 24h TTL or across multiple instances, out-of-order events, strict CSRF, SSE replay, budget reservation, PostgreSQL migration, Argon2id, recovery codes, step-up auth, container isolation, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.
+
+## Strict CSRF verification addendum (2026-12-19, root agent)
+
+Implemented `src/security/csrf.mjs` and replaced the inline Origin-only check in `server.mjs`: Origin, Referer and Sec-Fetch-Site are validated in multi-user mode, invalid values return 403 `invalid origin`, and `AETHER_CSRF_STRICT=1` or production mode rejects mutating requests without same-origin evidence. Safe methods, legacy mode and the HMAC-authenticated webhook stay exempt. `deploy/aether.env.example` documents the strict setting.
+
+Tests executed after this update:
+
+- `tests/test-v02-csrf.mjs`: 3/3
+- `data/test-multiuser-api.mjs`: 41/41
+- `data/test-multiuser-e2e.mjs` with `AETHER_CSRF_STRICT=1`: 24/24
+
+Remaining gaps: no per-session CSRF token, non-browser production clients must send same-origin Origin/Referer, SSE replay, budget reservation, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.

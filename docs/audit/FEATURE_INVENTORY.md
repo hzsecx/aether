@@ -169,3 +169,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 - GitHub webhook deliveries are deduplicated persistently (`webhook-deliveries.json`, 24h TTL, 5000 cap, payload-hash fallback) and PR state updates are idempotent (`duplicate`/`unchanged` responses skip duplicate notifications/audit/broadcast). Tests: `tests/test-v02-webhook-dedup.mjs` 7/7.
 - Auth throttling maps are pruned periodically and on insertion with a 5000 entry cap; unknown-username logins perform a dummy scrypt check.
 - Remaining gaps: strict CSRF, SSE replay, budget reservation, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI.
+
+## v0.2 strict CSRF update (2026-12-19)
+
+- Centralized CSRF policy (`src/security/csrf.mjs`): Origin/Referer/Sec-Fetch-Site validation in multi-user mode, 403 `invalid origin` on mismatch, strict mode in production or via `AETHER_CSRF_STRICT=1` requiring same-origin evidence for mutating requests; webhook and safe methods exempt. Tests: `tests/test-v02-csrf.mjs` 3/3, `data/test-multiuser-api.mjs` 41/41.
+- Remaining gaps: SSE replay, budget reservation, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI.

@@ -201,3 +201,10 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - Invalid signatures still return HTTP 401 `{error: "invalid webhook signature"}` and are not recorded. `ping` returns `{ok: true}` without delivery tracking.
 - Delivery ids persist in `DATA_DIR/webhook-deliveries.json` (24 hour TTL, 5000 entry cap). No other API shapes changed.
 - Source module (not a route): `src/gateway/webhook-dedup.mjs`.
+
+## v0.2 CSRF policy additions (2026-12-19)
+
+- Multi-user mutating requests with mismatched `Origin`, `Referer` or non-`same-origin` `Sec-Fetch-Site` return HTTP 403 `{error: "invalid origin"}` (existing error string preserved).
+- Strict mode (`AETHER_CSRF_STRICT=1` or production) rejects mutating requests that provide no `Origin`, `Referer` or `Sec-Fetch-Site`. Safe methods, legacy single-user mode and `POST /api/github/webhook` are exempt.
+- Host comparison uses the first `x-forwarded-host` value when present, otherwise `host`. No response shape changed for allowed requests.
+- Source module (not a route): `src/security/csrf.mjs`.

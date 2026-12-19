@@ -127,3 +127,7 @@ Risks and gaps:
 
 - `src/gateway/webhook-dedup.mjs` uses only Node built-ins (`node:crypto`, `node:fs`, `node:path`); persistence is a local JSON file with mode `600` atomic writes. No new npm packages or external services were added.
 - Webhook dedup state is single-instance only; a multi-instance deployment will require a shared store such as PostgreSQL in a later phase.
+
+## v0.2 CSRF module dependency update (2026-12-19)
+
+- `src/security/csrf.mjs` uses only global `URL` and string parsing; no Node modules, npm packages or external services were added. `deploy/aether.env.example` documents one new optional variable, `AETHER_CSRF_STRICT`.

@@ -437,3 +437,17 @@ Remaining gaps:
 - GitHub webhook signatures carry no timestamp; a captured delivery can be replayed after the 24 hour TTL expires. Delivery dedup is local to one data directory and not shared across multiple server instances; PostgreSQL/shared store is needed for horizontal scale.
 - No ordering guarantee for out-of-order PR events; last received state wins.
 - No dedicated timing-distribution measurement test for unknown vs wrong password; dummy scrypt check is verified by code inspection and regression suite only. Rate limits are still in-memory only and reset on restart. Argon2id, account-based throttling beyond IP+username, recovery codes and step-up authentication remain open.
+
+## v0.2 strict CSRF policy update (2026-12-19, root agent)
+
+S-10 (CSRF protection conditional on Origin presence) is partially mitigated:
+
+- Added `src/security/csrf.mjs` (zero dependencies) with `createCsrfPolicy` and `isCsrfStrictConfigured`. Safe methods (`GET`, `HEAD`, `OPTIONS`) and legacy single-user mode are exempt; the GitHub webhook is exempt because it authenticates with HMAC before the CSRF check.
+- Multi-user mutating requests: `Origin` when present must match the request host (`x-forwarded-host` first, then `host`); a present `Referer` must match the host; `Sec-Fetch-Site` when present must be `same-origin`. Invalid/mismatched headers return HTTP 403 `{error: "invalid origin"}` (existing API error contract unchanged).
+- Strict mode is enabled by `AETHER_CSRF_STRICT=1` or automatically when the server runs in production (`NODE_ENV=production` / `AETHER_PRODUCTION=1`). In strict mode a cookie-authenticated mutating request with no `Origin`, `Referer` or `Sec-Fetch-Site` is rejected. Non-production development keeps the previous missing-Origin allowance so existing API tests and CLI clients continue to work there.
+- `deploy/aether.env.example` documents `AETHER_CSRF_STRICT=1`; `tests/test-v02-csrf.mjs`: 3/3 (policy unit cases, strict HTTP Origin/Referer/Sec-Fetch-Site/no-evidence cases, safe-method/login/webhook exemptions); `data/test-multiuser-api.mjs` regression 41/41 (including the existing bad-Origin test); `data/test-multiuser-e2e.mjs` 24/24 with `AETHER_CSRF_STRICT=1` (browser fetch/EventSource same-origin requests pass strict mode).
+
+Remaining gaps:
+
+- No per-session CSRF token or double-submit cookie; protection relies on SameSite=Lax plus Origin/Referer/Fetch Metadata. Non-browser API clients in production must send a same-origin `Origin` or `Referer` header (or run outside production strict mode); document this for integrations.
+- Strict mode is verified with isolated server tests and the multi-user browser E2E; the az-ui/optionc-ui suites were not rerun for this slice. Production multi-user still fails earlier on missing container isolation; production legacy mode keeps CSRF disabled by design.
