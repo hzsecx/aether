@@ -217,3 +217,9 @@ Not verified or not claimed:
 - `server.mjs`: imports the policy; after authentication gates guarded requests for admins without MFA with `403 ADMIN_MFA_REQUIRED`; `GET /api/auth/status` adds `adminMfaRequired`; `public/app.js` adds Azerbaijani translation for the error; `deploy/aether.env.example` documents `AETHER_REQUIRE_ADMIN_MFA`.
 - Added `tests/test-v02-admin-mfa.mjs` (3 checks).
 - Limits: route-path policy rather than centralized authorization engine; no step-up; no enrollment wizard/grace period.
+
+## v0.2 recovery code regeneration update (2026-12-19)
+
+- `server.mjs`: added `POST /api/auth/mfa/recovery-codes/regenerate` before the MFA setup/enable/disable handler, requiring password and replay-protected TOTP, replacing hashes, returning new codes once, updating `mfaLastStep`, and writing audit/security events.
+- `public/index.html` adds `#mfa-regenerate-btn`; `public/app.js` adds `regenerateMfaRecoveryCodes()`, audit action label, button binding, and clears password/code inputs after success.
+- `tests/test-v02-recovery-codes.mjs` expanded to 5 checks.

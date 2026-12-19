@@ -1546,7 +1546,7 @@ function auditActionLabel(action) {
   const v = String(action ?? "");
   const map = {
     "auth.login": "Giriş", "auth.logout": "Çıxış", "auth.mfa.disable": "MFA deaktiv edildi",
-    "auth.mfa.enable": "MFA aktiv edildi", "auth.setup": "Hesab qurulması",
+    "auth.mfa.enable": "MFA aktiv edildi", "auth.mfa.recovery_regenerate": "Bərpa kodları yeniləndi", "auth.setup": "Hesab qurulması",
     "change.approve": "Dəyişiklik təsdiqləndi", "change.push": "Dəyişiklik göndərildi",
     "change.push_failed": "Dəyişiklik göndərilmədi", "change.reject": "Dəyişiklik rədd edildi",
     "change.submit": "Dəyişiklik təqdim edildi", "permission.delete": "İcazə silindi",
@@ -4648,6 +4648,39 @@ async function disableMfa() {
   }
 }
 
+async function regenerateMfaRecoveryCodes() {
+  clearMfaMessages();
+  const password = $("#mfa-disable-password")?.value || "";
+  const code = ($("#mfa-disable-code")?.value || "").trim();
+  if (!password || !/^\d{6}$/.test(code)) {
+    showMfaMessage("Cari şifrənizi və 6 rəqəmli kodu daxil edin.", true);
+    return;
+  }
+  const btn = $("#mfa-regenerate-btn");
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api("/api/auth/mfa/recovery-codes/regenerate", { method: "POST", body: JSON.stringify({ password, code }) });
+    if (data.user) authState.user = data.user;
+    const recoveryBox = $("#mfa-recovery-box");
+    const recoveryList = $("#mfa-recovery-codes");
+    if (Array.isArray(data.recoveryCodes) && data.recoveryCodes.length && recoveryBox && recoveryList) {
+      recoveryList.textContent = data.recoveryCodes.join("\n");
+      recoveryBox.classList.remove("hidden");
+    }
+    const p = $("#mfa-disable-password");
+    const c = $("#mfa-disable-code");
+    if (p) p.value = "";
+    if (c) c.value = "";
+    showMfaMessage("Bərpa kodları yeniləndi. Köhnə kodlar etibarsızdır.", false);
+    updateSettingsAccountUi();
+    toast("Bərpa kodları yeniləndi");
+  } catch (err) {
+    showMfaMessage(err.message || "Bərpa kodları yenilənmədi", true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 // ---- Focus / modal helpers -------------------------------------------------
 const modalFocusStack = [];
 function openModalFocus(modal, focusTarget) {
@@ -7185,6 +7218,7 @@ function initFeatureUi() {
   $("#mfa-enable-btn")?.addEventListener("click", enableMfa);
   $("#mfa-setup-cancel")?.addEventListener("click", () => { $("#mfa-setup-box")?.classList.add("hidden"); pendingMfaSecret = ""; clearMfaMessages(); });
   $("#mfa-disable-btn")?.addEventListener("click", disableMfa);
+  $("#mfa-regenerate-btn")?.addEventListener("click", regenerateMfaRecoveryCodes);
   $("#theme-select-top")?.addEventListener("change", (e) => setTheme(e.target.value));
   $("#palette-btn")?.addEventListener("click", openPalette);
 

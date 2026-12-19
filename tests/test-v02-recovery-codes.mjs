@@ -253,6 +253,58 @@ try {
     assert.deepEqual(stored.mfaRecoveryCodes, []);
   });
 
+  await test("regenerating recovery codes requires password and TOTP and invalidates old codes", async () => {
+    const oldCodes = recoveryCodes;
+    const mfaSetup = await req(base, admin, "POST", "/api/auth/mfa/setup", {});
+    assert.equal(mfaSetup.status, 200);
+    const secret2 = mfaSetup.data.secret;
+    const enabled = await req(base, admin, "POST", "/api/auth/mfa/enable", {
+      secret: secret2,
+      code: totpAt(secret2, currentStep()),
+    });
+    assert.equal(enabled.status, 200, JSON.stringify(enabled.data));
+    const wrongPass = await req(base, admin, "POST", "/api/auth/mfa/recovery-codes/regenerate", {
+      password: "WrongPass123!",
+      code: totpAt(secret2, currentStep() + 1),
+    });
+    assert.equal(wrongPass.status, 401);
+    const wrongCode = await req(base, admin, "POST", "/api/auth/mfa/recovery-codes/regenerate", {
+      password: "AdminPass123!",
+      code: "000000",
+    });
+    assert.equal(wrongCode.status, 401);
+    const regenerated = await req(base, admin, "POST", "/api/auth/mfa/recovery-codes/regenerate", {
+      password: "AdminPass123!",
+      code: totpAt(secret2, currentStep() + 1),
+    });
+    assert.equal(regenerated.status, 200, JSON.stringify(regenerated.data));
+    const newCodes = regenerated.data.recoveryCodes;
+    assert.equal(newCodes.length, 10);
+    assert.equal(new Set(newCodes).size, 10);
+    assert.equal(regenerated.data.user.mfaRecoveryCodesRemaining, 10);
+    const stored = JSON.parse(fs.readFileSync(usersFile, "utf8")).find((u) => u.username === "admin");
+    assert.equal(stored.mfaRecoveryCodes.length, 10);
+    assert.ok(!JSON.stringify(stored.mfaRecoveryCodes).includes(newCodes[0].replace("-", "")));
+
+    const login = await req(base, jar(), "POST", "/api/auth/login", { username: "admin", password: "AdminPass123!" });
+    assert.equal(login.status, 200);
+    assert.equal(login.data.mfaRequired, true);
+    const oldRejected = await req(base, jar(), "POST", "/api/auth/login/mfa", {
+      challengeToken: login.data.challengeToken,
+      code: oldCodes[2],
+    });
+    assert.equal(oldRejected.status, 401);
+    const fresh = jar();
+    const login2 = await req(base, fresh, "POST", "/api/auth/login", { username: "admin", password: "AdminPass123!" });
+    assert.equal(login2.status, 200);
+    const accepted = await req(base, fresh, "POST", "/api/auth/login/mfa", {
+      challengeToken: login2.data.challengeToken,
+      code: newCodes[0],
+    });
+    assert.equal(accepted.status, 200, JSON.stringify(accepted.data));
+    assert.equal(accepted.data.user.mfaRecoveryCodesRemaining, 9);
+  });
+
   console.log(`\nrecovery-codes: ${passed} checks passed`);
 } finally {
   await stopServer(server);

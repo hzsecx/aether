@@ -3218,6 +3218,51 @@ async function handleApi(req, res, url) {
       if (current) auditAction(current, "auth.logout", null, current.id, null, req);
       return json(res, 200, { ok: true });
     }
+    if (action === "mfa" && parts[3] === "recovery-codes" && parts[4] === "regenerate" && method === "POST") {
+      const current = authenticate(req);
+      if (!current) return json(res, 401, { error: "authentication required" });
+      if (current.mfaEnabled !== true || !current.mfaSecret) {
+        return json(res, 400, { error: "MFA is not enabled" });
+      }
+      const body = await readBody(req);
+      const password = typeof body.password === "string" ? body.password : "";
+      const code = typeof body.code === "string" ? body.code.trim() : "";
+      if (!verifyPassword(password, current.passwordHash)) {
+        recordSecurityEvent("auth.login.mfa_failed", {
+          req,
+          userId: current.id,
+          username: current.username,
+          detail: { action: "regenerate_recovery_codes", reason: "password" },
+        });
+        return json(res, 401, { error: "Invalid password or code" });
+      }
+      const regenSecret = decryptUserMfaSecret(current, { persist: false });
+      const matched = regenSecret
+        ? verifyTotp(regenSecret, code, { lastStep: current.mfaLastStep || 0, enforceReplay: true })
+        : null;
+      if (matched === null) {
+        recordSecurityEvent("auth.login.mfa_failed", {
+          req,
+          userId: current.id,
+          username: current.username,
+          detail: { action: "regenerate_recovery_codes", reason: "code" },
+        });
+        return json(res, 401, { error: "Invalid password or code" });
+      }
+      const recoveryCodes = generateRecoveryCodes(10);
+      current.mfaRecoveryCodes = hashRecoveryCodes(recoveryCodes);
+      current.mfaLastStep = matched;
+      current.updatedAt = Date.now();
+      saveUsers();
+      auditAction(current, "auth.mfa.recovery_regenerate", null, current.id, { recoveryCodes: recoveryCodes.length }, req);
+      recordSecurityEvent("auth.mfa.recovery_regenerated", {
+        req,
+        userId: current.id,
+        username: current.username,
+        detail: { recoveryCodesGenerated: recoveryCodes.length },
+      });
+      return json(res, 200, { user: authUserSummary(current), recoveryCodes });
+    }
     if (action === "mfa" && ["setup", "enable", "disable"].includes(parts[3]) && method === "POST") {
       const current = authenticate(req);
       if (!current) return json(res, 401, { error: "authentication required" });

@@ -552,3 +552,15 @@ Tests executed after this update:
 - `tests/test-localization-az.mjs`: 7/7; `data/test-optionc-api.mjs`: 28/28; `data/test-multiuser-api.mjs`: 41/41; `data/test-deploy-modes.mjs`: 11/11; `tests/test-v02-auth-hardening.mjs`: 4/4.
 
 Remaining gaps: enforcement is path-based, not a central authorization policy engine; admins can still disable their own MFA (then privileged routes block again); there is no forced first-run enrollment screen or grace period; sensitive-operation step-up, Argon2id, WebAuthn, password reset self-service remain unimplemented.
+
+## v0.2 recovery code regeneration update (2026-12-19, root agent)
+
+- Added `POST /api/auth/mfa/recovery-codes/regenerate`: requires an authenticated MFA-enabled user, current password and a non-replayed TOTP code (same replay-protection as MFA disable). Wrong password or code is rejected with `401` and records `auth.login.mfa_failed`; success replaces all stored hashes with a new set of 10 codes, advances `mfaLastStep`, returns plaintext codes once, writes audit action `auth.mfa.recovery_regenerate` (count only) and security event `auth.mfa.recovery_regenerated`. Old codes become invalid immediately.
+- Settings UI adds `#mfa-regenerate-btn` in the MFA disable panel using the existing password/code inputs; shows the new codes once and displays the Azerbaijani audit label and success message.
+
+Tests executed after this update:
+
+- `tests/test-v02-recovery-codes.mjs`: 5/5 (added regeneration: wrong password/code rejected, old codes invalid, new code consumed once, stored hashes only).
+- `tests/test-localization-az.mjs`: 7/7.
+
+Remaining gaps: existing MFA users who have no stored codes must still disable/re-enable MFA or regenerate once (after re-enrollment); no step-up token mechanism, no Argon2id, no recovery-code-only MFA disable.

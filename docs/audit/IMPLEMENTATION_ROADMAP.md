@@ -434,3 +434,9 @@ Tests executed after this update:
 - Regressions: `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `data/test-deploy-modes.mjs` 11/11, `tests/test-v02-auth-hardening.mjs` 4/4.
 
 Blocked/remaining: path-based admin MFA gate, no first-run enrollment wizard/grace, step-up authentication, Argon2id, WebAuthn, password reset, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## Recovery code regeneration addendum (2026-12-19, root agent)
+
+Added `POST /api/auth/mfa/recovery-codes/regenerate` (password plus replay-protected TOTP) and Settings UI button, closing the earlier regeneration gap. Tests: `tests/test-v02-recovery-codes.mjs` 5/5, `tests/test-localization-az.mjs` 7/7.
+
+Blocked/remaining: existing MFA users without codes must re-enroll; step-up authentication, Argon2id, WebAuthn, password reset, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

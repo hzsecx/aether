@@ -245,3 +245,7 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - `GET /api/auth/status` adds `adminMfaRequired: boolean` (`false` in legacy; in multi-user it follows `AETHER_REQUIRE_ADMIN_MFA` or production default).
 - Guarded privileged requests from an authenticated admin with `mfaEnabled: false` return `403 { error: "Admin MFA is required", code: "ADMIN_MFA_REQUIRED" }`: `/api/users*`, `/api/audit*`, `/api/admin/*`, `/api/security/*`, `/api/system/*`, `/api/github/*`, `/api/runtime/status`, `GET /api/usage`, non-GET `/api/projects*` and `/api/tasks*`, `/api/change-requests/:id/approve|reject|push`. Non-admin users keep `403 { error: "admin required" }`.
 - `/api/auth/mfa/setup` and `/api/auth/mfa/enable` remain usable for the admin to enroll; MFA-enabled admins and non-admin workspace routes keep existing contracts.
+
+## v0.2 recovery code regeneration API addition (2026-12-19)
+
+- `POST /api/auth/mfa/recovery-codes/regenerate` body `{ password, code }`: authenticated MFA-enabled user only. `400 { error: "MFA is not enabled" }` when MFA is off; `401 { error: "Invalid password or code" }` on wrong password or invalid/replayed TOTP; `200 { user, recoveryCodes: string[] }` returns 10 new one-time codes and invalidates all previous codes. Records audit `auth.mfa.recovery_regenerate` and security event `auth.mfa.recovery_regenerated`.
