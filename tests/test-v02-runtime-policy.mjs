@@ -21,6 +21,7 @@ test("runtime env keeps safe system and provider keys", () => {
       USERPROFILE: "C:\\Users\\dev",
       DEEPSEEK_API_KEY: "provider-key",
       OPENROUTER_BASE_URL: "https://example.test",
+      OPENCODE_GO_API_KEY: "opencode-go-key",
       JCODE_ACP_PROFILE: "extended",
       JCODE_HOME: "C:\\Users\\dev\\.jcode",
     },
@@ -30,6 +31,7 @@ test("runtime env keeps safe system and provider keys", () => {
   assert.equal(env.USERPROFILE, "C:\\Users\\dev");
   assert.equal(env.DEEPSEEK_API_KEY, "provider-key");
   assert.equal(env.OPENROUTER_BASE_URL, "https://example.test");
+  assert.equal(env.OPENCODE_GO_API_KEY, "opencode-go-key");
   assert.equal(env.JCODE_HOME, "C:\\data\\runtime-home");
   assert.equal(env.JCODE_NO_AUTO_UPDATE, "1");
   assert.equal(env.JCODE_NO_TELEMETRY, "1");

@@ -18,6 +18,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(path.join(BASE_HOME, "sessions"), { recursive: true });
 fs.writeFileSync(path.join(BASE_HOME, "config.toml"), "model = \"mock\"\n");
 fs.writeFileSync(path.join(BASE_HOME, "auth.json"), "{\"token\":\"fixture\"}\n");
+fs.writeFileSync(path.join(BASE_HOME, "provider-opencode-go.env"), "OPENCODE_GO_API_KEY=fixture\n");
 fs.writeFileSync(path.join(BASE_HOME, "sessions", "old.json"), "{}");
 fs.writeFileSync(path.join(BASE_HOME, "unrelated-secret.txt"), "do not copy\n");
 
@@ -102,6 +103,11 @@ try {
     assert.equal(manager.homeFor("userA", WS_A), manager.homeFor("userA", WS_A));
     assert.ok(fs.existsSync(path.join(homeA, "config.toml")));
     assert.ok(fs.existsSync(path.join(homeA, "auth.json")));
+    assert.equal(
+      fs.readFileSync(path.join(homeA, "provider-opencode-go.env"), "utf8"),
+      "OPENCODE_GO_API_KEY=fixture\n",
+      "provider env files must be copied to isolated runtime homes",
+    );
     assert.ok(!fs.existsSync(path.join(homeA, "sessions", "old.json")), "sessions must not be shared");
     assert.ok(!fs.existsSync(path.join(homeA, "unrelated-secret.txt")), "unrelated files must not be copied");
     assert.equal(manager.getStatus().counts.isolated, 2);

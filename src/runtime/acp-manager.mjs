@@ -14,7 +14,7 @@ import { buildRuntimeEnv } from "./env-policy.mjs";
 
 const MAX_STDIN_BUFFER_BYTES = 4 * 1024 * 1024;
 const MAX_STDOUT_LINE_BYTES = 8 * 1024 * 1024;
-const AUTH_FILE_RE = /^(config\.toml|connect\.json|provider_activity\.json|setup_hints\.json|keymap-snapshot\.json|remote_header_hint\.json|\.?auth[^/\\]*\.json|.*oauth.*\.json)$/i;
+const AUTH_FILE_RE = /^(config\.toml|connect\.json|provider_activity\.json|setup_hints\.json|keymap-snapshot\.json|remote_header_hint\.json|provider-[A-Za-z0-9._-]+\.env|\.?auth[^/\\]*\.json|.*oauth.*\.json)$/i;
 
 export class AcpError extends Error {
   constructor(message, { code = null, method = null, runtimeId = null } = {}) {
