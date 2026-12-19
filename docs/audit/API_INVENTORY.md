@@ -275,6 +275,12 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - `POST /api/change-requests/:id/approve` adds `approval.changeRequestId`, `approval.expiresAt` (default `approvedAt + 24h`, `AETHER_APPROVAL_TTL_MS` override with 60s minimum), `approval.signatureAlgorithm` (`HMAC-SHA256` or `null`) and `approval.signature` (hex MAC or `null`). Signing key order: `AETHER_APPROVAL_SIGNING_KEY`, `AETHER_AUDIT_ANCHOR_KEY`, `AETHER_ENCRYPTION_KEY`.
 - `POST /api/change-requests/:id/push` adds `409 { error: "Change approval has expired", code: "APPROVAL_EXPIRED" }` and `409 { error: "Approval signature is invalid", code: "APPROVAL_SIGNATURE_INVALID" }`; existing binding errors unchanged. `change.approve` audit detail adds `approvalExpiresAt` and `approvalSigned`.
 
+### Health endpoint addendum (2026-12-19)
+
+- `GET /health/live` (not under `/api`): `200 { ok: true, status: "ok", uptimeSeconds, timestamp }`.
+- `GET /health/ready`: evaluates `storage_writable` (required), `audit_chain` (required), `audit_anchor` (required when `AETHER_AUDIT_ANCHOR_KEY`/fallback key configured, otherwise optional `configured:false`), `mfa_vault` (required in multi-user when admin MFA is required, otherwise optional). Returns `200` when ready or `503` when not ready with `{ ok, status: "ready"|"not_ready", timestamp, checks? }`.
+- Access: when `AETHER_HEALTH_TOKEN` is set, both endpoints require `X-Aether-Health-Token` or `Authorization: Bearer` and return `401 { error: "authentication required" }` otherwise; token-authorized calls receive full `checks`. Without a token, unauthenticated callers receive only `{ ok, status, timestamp }`; authenticated admins receive full `checks`.
+
 ## v0.2 validation approval binding API additions (2026-12-19)
 
 - `POST /api/change-requests/:id/approve`: verifies snapshot diff hash and stored validation report hash; on failure returns `409` with `"Change request snapshot integrity check failed"` or `"Validation report integrity check failed"`. Success response adds `approval: { approvedBy, approvedByUsername, approvedAt, diffHash, validationReportHash }`; audit `change.approve` detail adds `diffHash` and `validationReportHash`. Existing fields (`status`, `reviewedBy`, `reviewedAt`, `reviewComment`) stay.

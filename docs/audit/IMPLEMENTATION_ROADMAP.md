@@ -537,3 +537,9 @@ Blocked/remaining: off-host/remote audit anchor or transparency log (local signe
 Added expiring HMAC-SHA256 signed change approvals (`src/validation/approval-signature.mjs`): approve stores expiry + signature; push verifies both. Tests: `tests/test-v02-approval-signature.mjs` 4/4, `tests/test-v02-validation-pipeline.mjs` 4/4, localization 7/7. Docs: `docs/audit/APPROVAL_SIGNING.md`.
 
 Blocked/remaining: asymmetric reviewer signatures/append-only approval history/re-approval endpoint/UI expiry display; off-host audit anchor, per-entry signatures/append-only sink, automatic checkpointing, boot alert, WebAuthn step-up, per-action TTLs, gating `POST /api/users`, legacy-mode MFA, UI step-up countdown, self-service password reset, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## Health endpoint addendum (2026-12-19, root agent)
+
+Added `/health/live` and `/health/ready` (`src/runtime/health.mjs`, optional `AETHER_HEALTH_TOKEN` gating, real storage/audit-chain/anchor/MFA-vault checks, 503 when not ready) with `tests/test-v02-health.mjs` 4/4 and `docs/audit/HEALTH_ENDPOINTS.md`.
+
+Blocked/remaining: health probes for external GitHub/AI/container runtime and deployment HEALTHCHECK examples; emergency/lockdown controls; asymmetric reviewer signatures/append-only approval history/re-approval endpoint/UI expiry display; off-host audit anchor, per-entry signatures/append-only sink, automatic checkpointing, boot alert, WebAuthn step-up, per-action TTLs, gating `POST /api/users`, legacy-mode MFA, UI step-up countdown, self-service password reset, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

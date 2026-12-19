@@ -269,3 +269,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Change request approvals now include a 24-hour default expiry and HMAC-SHA256 signature when a signing key is configured; push rejects expired or tampered approvals with `APPROVAL_EXPIRED` / `APPROVAL_SIGNATURE_INVALID`. Tests: `tests/test-v02-approval-signature.mjs` 4/4, validation-pipeline 4/4, localization 7/7.
 - Remaining gaps: asymmetric reviewer signatures, append-only approval history, re-approval endpoint for expired/push_failed change requests, UI display of expiry/signature, legacy approvals accepted without signature.
+
+## v0.2 health endpoints (2026-12-19)
+
+- Added operational `/health/live` and `/health/ready` endpoints with real checks (storage writable, audit chain, audit anchor when configured, MFA vault when required), optional token gating, and admin-only detailed checks. Tests: `tests/test-v02-health.mjs` 4/4.
+- Remaining gaps: no GitHub/AI/runtime probes in readiness, no cache, no deployment HEALTHCHECK sample, minimal public readiness reveals up/down state.

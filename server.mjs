@@ -58,6 +58,7 @@ import {
   resolveApprovalTtlMs,
   verifyApprovalSignature,
 } from "./src/validation/approval-signature.mjs";
+import { buildLiveness, buildReadiness, checkWritableDir, summarizeReadiness } from "./src/runtime/health.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const passwordHashingConfig = resolvePasswordHashing(process.env);
@@ -1068,6 +1069,7 @@ const AUDIT_CHECKPOINT_FILE = process.env.AETHER_AUDIT_ANCHOR_FILE
 const AUDIT_ANCHOR_KEY = resolveAuditAnchorKey(process.env);
 const APPROVAL_SIGNING_KEY = resolveApprovalSigningKey(process.env);
 const APPROVAL_TTL_MS = resolveApprovalTtlMs(process.env);
+const HEALTH_TOKEN = String(process.env.AETHER_HEALTH_TOKEN || "").trim();
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 const TASKS_FILE = path.join(DATA_DIR, "tasks.json");
 const NOTIFICATIONS_FILE = path.join(DATA_DIR, "notifications.json");
@@ -5555,6 +5557,68 @@ async function handleApi(req, res, url) {
   return json(res, 404, { error: "not found" });
 }
 
+function healthTokenState(req) {
+  if (!HEALTH_TOKEN) return { configured: false, valid: true };
+  let provided = req.headers?.["x-aether-health-token"];
+  if (Array.isArray(provided)) provided = provided[0];
+  if (!provided) {
+    const auth = String(req.headers?.authorization || "");
+    if (auth.toLowerCase().startsWith("bearer ")) provided = auth.slice(7).trim();
+  }
+  if (typeof provided !== "string" || !provided) return { configured: true, valid: false };
+  const expected = Buffer.from(HEALTH_TOKEN);
+  const actual = Buffer.from(provided.trim());
+  if (expected.length !== actual.length) return { configured: true, valid: false };
+  return { configured: true, valid: crypto.timingSafeEqual(expected, actual) };
+}
+
+function buildServerReadiness() {
+  const storage = checkWritableDir(DATA_DIR);
+  const chain = verifyAuditChain(auditLog);
+  const checks = [
+    { id: "storage_writable", required: true, ok: storage.ok, ...(storage.detail ? { detail: storage.detail } : {}) },
+    { id: "audit_chain", required: true, ok: chain.ok, ...(chain.ok ? {} : { reason: chain.reason || null }) },
+  ];
+  if (AUDIT_ANCHOR_KEY) {
+    const checkpoint = verifyAuditCheckpoints({
+      checkpointsState: readAuditCheckpoints(AUDIT_CHECKPOINT_FILE),
+      chain,
+      entries: auditLog,
+      key: AUDIT_ANCHOR_KEY,
+    });
+    checks.push({
+      id: "audit_anchor",
+      required: true,
+      ok: checkpoint.ok,
+      anchored: Boolean(checkpoint.anchored),
+      ...(checkpoint.ok ? {} : { reason: checkpoint.reason || null }),
+    });
+  } else {
+    checks.push({ id: "audit_anchor", required: false, ok: true, configured: false });
+  }
+  const mfaRequired = MULTI_USER && isAdminMfaRequired(process.env);
+  const vaultConfigured = secretVault.isConfigured();
+  checks.push({
+    id: "mfa_vault",
+    required: mfaRequired,
+    ok: mfaRequired ? vaultConfigured : true,
+    configured: vaultConfigured,
+  });
+  return buildReadiness(checks);
+}
+
+async function handleHealth(req, res, url) {
+  const tokenState = healthTokenState(req);
+  if (!tokenState.valid) return json(res, 401, { error: "authentication required" });
+  if (url.pathname === "/health/live") return json(res, 200, buildLiveness());
+  const readiness = buildServerReadiness();
+  const status = readiness.ok ? 200 : 503;
+  if (tokenState.configured) return json(res, status, readiness);
+  const viewer = MULTI_USER ? authenticate(req) : localUser();
+  if (viewer && viewer.role === "admin") return json(res, status, readiness);
+  return json(res, status, summarizeReadiness(readiness));
+}
+
 const server = http.createServer(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "same-origin");
@@ -5566,6 +5630,9 @@ const server = http.createServer(async (req, res) => {
   );
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   try {
+    if ((url.pathname === "/health/live" || url.pathname === "/health/ready") && (req.method || "GET") === "GET") {
+      return await handleHealth(req, res, url);
+    }
     if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
     return serveStatic(res, decodeURIComponent(url.pathname));
   } catch (err) {

@@ -300,3 +300,11 @@ Not verified or not claimed:
 - `server.mjs`: approval constants near audit anchor config; approve builds signed/expiring approval record and audit detail; push checks expiry and signature.
 - `tests/test-v02-validation-pipeline.mjs` configures `AETHER_APPROVAL_SIGNING_KEY` and asserts signature/expiry; added `tests/test-v02-approval-signature.mjs`.
 - Limits: mutable approval storage, symmetric HMAC, no re-approval API, legacy approvals accepted, no UI display.
+
+## v0.2 health endpoints (2026-12-19)
+
+- Added `src/runtime/health.mjs` (`buildLiveness`, `buildReadiness`, `summarizeReadiness`, `checkWritableDir`).
+- `server.mjs`: `HEALTH_TOKEN` config, `healthTokenState`, `buildServerReadiness`, `handleHealth`; main request router dispatches `/health/live` and `/health/ready` before `/api` and static handling.
+- `deploy/aether.env.example`: documented `AETHER_HEALTH_TOKEN`.
+- Added `docs/audit/HEALTH_ENDPOINTS.md` and `tests/test-v02-health.mjs`.
+- Limits: no external dependency probes, minimal summary public by default, no caching.

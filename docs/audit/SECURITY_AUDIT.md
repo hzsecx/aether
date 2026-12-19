@@ -635,6 +635,13 @@ Tests executed after this update:
 - Tests: `tests/test-v02-approval-signature.mjs` 4/4, `tests/test-v02-validation-pipeline.mjs` 4/4 (signed approval verification before push), localization 7/7 (95 errors / 114 entries); regressions optionc-api 28/28, multiuser-api 41/41, optionc-ui 50/50.
 - Limits: symmetric HMAC (key holder can forge), mutable approval fields, no re-approval endpoint after expiry/push_failed, legacy approvals without expiry/signature remain accepted, no UI expiry/signature display.
 
+## v0.2 health endpoints (2026-12-19, root agent)
+
+- Added `/health/live` and `/health/ready` (outside `/api`) backed by `src/runtime/health.mjs`: readiness checks data directory writability, audit chain integrity, optional/required signed audit anchor verification, and MFA vault configuration when admin MFA is required in multi-user mode. `503 not_ready` on failed required checks.
+- Access control: optional `AETHER_HEALTH_TOKEN` (`X-Aether-Health-Token` or `Authorization: Bearer`, constant-time compare) gates both endpoints and reveals full checks; without a token unauthenticated callers get minimal `{ ok, status, timestamp }` and authenticated admins get full checks. Reuses existing `authentication required` error string.
+- Tests: `tests/test-v02-health.mjs` 4/4 (helper unit tests, public minimal/admin detailed, audit tamper returns 503, health-token gating).
+- Limits: does not probe GitHub/AI/container runtime services; public minimal readiness still reveals up/down state; no deployment HEALTHCHECK examples; no caching.
+
 Remaining gaps: approvals remain mutable JSON records (signed/expiring, not append-only), no separate report artifact, execution-dependent validation checks skipped.
 
 ## v0.2 Argon2id password hashing update (2026-12-19, root agent)
