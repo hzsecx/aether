@@ -26,6 +26,7 @@ import {
   formatSseFrame,
   isSseEventAllowed,
 } from "./src/gateway/sse-events.mjs";
+import { createBudgetReservations } from "./src/gateway/budget-reservations.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -92,6 +93,17 @@ const MAX_EXTRACT_BYTES = 512 * 1024 * 1024;
 const MAX_ZIP_ENTRY_BYTES = 128 * 1024 * 1024;
 const MAX_SSE_CLIENTS_PER_USER = 5;
 const MAX_SSE_BUFFER_BYTES = 2 * 1024 * 1024;
+const PROMPT_RESERVATION_TOKENS = (() => {
+  const value = Number(process.env.AETHER_PROMPT_RESERVATION_TOKENS);
+  if (!Number.isFinite(value) || value <= 0) return 1000;
+  return Math.min(100_000_000, Math.round(value));
+})();
+const PROMPT_RESERVATION_TTL_MS = (() => {
+  const value = Number(process.env.AETHER_PROMPT_RESERVATION_TTL_MS);
+  if (!Number.isFinite(value) || value <= 0) return 30 * 60 * 1000;
+  return Math.max(1000, Math.round(value));
+})();
+const budgetReservations = createBudgetReservations({ ttlMs: PROMPT_RESERVATION_TTL_MS });
 const ALLOWED_WORKSPACE_ROOTS = (process.env.AETHER_WORKSPACE_ROOTS || "")
   .split(",")
   .map((entry) => entry.trim())
@@ -5038,6 +5050,7 @@ async function handleApi(req, res, url) {
       const body = await readBody(req);
       const text = String(body.text || "").trim();
       if (!text) return json(res, 400, { error: "empty prompt" });
+      let budgetReservation = null;
       if (MULTI_USER) {
         const promptMeta = sessionsMeta.find((s) => s.id === id);
         const ownerId = promptMeta?.ownerId || user.id;
@@ -5050,6 +5063,22 @@ async function handleApi(req, res, url) {
               reason: usageNow.limit.reason,
               usage: usageNow,
             });
+          }
+          const reservedNow = budgetReservations.reservedFor(owner.id);
+          const tokenLimit = owner.aiMonthlyTokenLimit;
+          const tokenLimitActive = typeof tokenLimit === "number" && tokenLimit > 0;
+          if (tokenLimitActive && usageNow.totals.totalTokens + reservedNow >= tokenLimit) {
+            return json(res, 402, {
+              error: "AI usage budget exceeded",
+              reason: "tokens",
+              reservedTokens: reservedNow,
+              usage: usageNow,
+            });
+          }
+          const costLimit = owner.aiMonthlyCostLimit;
+          const costLimitActive = typeof costLimit === "number" && costLimit > 0;
+          if (tokenLimitActive || costLimitActive) {
+            budgetReservation = budgetReservations.reserve(owner.id, PROMPT_RESERVATION_TOKENS);
           }
         }
       }
@@ -5082,11 +5111,19 @@ async function handleApi(req, res, url) {
       } else {
         touchSession(id);
       }
-      rpc("session/prompt", {
-        sessionId: id,
-        prompt: [{ type: "text", text }],
-      })
+      let promptPromise;
+      try {
+        promptPromise = rpc("session/prompt", {
+          sessionId: id,
+          prompt: [{ type: "text", text }],
+        });
+      } catch (err) {
+        if (budgetReservation) budgetReservations.release(budgetReservation.id);
+        throw err;
+      }
+      promptPromise
         .then((result) => {
+          if (budgetReservation) budgetReservations.release(budgetReservation.id);
           try {
             recordUsageFromSession(id, { resultUsage: result?.usage || result?.result?.usage || null });
           } catch (err) {
@@ -5095,6 +5132,7 @@ async function handleApi(req, res, url) {
           broadcast({ type: "prompt_done", sessionId: id, result });
         })
         .catch((err) => {
+          if (budgetReservation) budgetReservations.release(budgetReservation.id);
           try {
             recordUsageFromSession(id);
           } catch (usageErr) {

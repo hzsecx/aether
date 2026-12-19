@@ -376,3 +376,16 @@ Tests executed after this update:
 - `data/test-optionc-ui.mjs`: 50/50
 
 Remaining gaps: replay is in-memory and process-local, reset triggers refresh rather than full transcript replay, no typed visibility enum or SSE load/storm test, budget reservation, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.
+
+## Prompt budget reservation verification addendum (2026-12-19, root agent)
+
+Implemented `src/gateway/budget-reservations.mjs` and wired reservation checks/release into `POST /api/sessions/:id/prompt` for users with token or cost limits: 402 when actual plus reserved tokens reach the token limit, reservation release on completion/error, TTL expiry and a 10000 entry cap. Documented `AETHER_PROMPT_RESERVATION_TOKENS` and `AETHER_PROMPT_RESERVATION_TTL_MS` in `deploy/aether.env.example`.
+
+Tests executed after this update:
+
+- `tests/test-v02-budget-reservations.mjs`: 3/3
+- `data/test-optionc-api.mjs`: 28/28
+- `data/test-multiuser-api.mjs`: 41/41
+- `tests/test-localization-az.mjs`: 7/7
+
+Remaining gaps: fixed token estimate is not a real tokenizer, no cost reservation, no per-user prompt concurrency limit, no live concurrent provider test, reservations are in-memory only, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.

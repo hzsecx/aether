@@ -468,3 +468,18 @@ Remaining gaps:
 - `events_reset` triggers a client refresh of state summaries, not a full transcript replay; active chat transcripts rely on the existing `/api/sessions/:id/load` path.
 - Some global events remain intentionally unscoped (`ready` with minimal agent info, default shared runtime `acp_exit`); there is no typed visibility enum on every event payload, only centralized server-side rules. Event history memory is capped by count and bytes but is not persisted or sampled.
 - Browser suites rerun after this slice: `data/test-az-ui.mjs` 38/38, `data/test-optionc-ui.mjs` 50/50 (`badSig=401`, webhook merge and SSE live updates still pass). No penetration/load test for SSE reconnect storms was run.
+
+## v0.2 prompt budget reservation update (2026-12-19, root agent)
+
+S-14 (budget enforcement race under concurrent prompts) is partially mitigated:
+
+- Added `src/gateway/budget-reservations.mjs` (zero dependencies): per-user in-flight token reservations with unique ids, release, `reservedFor`, `countFor`, TTL sweep (default 30 minutes via `AETHER_PROMPT_RESERVATION_TTL_MS`) and a 10000 entry total cap.
+- `POST /api/sessions/:id/prompt` in multi-user mode now checks actual monthly usage first (existing 402), then rejects with 402 `{error:"AI usage budget exceeded", reason:"tokens", reservedTokens}` when `totalTokens + reservedTokens >= aiMonthlyTokenLimit`. Users with an active token or cost limit get a reservation of `AETHER_PROMPT_RESERVATION_TOKENS` (default 1000) before `session/prompt` starts. The reservation is released on prompt completion, prompt error and synchronous RPC failure; stale entries expire by TTL.
+- `deploy/aether.env.example` documents both reservation variables. Existing 402 behavior without concurrency is unchanged.
+- Added `tests/test-v02-budget-reservations.mjs`: 3/3 (per-user totals/release, TTL expiry/cap, input validation). Regression: `data/test-optionc-api.mjs` 28/28 (including existing 402 exceeded-token test), `data/test-multiuser-api.mjs` 41/41, `tests/test-localization-az.mjs` 7/7.
+
+Remaining gaps:
+
+- The reservation amount is a fixed configurable token estimate, not a real prompt/output token count; a single long prompt can still exceed the remaining budget beyond the reservation. No cost reservation is made when `aiMonthlyCostLimit` is active because token-to-cost estimation is unreliable without a tokenizer and model pricing.
+- No per-user concurrent prompt limit or queue was added; reservations only prevent a batch of concurrent prompts from all passing when reserved tokens already cover the remaining token budget.
+- Concurrency behavior was unit-tested at the reservation module level; a live concurrent prompt test against a real provider was not run (no provider streaming test in this environment). In-memory reservations reset on server restart.

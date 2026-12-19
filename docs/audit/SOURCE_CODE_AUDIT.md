@@ -178,3 +178,10 @@ Not verified or not claimed:
 - `public/app.js` handles `events_reset` by calling `refreshState`, `loadChangeRequestSummary`, `loadNotifications` and `refreshChangesIfOpen`.
 - Added `tests/test-v02-sse-replay.mjs` (3 checks).
 - Limits: history is in-memory only, reset does not replay transcripts, no shared multi-instance bus, no typed visibility enum.
+
+## v0.2 prompt budget reservation update (2026-12-19)
+
+- Added `src/gateway/budget-reservations.mjs`: `createBudgetReservations({ttlMs, maxTotal, now})` with `reserve`, `release`, `reservedFor`, `countFor`, `sweep`, `size`, `entries`.
+- `server.mjs` defines `PROMPT_RESERVATION_TOKENS` (default 1000), `PROMPT_RESERVATION_TTL_MS` (default 30 minutes) and `budgetReservations`; the prompt route rejects with 402 when `totalTokens + reservedTokens >= aiMonthlyTokenLimit`, reserves tokens for users with active token/cost limits, and releases on `.then`, `.catch` and synchronous `rpc()` failure.
+- Added `tests/test-v02-budget-reservations.mjs` (3 checks).
+- Limits: fixed estimate, no cost reservation, no concurrency limit/queue, in-memory state resets on restart.

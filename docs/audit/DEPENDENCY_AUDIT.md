@@ -135,3 +135,7 @@ Risks and gaps:
 ## v0.2 SSE replay dependency update (2026-12-19)
 
 - `src/gateway/sse-events.mjs` uses only `JSON.stringify` and array operations; no Node modules, npm packages or external services were added. Replay history is bounded in memory (500 entries, 4 MiB) and is not persisted.
+
+## v0.2 budget reservation dependency update (2026-12-19)
+
+- `src/gateway/budget-reservations.mjs` uses only `node:crypto.randomUUID` and `Map`; no npm packages or external services were added. Reservation state is in memory and resets on restart.

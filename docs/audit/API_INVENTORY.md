@@ -216,3 +216,9 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - Replay respects the same audience rules as live delivery: notifications by `userId`, session events by session owner/admin, change-request updates by owner/admin, isolated runtime exits by owner/admin, and unscoped agent requests admin-only. Multi-user `ready` broadcasts omit `workspace`.
 - Duplicate/unallowed events are omitted from replay for that user; history is in-memory only (500 entries / 4 MiB cap).
 - Source module (not a route): `src/gateway/sse-events.mjs`.
+
+## v0.2 prompt budget reservation additions (2026-12-19)
+
+- `POST /api/sessions/:id/prompt` in multi-user mode can return HTTP 402 `{error:"AI usage budget exceeded", reason:"tokens", reservedTokens, usage}` when in-flight token reservations plus recorded monthly usage reach the user's token limit. Existing exceeded-usage 402 payload is unchanged.
+- Reservations use `AETHER_PROMPT_RESERVATION_TOKENS` (default 1000) and expire after `AETHER_PROMPT_RESERVATION_TTL_MS` (default 1800000 ms). They are released on prompt completion, prompt error or synchronous RPC failure.
+- Source module (not a route): `src/gateway/budget-reservations.mjs`.

@@ -180,3 +180,9 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 - SSE events now carry monotonic `id` sequence numbers, a bounded in-memory replay history (500 entries / 4 MiB) supports `Last-Event-ID` replay, gaps produce an explicit `events_reset` (client refreshes state), and broadcasts are scoped (change-request owner + admins, isolated runtime owner + admins, session owner/admin, admin-only unscoped agent requests, no host workspace path in multi-user `ready`).
 - Tests: `tests/test-v02-sse-replay.mjs` 3/3 plus API regressions. Browser suites rerun after this slice.
 - Remaining gaps: budget reservation, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI; replay is process-local memory.
+
+## v0.2 prompt budget reservation update (2026-12-19)
+
+- In-flight token reservations for users with monthly AI token/cost limits (`src/gateway/budget-reservations.mjs`), 402 when actual plus reserved tokens cover the token limit, release on prompt completion/error, TTL and entry caps, configurable via `AETHER_PROMPT_RESERVATION_TOKENS` / `AETHER_PROMPT_RESERVATION_TTL_MS`.
+- Tests: `tests/test-v02-budget-reservations.mjs` 3/3, API regressions `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41.
+- Remaining gaps: fixed estimate, no cost reservation, no concurrency queue, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI.
