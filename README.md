@@ -51,7 +51,7 @@ The gateway launches `jcode acp` with `JCODE_ACP_PROFILE=extended` and advertise
 
 ## Run
 
-Requirements: Node 20+ and `jcode` on `PATH` (or set `JCODE_BINARY`).
+Requirements: Node 20+ and `jcode` on `PATH` (or set `JCODE_BINARY`). On Node.js 24.18+ (verified) new password hashes use built-in Argon2id (`crypto.argon2Sync`); older Node runtimes fall back to scrypt unless `AETHER_PASSWORD_HASHING=argon2id` is set to fail closed.
 
 ```bash
 cd /d C:\Users\user\jcode-alt-ui

@@ -263,3 +263,8 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 
 - `POST /api/change-requests/:id/approve`: verifies snapshot diff hash and stored validation report hash; on failure returns `409` with `"Change request snapshot integrity check failed"` or `"Validation report integrity check failed"`. Success response adds `approval: { approvedBy, approvedByUsername, approvedAt, diffHash, validationReportHash }`; audit `change.approve` detail adds `diffHash` and `validationReportHash`. Existing fields (`status`, `reviewedBy`, `reviewedAt`, `reviewComment`) stay.
 - `POST /api/change-requests/:id/push`: also validates report hash and approval binding; mismatched binding returns `409 { error: "Approval is no longer valid for this change request" }`. Existing snapshot checks and push response shape stay.
+
+## v0.2 Argon2id password hashing update (2026-12-19)
+
+- No endpoint or payload shape changed. New passwords are stored as `argon2id$m=19456,t=2,p=1$<salt>$<tag>` when Node provides `crypto.argon2Sync`; legacy `scrypt$` hashes still verify. Successful login with a legacy scrypt hash transparently upgrades the stored hash and records audit `auth.password.rehash` / security event `auth.password.rehashed`.
+- Operator env `AETHER_PASSWORD_HASHING=auto|argon2id|scrypt`; invalid values fail boot. User-facing responses remain unchanged (no hash exposure).

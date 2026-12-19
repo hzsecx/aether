@@ -484,3 +484,15 @@ Tests executed after this update:
 - Browser `data/test-optionc-ui.mjs`: 50/50.
 
 Blocked/remaining: append-only/signed approvals and commit/PR binding, validation container/tool execution, self-service password reset, Argon2id, WebAuthn, step-up auth, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## Argon2id password hashing addendum (2026-12-19, root agent)
+
+Implemented zero-dependency Argon2id password hashing with Node built-in `crypto.argon2Sync`, legacy scrypt verification and login-time hash upgrade, `AETHER_PASSWORD_HASHING` mode control and audit/security events.
+
+Tests executed after this update:
+
+- `tests/test-v02-password-hashing.mjs`: 3/3
+- Regressions: `tests/test-v02-password-change.mjs` 3/3, `tests/test-v02-auth-hardening.mjs` 4/4, `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41.
+- Browser regressions: `data/test-optionc-ui.mjs` 50/50, `data/test-multiuser-e2e.mjs` 24/24.
+
+Blocked/remaining: Node 20/22 runtimes fall back to scrypt; tunable Argon2 cost parameters, WebAuthn, step-up auth, self-service password reset, breach checks, append-only/signed approvals and commit/PR binding, validation container/tool execution, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

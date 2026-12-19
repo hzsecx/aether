@@ -613,3 +613,18 @@ Tests executed after this update:
 - `tests/test-localization-az.mjs`: 7/7; browser `data/test-optionc-ui.mjs`: 50/50.
 
 Remaining gaps unchanged: mutable approvals without signatures/expiry, no separate report artifact, execution-dependent validation checks skipped.
+
+## v0.2 Argon2id password hashing update (2026-12-19, root agent)
+
+- Added `src/auth/passwords.mjs` using Node's built-in `crypto.argon2Sync` (no npm dependency) when available. Argon2id parameters: memory 19456 KiB, passes 2, parallelism 1, 16-byte random salt, 32-byte tag; stored format `argon2id$m=19456,t=2,p=1$<saltHex>$<tagHex>`. Verified on Node.js v24.18.0.
+- `AETHER_PASSWORD_HASHING=auto|argon2id|scrypt` (default `auto`): `auto` selects Argon2id when the runtime supports it, otherwise falls back to scrypt and logs a production warning; `argon2id` fails boot if unsupported; `scrypt` forces legacy hashing; invalid values fail boot. `deploy/aether.env.example` documents the option.
+- Legacy `scrypt$` hashes remain verifiable. On successful password verification, the login route upgrades the stored hash to Argon2id, saves users, and records audit `auth.password.rehash` and security event `auth.password.rehashed` (algorithm only). New accounts, password changes, admin password reset and dummy timing checks all use the shared module.
+- Frontend audit label added for `auth.password.rehash`; no HTTP contract changes. Localization test remains 89 backend errors / 108 entries.
+
+Tests executed after this update:
+
+- `tests/test-v02-password-hashing.mjs`: 3/3 (module selection/verification/scrypt mode/env validation; new account Argon2id hash and legacy scrypt upgrade on login with audit/security event; forced scrypt server and invalid mode boot failure).
+- Regressions: `tests/test-v02-password-change.mjs` 3/3, `tests/test-v02-auth-hardening.mjs` 4/4, `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41.
+- Browser regressions: `data/test-optionc-ui.mjs` 50/50, `data/test-multiuser-e2e.mjs` 24/24.
+
+Remaining gaps: Node 20/22 deployments fall back to scrypt until upgraded to a Node release with `crypto.argon2Sync`; Argon2id cost parameters are not operator-tunable; no WebAuthn, step-up authentication, self-service password reset, breach checks or persistent rate limits.

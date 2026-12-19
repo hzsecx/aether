@@ -1554,6 +1554,7 @@ function auditActionLabel(action) {
     "auth.login": "Giriş", "auth.logout": "Çıxış", "auth.mfa.disable": "MFA deaktiv edildi",
     "auth.mfa.enable": "MFA aktiv edildi", "auth.mfa.recovery_regenerate": "Bərpa kodları yeniləndi", "auth.setup": "Hesab qurulması",
     "auth.password.change": "Şifrə dəyişdirildi",
+    "auth.password.rehash": "Şifrə hash-i yeniləndi",
     "change.approve": "Dəyişiklik təsdiqləndi", "change.push": "Dəyişiklik göndərildi",
     "change.push_failed": "Dəyişiklik göndərilmədi", "change.reject": "Dəyişiklik rədd edildi",
     "change.validation_failed": "Dəyişiklik yoxlamadan keçmədi",

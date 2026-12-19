@@ -34,6 +34,8 @@ sudo -u aether git clone https://github.com/hzsecx/aether.git /opt/aether
 
 There are no npm dependencies; `server.mjs` runs with Node built-ins only.
 
+Password hashing uses Node's built-in Argon2id (`crypto.argon2Sync`, verified on Node 24.18) when available. Node 20/22 fall back to scrypt automatically with a production warning; set `AETHER_PASSWORD_HASHING=argon2id` to fail boot instead, or `scrypt` to force legacy hashing. Existing scrypt hashes remain valid and are upgraded on the next successful login.
+
 ## 4. Configuration
 
 ```bash

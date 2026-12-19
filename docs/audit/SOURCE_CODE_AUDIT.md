@@ -250,3 +250,10 @@ Not verified or not claimed:
 - `public/app.js`: added `validationStatusLabel`, `validationStatusBadge`, `validationCheckLabel`, `validationSecretRuleLabel`, `renderValidationSummary`; wired into `renderChangeDetail` and the Changes view detail; findings show path/line/localized rule only.
 - `public/styles/views.css`: added `.validation-summary`, `.validation-details`, `.validation-list`, `.validation-check`, `.validation-check-label`, `.validation-hash`.
 - No API or server changes.
+
+## v0.2 Argon2id password hashing update (2026-12-19)
+
+- Added `src/auth/passwords.mjs`: `argon2idAvailable`, `resolvePasswordHashing`, `hashPassword`, `verifyPassword`, `passwordHashNeedsUpgrade`, `dummyPasswordCheck`; supports `argon2id$m=...,t=...,p=...$salt$tag` and legacy `scrypt$salt$hash`.
+- `server.mjs`: imports module, validates `AETHER_PASSWORD_HASHING` at boot, logs production fallback warning, removes local scrypt helpers, upgrades legacy hashes on successful login with audit/security events. `public/app.js` adds audit label; `deploy/aether.env.example` documents the variable.
+- Added `tests/test-v02-password-hashing.mjs` (3 checks); `tests/test-v02-password-change.mjs` hash assertion updated for Argon2id/fallback.
+- Limits: depends on Node built-in `crypto.argon2Sync` (verified Node 24.18); earlier Node uses scrypt unless explicitly configured to fail closed; cost parameters fixed.

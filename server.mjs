@@ -36,8 +36,21 @@ import {
 } from "./src/auth/recovery-codes.mjs";
 import { isAdminMfaBlocked, isAdminMfaGuardedRequest, isAdminMfaRequired } from "./src/auth/admin-mfa.mjs";
 import { runValidationPreflight, verifyValidationReportHash } from "./src/validation/preflight.mjs";
+import {
+  dummyPasswordCheck,
+  hashPassword,
+  passwordHashNeedsUpgrade,
+  resolvePasswordHashing,
+  verifyPassword,
+} from "./src/auth/passwords.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const passwordHashingConfig = resolvePasswordHashing(process.env);
+if (passwordHashingConfig.mode === "scrypt" && isProductionMode()) {
+  console.warn(
+    "Aether: Argon2id password hashing is unavailable in this Node.js runtime; falling back to scrypt (set AETHER_PASSWORD_HASHING=argon2id to fail closed).",
+  );
+}
 const PUBLIC_DIR = path.join(__dirname, "public");
 const MULTI_USER = /^(1|true|on|yes)$/i.test(String(process.env.AETHER_MULTI_USER || "").trim());
 const DATA_DIR = path.resolve(process.env.AETHER_DATA_DIR || path.join(__dirname, "data"));
@@ -1237,31 +1250,6 @@ function localUser() {
 }
 function sha256Hex(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
-}
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16);
-  const hash = crypto.scryptSync(String(password), salt, 64);
-  return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
-}
-function verifyPassword(password, stored) {
-  if (typeof stored !== "string") return false;
-  const parts = stored.split("$");
-  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
-  try {
-    const salt = Buffer.from(parts[1], "hex");
-    const expected = Buffer.from(parts[2], "hex");
-    const actual = crypto.scryptSync(String(password), salt, expected.length || 64);
-    return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
-  } catch {
-    return false;
-  }
-}
-let dummyPasswordHash = null;
-function dummyPasswordCheck(password) {
-  if (!dummyPasswordHash) {
-    dummyPasswordHash = hashPassword(crypto.randomBytes(32).toString("hex"));
-  }
-  return verifyPassword(password, dummyPasswordHash);
 }
 function publicUser(u) {
   if (!u) return null;
@@ -3119,6 +3107,22 @@ async function handleApi(req, res, url) {
         if (loginAttempts.size > AUTH_THROTTLE_MAX_ENTRIES) pruneLoginAttempts(now);
         recordSecurityEvent("auth.login.failed", { req, userId: found?.id || null, username: username || null });
         return json(res, 401, { error: "Invalid username or password" });
+      }
+      if (passwordHashNeedsUpgrade(found.passwordHash)) {
+        try {
+          found.passwordHash = hashPassword(password);
+          found.updatedAt = Date.now();
+          if (MULTI_USER) saveUsers();
+          auditAction(found, "auth.password.rehash", null, found.id, { algorithm: passwordHashingConfig.mode }, req);
+          recordSecurityEvent("auth.password.rehashed", {
+            req,
+            userId: found.id,
+            username: found.username,
+            detail: { algorithm: passwordHashingConfig.mode },
+          });
+        } catch {
+          /* keep legacy hash if rehash fails */
+        }
       }
       if (found.active === false) {
         recordSecurityEvent("auth.login.disabled", { req, userId: found.id, username: found.username });

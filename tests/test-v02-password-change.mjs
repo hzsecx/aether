@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { argon2idAvailable } from "../src/auth/passwords.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "aether-v02-password-"));
@@ -141,7 +142,7 @@ try {
 
     const stored = JSON.parse(fs.readFileSync(path.join(TMP, "data", "users.json"), "utf8")).find((u) => u.username === "admin");
     assert.ok(!stored.passwordHash.includes(NEW_PASSWORD));
-    assert.ok(stored.passwordHash.startsWith("scrypt$"));
+    assert.ok(stored.passwordHash.startsWith(argon2idAvailable() ? "argon2id$m=19456,t=2,p=1$" : "scrypt$"));
     const audit = await req(first, "GET", "/api/audit?action=auth.password.change");
     assert.equal(audit.status, 200);
     assert.ok(Array.isArray(audit.data) && audit.data.some((e) => e.action === "auth.password.change" && e.detail?.sessionsRevoked === true));
