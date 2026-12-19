@@ -529,37 +529,93 @@
       </div>
     </div>
 
-    <!-- ============================ ADMIN MODAL ============================ -->
-    <div id="admin-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
-      <div class="modal-card modal-card-wide admin-card" role="document">
-        <div class="modal-head">
-          <div>
-            <h2 id="admin-modal-title">İdarəetmə</h2>
-            <p class="muted small">İstifadəçiləri, layihələri, dəyişiklik sorğularını, təhlükəsizliyi və sistem sağlamlığını idarə edin.</p>
-            <nav id="admin-breadcrumb" class="admin-breadcrumb" aria-label="Admin naviqasiyası">
-              <span>Aether Admin Center</span>
-              <span aria-hidden="true">/</span>
-              <span id="admin-breadcrumb-current">İstifadəçilər</span>
-            </nav>
+    <!-- ============================ ADMIN CENTER ============================ -->
+    <div id="admin-modal" class="admin-center hidden" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
+      <div class="admin-shell">
+        <aside class="admin-sidebar" aria-label="Admin Center naviqasiyası">
+          <div class="admin-brand">
+            <span class="admin-brand-mark" aria-hidden="true">A</span>
+            <div class="admin-brand-copy">
+              <strong>Aether</strong>
+              <span>Admin Center</span>
+            </div>
           </div>
-          <button id="admin-close" class="icon-btn" type="button" title="Bağla" aria-label="Admin panelini bağla">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-          </button>
-        </div>
-        <div class="modal-tabs" role="tablist" aria-label="Admin bölmələri">
-          <button id="admin-tab-users" class="modal-tab active" type="button" role="tab" aria-selected="true">İstifadəçilər</button>
-          <button id="admin-tab-projects" class="modal-tab" type="button" role="tab" aria-selected="false">Layihələr</button>
-          <button id="admin-tab-changes" class="modal-tab" type="button" role="tab" aria-selected="false">Rəylər</button>
-          <button id="admin-tab-audit" class="modal-tab" type="button" role="tab" aria-selected="false">Audit</button>
-          <button id="admin-tab-security" class="modal-tab" type="button" role="tab" aria-selected="false">Təhlükəsizlik</button>
-          <button id="admin-tab-github" class="modal-tab" type="button" role="tab" aria-selected="false">GitHub</button>
-          <button id="admin-tab-usage" class="modal-tab" type="button" role="tab" aria-selected="false">İstifadə</button>
-          <button id="admin-tab-system" class="modal-tab" type="button" role="tab" aria-selected="false">Sistem</button>
-          <button id="admin-tab-settings" class="modal-tab" type="button" role="tab" aria-selected="false">Sistem Tənzimləmələri</button>
-          <button id="admin-tab-emergency" class="modal-tab" type="button" role="tab" aria-selected="false">Fövqəladə</button>
-        </div>
+          <div class="admin-sidebar-label">İdarəetmə</div>
+          <nav class="admin-nav" aria-label="Admin Center səhifələri">
+            <button id="admin-tab-overview" class="admin-nav-item active" type="button" aria-current="page">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" /><rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" /></svg>
+              <span>İcmal</span>
+            </button>
+            <div class="admin-nav-group" role="tablist" aria-orientation="vertical" aria-label="Admin bölmələri">
+              <button id="admin-tab-users" class="admin-nav-item" type="button" role="tab" aria-selected="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="5" r="2" /><path d="M2 13c0-2.2 1.8-4 4-4s4 1.8 4 4" /><circle cx="11.5" cy="6" r="1.5" /><path d="M10.5 10.2c1.8-.4 3.5.8 3.5 2.8" /></svg>
+                <span>İstifadəçilər</span>
+              </button>
+              <button id="admin-tab-projects" class="admin-nav-item" type="button" role="tab" aria-selected="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 2h4.5A1.5 1.5 0 0 1 14 6.5v5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
+                <span>Layihələr</span>
+              </button>
+              <button id="admin-tab-changes" class="admin-nav-item" type="button" role="tab" aria-selected="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4v7a2 2 0 0 0 2 2h4" /><path d="M11 12V5a2 2 0 0 0-2-2H5" /><circle cx="5" cy="3.5" r="1.5" /><circle cx="11" cy="12.5" r="1.5" /></svg>
+                <span>Kod rəyləri</span>
+              </button>
+              <button id="admin-tab-security" class="admin-nav-item" type="button" role="tab" aria-selected="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z" /><path d="M5.5 8l1.8 1.8L10.5 6.5" /></svg>
+                <span>Təhlükəsizlik</span>
+              </button>
+              <button id="admin-tab-audit" class="admin-nav-item" type="button" role="tab" aria-selected="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h10M3 8h10M3 13h7" /></svg>
+                <span>Audit</span>
+              </button>
+              <button id="admin-tab-github" class="admin-nav-item" type="button" role="tab" aria-selected="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2v9a2 2 0 0 0 2 2h4" /><path d="M11 13V6a2 2 0 0 0-2-2H5" /><circle cx="5" cy="2.5" r="1.5" /><circle cx="11" cy="12.5" r="1.5" /></svg>
+                <span>GitHub</span>
+              </button>
+              <button id="admin-tab-usage" class="admin-nav-item" type="button" role="tab" aria-selected="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13V8M6 13V4M10 13V6M14 13V2" /></svg>
+                <span>İstifadə</span>
+              </button>
+              <button id="admin-tab-system" class="admin-nav-item" type="button" role="tab" aria-selected="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h3l1.5-4 2.5 8 1.5-4h4.5" /></svg>
+                <span>Sistem</span>
+              </button>
+              <button id="admin-tab-settings" class="admin-nav-item" type="button" role="tab" aria-selected="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h10" /><circle cx="6" cy="4" r="1.5" /><circle cx="10" cy="8" r="1.5" /><circle cx="6" cy="12" r="1.5" /></svg>
+                <span>Tənzimləmələr</span>
+              </button>
+              <button id="admin-tab-emergency" class="admin-nav-item" type="button" role="tab" aria-selected="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l6 11H2z" /><path d="M8 6v4M8 12h.01" /></svg>
+                <span>Fövqəladə</span>
+              </button>
+            </div>
+          </nav>
+          <div class="admin-sidebar-foot muted small">Yalnız admin icazəsi ilə</div>
+        </aside>
+        <div class="admin-workspace">
+          <header class="admin-topbar">
+            <div class="admin-heading">
+              <nav id="admin-breadcrumb" class="admin-breadcrumb" aria-label="Admin naviqasiyası">
+                <span>Aether Admin Center</span>
+                <span aria-hidden="true">/</span>
+                <span id="admin-breadcrumb-current">İcmal</span>
+              </nav>
+              <h2 id="admin-modal-title">İcmal</h2>
+              <p id="admin-page-subtitle" class="muted small">Real istifadəçi, layihə, rəy və sistem göstəricilərinə ümumi baxış.</p>
+            </div>
+            <div class="admin-topbar-actions">
+              <button id="admin-primary-action" class="btn-primary" type="button" data-admin-primary="goto-changes">Rəylərə keç</button>
+              <button id="admin-close" class="btn-ghost" type="button" aria-label="Admin Center-dən çıxıb Aether tətbiqinə qayıt">Aether-ə qayıt</button>
+            </div>
+          </header>
+          <div class="admin-content">
+            <section id="admin-panel-overview" class="admin-page admin-panel" role="region" aria-labelledby="admin-tab-overview">
+              <div id="admin-overview"></div>
+            </section>
+            <section id="admin-panel-pending" class="admin-page admin-panel hidden" role="region" aria-label="Hazırlanan bölmə">
+              <div id="admin-pending"></div>
+            </section>
 
-        <section id="admin-panel-users" class="modal-panel admin-panel" role="tabpanel" aria-labelledby="admin-tab-users">
+        <section id="admin-panel-users" class="admin-page admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-users">
           <div class="table-toolbar">
             <input id="admin-users-filter" class="ws-input" type="search" placeholder="İstifadəçiləri filtr et…" aria-label="İstifadəçiləri filtr et" autocomplete="off" />
             <select id="admin-users-role-filter" class="ws-input" aria-label="Rola görə filtr et" style="width: auto">
@@ -587,7 +643,7 @@
           <div id="admin-users-status" class="ws-status hidden" role="status" aria-live="polite"></div>
         </section>
 
-        <section id="admin-panel-projects" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-projects">
+        <section id="admin-panel-projects" class="admin-page admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-projects">
           <div class="table-toolbar">
             <input id="admin-projects-filter" class="ws-input" type="search" placeholder="Layihələri filtr et…" aria-label="Layihələri filtr et" autocomplete="off" />
             <span id="admin-projects-count" class="muted small"></span>
@@ -614,7 +670,7 @@
           </div>
         </section>
 
-        <section id="admin-panel-changes" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-changes">
+        <section id="admin-panel-changes" class="admin-page admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-changes">
           <div class="table-toolbar">
             <input id="admin-changes-filter" class="ws-input" type="search" placeholder="Dəyişiklik sorğularında axtar…" aria-label="Dəyişiklik sorğularında axtar" autocomplete="off" />
             <select id="admin-changes-status-filter" class="ws-input" aria-label="Statusa görə filtr et" style="width: auto">
@@ -646,7 +702,7 @@
           </div>
         </section>
 
-        <section id="admin-panel-audit" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-audit">
+        <section id="admin-panel-audit" class="admin-page admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-audit">
           <div class="table-toolbar">
             <input id="admin-audit-filter" class="ws-input" type="search" placeholder="Əməl, icraçı, hədəf, detallarda axtar…" aria-label="Audit jurnalında axtar" autocomplete="off" />
             <input id="admin-audit-action-filter" class="ws-input" type="text" placeholder="Əməl prefiksi (məs. auth.)" aria-label="Əmələ görə filtr et" autocomplete="off" />
@@ -663,27 +719,27 @@
           <div id="admin-audit" class="admin-list"></div>
         </section>
 
-        <section id="admin-panel-security" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-security">
+        <section id="admin-panel-security" class="admin-page admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-security">
           <div id="admin-security"></div>
         </section>
 
-        <section id="admin-panel-github" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-github">
+        <section id="admin-panel-github" class="admin-page admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-github">
           <div id="admin-github"></div>
         </section>
 
-        <section id="admin-panel-usage" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-usage">
+        <section id="admin-panel-usage" class="admin-page admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-usage">
           <div id="admin-usage"></div>
         </section>
 
-        <section id="admin-panel-system" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-system">
+        <section id="admin-panel-system" class="admin-page admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-system">
           <div id="admin-system"></div>
         </section>
 
-        <section id="admin-panel-settings" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-settings">
+        <section id="admin-panel-settings" class="admin-page admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-settings">
           <div id="admin-settings"></div>
         </section>
 
-        <section id="admin-panel-emergency" class="modal-panel admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-emergency">
+        <section id="admin-panel-emergency" class="admin-page admin-panel hidden" role="tabpanel" aria-labelledby="admin-tab-emergency">
           <div class="ws-block">
             <span class="ws-label">Fövqəladə nəzarət</span>
             <p class="muted small">Kritik əməliyyatlar serverdə real vəziyyəti dəyişir, auditə və təhlükəsizlik hadisələrinə yazılır. MFA aktiv admin üçün təkrar doğrulama tələb olunur.</p>
@@ -707,6 +763,8 @@
             <button id="emergency-recover-btn" class="btn-primary" type="button">Bərpa et</button>
           </div>
         </section>
+          </div>
+        </div>
       </div>
     </div>
 

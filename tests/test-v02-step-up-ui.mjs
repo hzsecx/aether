@@ -164,7 +164,13 @@ try {
   );
   await browser.evaluate(`document.querySelector("#admin-btn").click(); true`);
   await browser.waitFor(
-    `!document.querySelector("#admin-modal").classList.contains("hidden") && !!document.querySelector('[data-user-id="${devId}"] [data-user-action="role"]')`,
+    `!document.querySelector("#admin-modal").classList.contains("hidden") && !!document.querySelector("#admin-tab-users")`,
+    15000,
+    "admin center visible"
+  );
+  await browser.evaluate(`document.querySelector("#admin-tab-users").click(); true`);
+  await browser.waitFor(
+    `!document.querySelector("#admin-panel-users").classList.contains("hidden") && !!document.querySelector('[data-user-id="${devId}"] [data-user-action="role"]')`,
     15000,
     "admin users row"
   );

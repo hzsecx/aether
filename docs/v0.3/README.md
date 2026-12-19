@@ -11,7 +11,8 @@ Branch: `aether-v0.3.0` created from `aether-v0.2.0`. `main` is untouched.
 FAZ 01 (UI bug audit and sidebar layout fix) is started and the verified P0
 grid bug is fixed. FAZ 02 has started with `layout-controller`, `api-client`
 and `command-policy` extraction. FAZ 03 has started with `router.js`,
-`admin-routes.js`, history-backed Admin Center section URLs, breadcrumbs and a
+`admin-routes.js`, a full-screen Admin Center workspace with its own sidebar,
+overview, page headers, primary actions, route-backed section URLs and a
 server SPA fallback for `/admin` paths. The other phases remain pending. No
 phase is marked PASS.
 
@@ -24,9 +25,10 @@ phase is marked PASS.
 - `public/app.js` was 7979 lines and `server.mjs` 5958 lines on the reviewed
   tree, matching the plan's size warning.
 - Personal GitHub account linking, invitation onboarding and the visual
-  permission explorer do not exist yet in this tree. FAZ 03 now provides
-  route-backed Admin Center section navigation inside the existing modal, but
-  not yet separate full pages or the complete route inventory from the plan.
+  permission explorer do not exist yet in this tree. FAZ 03 now provides a
+  full-screen Admin Center application workspace with real overview data and
+  route-backed section pages; per-resource detail pages, pending sections and
+  the complete route inventory from the plan are still incomplete.
 - Container isolation for ACP runtimes is already implemented in v0.2.0 and
   live verified on the production Linux host. Provider credentials are passed
   through the runtime env allowlist; there is still no central AI Gateway.
@@ -43,7 +45,7 @@ phase is marked PASS.
 | --- | --- |
 | FAZ 01 UI bug audit and sidebar layout | In progress, P0 fixed |
 | FAZ 02 Shared components and frontend modularization | Started with layout controller extraction |
-| FAZ 03 Admin Center and router | Started: history router, 10 admin section routes, breadcrumbs and SPA deep-link fallback |
+| FAZ 03 Admin Center and router | Started: full-screen Admin Center shell, real-data overview, page headers/primary actions, history router, 10 section routes, pending route pages and SPA deep-link fallback |
 | FAZ 04 Personal GitHub connection | Not started |
 | FAZ 05 Organization GitHub App installation | Not started |
 | FAZ 06 Visual repository import wizard | Not started |

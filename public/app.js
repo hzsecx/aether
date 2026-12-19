@@ -5,7 +5,7 @@ import { createLayoutController } from "./layout-controller.js";
 import { createApiClient } from "./api-client.js";
 import { filterRuntimeCommands, runtimeCommandGroup } from "./command-policy.js";
 import { createRouter } from "./router.js";
-import { ADMIN_TABS, ADMIN_TAB_META, adminPathForTab, resolveAdminRoute } from "./admin-routes.js";
+import { ADMIN_PAGES, ADMIN_PAGE_META, adminPathForTab, resolveAdminRoute } from "./admin-routes.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -98,6 +98,11 @@ const el = {
   submitStatus: $("#submit-status"),
   adminModal: $("#admin-modal"),
   adminClose: $("#admin-close"),
+  adminTabOverview: $("#admin-tab-overview"),
+  adminPanelOverview: $("#admin-panel-overview"),
+  adminOverview: $("#admin-overview"),
+  adminPrimaryAction: $("#admin-primary-action"),
+  adminPageSubtitle: $("#admin-page-subtitle"),
   adminTabUsers: $("#admin-tab-users"),
   adminTabProjects: $("#admin-tab-projects"),
   adminTabChanges: $("#admin-tab-changes"),
@@ -1226,7 +1231,7 @@ function renderTopbar() {
   el.sendBtn.disabled = s.busy;
   el.cancelBtn.classList.toggle("hidden", !s.busy);
   el.forkBtn.disabled = !s.id || s.busy;
-  document.title = `${s.title || "Aether"} · Aether`;
+  if (!adminOpen) document.title = `${s.title || "Aether"} · Aether`;
   updateChrome();
 }
 
@@ -1937,6 +1942,7 @@ function resetClientState() {
   adminPermissionsProjectId = null;
   selectedChangeId = null;
   currentChangeDetail = null;
+  document.body.classList.remove("admin-open");
   el.adminModal.classList.add("hidden");
   closeWorkspaceModal();
   renderProjectList();
@@ -2284,11 +2290,19 @@ function setChangeActionStatus(message, isError = false) {
 let routeApplying = false;
 let routerStarted = false;
 
-function updateAdminRouteUi(tab, title = null) {
-  const meta = ADMIN_TAB_META[tab] || ADMIN_TAB_META.users;
+function updateAdminRouteUi(tab, title = null, subtitle = null) {
+  const meta = ADMIN_PAGE_META[tab] || ADMIN_PAGE_META.overview;
   const label = title || meta.title;
   const crumb = $("#admin-breadcrumb-current");
   if (crumb) crumb.textContent = label;
+  const heading = $("#admin-modal-title");
+  if (heading) heading.textContent = label;
+  if (el.adminPageSubtitle) el.adminPageSubtitle.textContent = subtitle || meta.subtitle || "";
+  if (el.adminPrimaryAction) {
+    const primary = meta.primary || { label: "Yenilə", action: "refresh" };
+    el.adminPrimaryAction.textContent = primary.label;
+    el.adminPrimaryAction.dataset.adminPrimary = primary.action;
+  }
   document.title = `${label} · Aether Admin Center`;
 }
 
@@ -2314,9 +2328,10 @@ function applyAdminRoute(route) {
   let pending = null;
   try {
     adminOpen = true;
+    document.body.classList.add("admin-open");
     el.adminModal.classList.remove("hidden");
     adminTab = match.tab;
-    pending = setAdminTab(match.tab, { fromRoute: true, title: match.title });
+    pending = setAdminTab(match.tab, { fromRoute: true, title: match.title, subtitle: match.subtitle });
   } finally {
     routeApplying = false;
   }
@@ -2336,14 +2351,17 @@ function startAppRouter() {
 function openAdminModal(tab = null) {
   if (!isAdmin()) return;
   adminOpen = true;
+  document.body.classList.add("admin-open");
   el.adminModal.classList.remove("hidden");
-  if (tab) adminTab = ADMIN_TABS.includes(tab) ? tab : "users";
+  if (tab && ADMIN_PAGES.includes(tab)) adminTab = tab;
+  else if (!ADMIN_PAGES.includes(adminTab) || adminTab === "pending") adminTab = "overview";
   return setAdminTab(adminTab).catch((err) => toast(err.message || "Admin məlumatları yüklənmədi", true));
 }
 
 function closeAdminModal({ fromRoute = false } = {}) {
   if (!adminOpen) return;
   adminOpen = false;
+  document.body.classList.remove("admin-open");
   el.adminModal.classList.add("hidden");
   document.title = "Aether";
   if (!fromRoute && !routeApplying && resolveAdminRoute(window.location.pathname)) {
@@ -2351,13 +2369,15 @@ function closeAdminModal({ fromRoute = false } = {}) {
   }
 }
 
-async function setAdminTab(tab, { fromRoute = false, title = null } = {}) {
-  adminTab = ADMIN_TABS.includes(tab) ? tab : "users";
-  updateAdminRouteUi(adminTab, title);
+async function setAdminTab(tab, { fromRoute = false, title = null, subtitle = null } = {}) {
+  adminTab = ADMIN_PAGES.includes(tab) ? tab : "overview";
+  updateAdminRouteUi(adminTab, title, subtitle);
   if (!fromRoute && !routeApplying) {
     appRouter.navigate(adminPathForTab(adminTab));
   }
   const map = {
+    overview: [el.adminTabOverview, el.adminPanelOverview],
+    pending: [null, $("#admin-panel-pending")],
     users: [el.adminTabUsers, el.adminPanelUsers],
     projects: [el.adminTabProjects, el.adminPanelProjects],
     changes: [el.adminTabChanges, el.adminPanelChanges],
@@ -2369,16 +2389,25 @@ async function setAdminTab(tab, { fromRoute = false, title = null } = {}) {
     settings: [$("#admin-tab-settings"), $("#admin-panel-settings")],
     emergency: [$("#admin-tab-emergency"), $("#admin-panel-emergency")],
   };
-  for (const key of ADMIN_TABS) {
+  for (const key of ADMIN_PAGES) {
     const [btn, panel] = map[key];
-    if (!btn || !panel) continue;
+    if (!panel) continue;
     const on = key === adminTab;
-    btn.classList.toggle("active", on);
-    btn.setAttribute("aria-selected", on ? "true" : "false");
+    if (btn) {
+      btn.classList.toggle("active", on);
+      if (key === "overview") {
+        if (on) btn.setAttribute("aria-current", "page");
+        else btn.removeAttribute("aria-current");
+      } else {
+        btn.setAttribute("aria-selected", on ? "true" : "false");
+      }
+    }
     panel.classList.toggle("hidden", !on);
   }
   try {
-    if (adminTab === "users") await loadAdminUsers();
+    if (adminTab === "overview") await loadAdminOverview();
+    else if (adminTab === "pending") renderAdminPending();
+    else if (adminTab === "users") await loadAdminUsers();
     else if (adminTab === "projects") await loadAdminProjects();
     else if (adminTab === "changes") await loadAdminChanges();
     else if (adminTab === "audit") await loadAdminAudit();
@@ -2390,6 +2419,134 @@ async function setAdminTab(tab, { fromRoute = false, title = null } = {}) {
     else if (adminTab === "emergency") await loadAdminEmergency();
   } catch (err) {
     toast(err.message || "Admin məlumatları yüklənmədi", true);
+  }
+}
+
+function adminOverviewKpi(label, value, sub) {
+  return `<div class="kpi"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-value">${escapeHtml(String(value))}</div><div class="kpi-sub">${escapeHtml(String(sub))}</div></div>`;
+}
+
+function renderAdminPending() {
+  const root = $("#admin-pending");
+  if (!root) return;
+  root.innerHTML = `<div class="unavailable-state">
+    <div class="state-title">Bu bölmə hələ hazırlanmayıb</div>
+    <div class="muted small">Planlaşdırılmış Admin Center route-u tanınır və ünvan qorunur, lakin funksionallıq sonrakı mərhələdə əlavə olunacaq.</div>
+    <div class="state-actions"><button class="btn-primary btn-sm" type="button" data-admin-route="overview">İcmala qayıt</button></div>
+  </div>`;
+}
+
+async function loadAdminOverview() {
+  const root = el.adminOverview;
+  if (!root) return;
+  if (!root.querySelector(".admin-overview-content")) {
+    root.innerHTML = `<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div>`;
+  }
+  const [usersR, projectsR, changesR, auditR, sessionsR, metricsR] = await Promise.allSettled([
+    api("/api/users"),
+    api("/api/projects"),
+    api("/api/change-requests"),
+    api("/api/audit?limit=12"),
+    api("/api/security/sessions"),
+    api("/api/system/metrics"),
+  ]);
+  const users = usersR.status === "fulfilled" && Array.isArray(usersR.value) ? usersR.value : null;
+  const projects = projectsR.status === "fulfilled" && Array.isArray(projectsR.value) ? projectsR.value : null;
+  const changes = changesR.status === "fulfilled" && Array.isArray(changesR.value) ? changesR.value : null;
+  const auditValue = auditR.status === "fulfilled" ? auditR.value : null;
+  const auditList = Array.isArray(auditValue)
+    ? auditValue
+    : Array.isArray(auditValue?.entries)
+      ? auditValue.entries
+      : Array.isArray(auditValue?.audit)
+        ? auditValue.audit
+        : [];
+  const sessionsValue = sessionsR.status === "fulfilled" ? sessionsR.value : null;
+  const sessions = Array.isArray(sessionsValue)
+    ? sessionsValue
+    : Array.isArray(sessionsValue?.sessions)
+      ? sessionsValue.sessions
+      : null;
+  const metrics = metricsR.status === "fulfilled" ? metricsR.value : null;
+
+  const activeUsers = users ? users.filter((u) => u.active).length : 0;
+  const readyProjects = projects ? projects.filter((p) => p.workspace?.exists).length : 0;
+  const pendingChanges = changes ? changes.filter((c) => c.status === "pending").length : 0;
+
+  const kpis = [
+    adminOverviewKpi("İstifadəçilər", users ? users.length : "—", users ? `${activeUsers} aktiv` : usersR.reason?.message || "əlçatan deyil"),
+    adminOverviewKpi("Layihələr", projects ? projects.length : "—", projects ? `${readyProjects} iş sahəsi hazır` : projectsR.reason?.message || "əlçatan deyil"),
+    adminOverviewKpi("Gözləyən rəylər", changes ? pendingChanges : "—", changes ? `${changes.length} cəmi sorğu` : changesR.reason?.message || "əlçatan deyil"),
+    adminOverviewKpi("Aktiv sessiyalar", sessions ? sessions.length : "—", sessions ? "server tərəfindən bildirilib" : sessionsR.reason?.message || "əlçatan deyil"),
+  ].join("");
+
+  const activityHtml = auditR.status === "rejected"
+    ? `<div class="unavailable-state"><div class="state-title">Audit əlçatan deyil</div><div>${escapeHtml(auditR.reason?.message || "Audit jurnalı yüklənmədi")}</div></div>`
+    : auditList.length
+      ? `<div class="timeline">${auditList.slice(0, 10).map((e) => `<div class="timeline-item"><span class="timeline-dot ${String(e.action || "").includes("failed") || String(e.action || "").includes("reject") ? "err" : "ok"}"></span><div class="timeline-body"><span>${escapeHtml(auditActionLabel(e.action || ""))} · ${escapeHtml(e.actorUsername || "")}</span><span class="timeline-time">${escapeHtml(formatTimestamp(e.at))}${e.targetId ? ` · ${escapeHtml(String(e.targetId).slice(0, 24))}` : ""}</span></div></div>`).join("")}</div>`
+      : `<div class="empty-state-sm">Hələ audit aktivliyi yoxdur.</div>`;
+
+  const quickLinks = [
+    ["users", "İstifadəçilər", "Rol, status və filtr"],
+    ["projects", "Layihələr", "Yol icazələri"],
+    ["changes", "Kod rəyləri", "Təsdiq və GitHub push"],
+    ["security", "Təhlükəsizlik", "Sessiya və hadisələr"],
+  ];
+  const quickHtml = `<div class="admin-overview-quick">${quickLinks.map(([tab, title, sub]) => `<button class="admin-quick-btn" type="button" data-admin-route="${escapeHtml(tab)}">${escapeHtml(title)}<span>${escapeHtml(sub)}</span></button>`).join("")}</div>`;
+
+  const systemHtml = metrics
+    ? `<div class="system-kv"><span>Host</span><span>${escapeHtml(metrics.hostname || "—")}</span></div>
+       <div class="system-kv"><span>CPU</span><span>${metrics.cpu?.usagePct != null ? `${escapeHtml(String(Math.round(metrics.cpu.usagePct)))}%` : "—"}</span></div>
+       <div class="system-kv"><span>Yaddaş</span><span>${metrics.memory?.usedPct != null ? `${escapeHtml(String(Math.round(metrics.memory.usedPct)))}%` : "—"}</span></div>
+       <div class="system-kv"><span>Node</span><span>${escapeHtml(metrics.nodeVersion || "—")}</span></div>`
+    : `<div class="empty-state-sm">${escapeHtml(metricsR.reason?.message || "Sistem metrikləri əlçatan deyil.")}</div>`;
+
+  root.innerHTML = `<div class="admin-overview-content">
+    <div class="kpi-strip">${kpis}</div>
+    <div class="overview-grid" style="margin-top:var(--space-4)">
+      <div class="overview-col">
+        <div class="card">
+          <div class="overview-panel-head"><h2>Son fəaliyyətlər</h2><button class="btn-ghost btn-sm" type="button" data-admin-route="audit">Audit jurnalı</button></div>
+          ${activityHtml}
+        </div>
+      </div>
+      <div class="overview-col">
+        <div class="card">
+          <div class="overview-panel-head"><h2>Sürətli keçidlər</h2></div>
+          ${quickHtml}
+        </div>
+        <div class="card">
+          <div class="overview-panel-head"><h2>Sistem vəziyyəti</h2><button class="btn-ghost btn-sm" type="button" data-admin-route="system">Sistem</button></div>
+          ${systemHtml}
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+async function runAdminPrimaryAction() {
+  const action = el.adminPrimaryAction?.dataset.adminPrimary || "";
+  const focusField = (selector) => {
+    const node = $(selector);
+    if (!node) return;
+    node.scrollIntoView({ block: "center", behavior: "smooth" });
+    node.focus();
+  };
+  try {
+    if (action === "goto-changes") await setAdminTab("changes");
+    else if (action === "goto-users") await setAdminTab("users");
+    else if (action === "focus-new-user") focusField("#new-user-username");
+    else if (action === "focus-new-project") focusField("#new-project-name");
+    else if (action === "refresh-changes") await loadAdminChanges();
+    else if (action === "audit-verify") $("#admin-audit-verify-btn")?.click();
+    else if (action === "refresh-security") await loadAdminSecurity();
+    else if (action === "refresh-github") await loadAdminGithub();
+    else if (action === "refresh-usage") await loadAdminUsage();
+    else if (action === "refresh-system") await loadAdminSystem();
+    else if (action === "save-settings") $("#admin-settings-save")?.click();
+    else if (action === "refresh-emergency") await loadAdminEmergency();
+  } catch (err) {
+    toast(err.message || "Admin əməliyyatı uğursuz oldu", true);
   }
 }
 
@@ -4311,12 +4468,19 @@ el.submitMessage.addEventListener("keydown", (event) => {
 
 el.adminClose.addEventListener("click", () => closeAdminModal());
 el.adminModal.addEventListener("click", (event) => {
-  if (event.target === el.adminModal) closeAdminModal();
+  if (event.target === el.adminModal) {
+    closeAdminModal();
+    return;
+  }
+  const routeBtn = event.target.closest("[data-admin-route]");
+  if (routeBtn) setAdminTab(routeBtn.dataset.adminRoute).catch(() => {});
 });
+el.adminTabOverview.addEventListener("click", () => setAdminTab("overview"));
 el.adminTabUsers.addEventListener("click", () => setAdminTab("users"));
 el.adminTabProjects.addEventListener("click", () => setAdminTab("projects"));
 el.adminTabChanges.addEventListener("click", () => setAdminTab("changes"));
 el.adminTabAudit.addEventListener("click", () => setAdminTab("audit"));
+el.adminPrimaryAction?.addEventListener("click", () => runAdminPrimaryAction());
 
 el.adminUsers.addEventListener("click", (event) => handleAdminUsersClick(event));
 el.newUserBtn.addEventListener("click", () => createAdminUser());
@@ -7597,7 +7761,7 @@ function initFeatureUi() {
     }
   });
 
-  document.querySelector(".admin-card")?.addEventListener("click", async (event) => {
+  el.adminModal?.addEventListener("click", async (event) => {
     const act = event.target.closest("[data-admin-action]")?.dataset.adminAction;
     if (act === "security-refresh") return loadAdminSecurity();
     if (act === "github-refresh") return loadAdminGithub();

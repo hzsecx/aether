@@ -68,11 +68,25 @@ try {
   const state = () => browser.evaluate(`(() => ({
     path: window.location.pathname,
     modalHidden: document.getElementById('admin-modal')?.classList.contains('hidden'),
-    activeTab: (document.querySelector('#admin-modal .modal-tab.active')?.id || '').replace(/^admin-tab-/, '') || null,
+    activeTab: (document.querySelector('#admin-modal .admin-nav-item.active')?.id || '').replace(/^admin-tab-/, '') || null,
     projectsVisible: !document.getElementById('admin-panel-projects')?.classList.contains('hidden'),
     usageVisible: !document.getElementById('admin-panel-usage')?.classList.contains('hidden'),
     breadcrumb: document.getElementById('admin-breadcrumb-current')?.textContent || '',
+    heading: document.getElementById('admin-modal-title')?.textContent || '',
+    subtitle: document.getElementById('admin-page-subtitle')?.textContent || '',
+    primary: document.getElementById('admin-primary-action')?.textContent || '',
+    primaryAction: document.getElementById('admin-primary-action')?.dataset.adminPrimary || '',
+    bodyClass: document.body.classList.contains('admin-open'),
     title: document.title,
+    shell: (() => {
+      const rect = (sel) => {
+        const n = document.querySelector(sel);
+        if (!n) return null;
+        const r = n.getBoundingClientRect();
+        return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+      };
+      return { sidebar: rect('.admin-sidebar'), workspace: rect('.admin-workspace'), content: rect('.admin-content'), overflowX: document.documentElement.scrollWidth - window.innerWidth };
+    })(),
   }))()`);
   const click = (selector) => browser.evaluate(`document.querySelector(${JSON.stringify(selector)})?.click()`);
 
@@ -86,6 +100,12 @@ try {
   let current = await state();
   check("deep link opens Admin Center on the matching section", !current.modalHidden && current.activeTab === "projects" && current.projectsVisible, JSON.stringify(current));
   check("deep link updates breadcrumb and page title", current.breadcrumb === "Layihələr" && /Layihələr/.test(current.title), JSON.stringify(current));
+  check("Admin Center is a full application shell with its own sidebar and topbar", current.bodyClass && current.shell.sidebar.w === 248 && current.shell.workspace.x === 248 && current.shell.workspace.h >= 800 && current.heading === "Layihələr", JSON.stringify(current.shell));
+  check("page header shows subtitle and primary action for the active section", /Layihələri/.test(current.subtitle) && current.primary === "Yeni layihə" && current.primaryAction === "focus-new-project", JSON.stringify(current));
+  await click("#admin-primary-action");
+  await browser.sleep(120);
+  const focused = await browser.evaluate(`document.activeElement?.id`);
+  check("section primary action focuses the new project form", focused === "new-project-name", String(focused));
 
   // Tab clicks update the URL through the router.
   await click("#admin-tab-usage");
@@ -96,6 +116,7 @@ try {
   );
   current = await state();
   check("clicking an admin tab pushes its canonical URL", current.path === "/admin/usage" && current.breadcrumb === "İstifadə", JSON.stringify(current));
+  check("clicking a section updates heading and primary action", current.heading === "İstifadə" && current.primary === "Yenilə" && current.primaryAction === "refresh-usage", JSON.stringify(current));
 
   // Browser Back restores the previous route and admin section.
   await browser.evaluate(`history.back()`);
@@ -144,6 +165,71 @@ try {
   );
   current = await state();
   check("nested project URL preserves its path and opens projects section", !current.modalHidden && current.activeTab === "projects" && current.path === "/admin/projects/demo/permissions", JSON.stringify(current));
+
+  // Admin overview uses real API-backed counts and quick links.
+  await browser.navigate(BASE + "/admin");
+  await browser.waitFor(
+    `location.pathname === '/admin' && !document.getElementById('admin-modal')?.classList.contains('hidden') && document.querySelectorAll('#admin-overview .kpi').length === 4`,
+    20000,
+    "admin overview route",
+  );
+  current = await state();
+  const overview = await browser.evaluate(`(() => ({
+    kpis: [...document.querySelectorAll('#admin-overview .kpi')].map((n) => n.textContent.replace(/\\s+/g, ' ').trim()),
+    quick: document.querySelectorAll('#admin-overview [data-admin-route]').length,
+    content: Boolean(document.querySelector('#admin-overview .admin-overview-content')),
+  }))()`);
+  check("overview page renders four real-data KPI cards and route links", current.activeTab === "overview" && current.heading === "İcmal" && current.primaryAction === "goto-changes" && overview.kpis.length === 4 && overview.quick >= 5 && overview.content, JSON.stringify({ current, overview }));
+  await click('#admin-overview [data-admin-route="users"]');
+  await browser.waitFor(
+    `location.pathname === '/admin/users' && !document.getElementById('admin-panel-users')?.classList.contains('hidden')`,
+    15000,
+    "overview quick link routes to users",
+  );
+  current = await state();
+  check("overview quick link navigates to its Admin Center section", current.activeTab === "users" && current.breadcrumb === "İstifadəçilər", JSON.stringify(current));
+
+  // Planned plan routes render an honest pending page instead of fake data.
+  await browser.navigate(BASE + "/admin/invitations");
+  await browser.waitFor(
+    `location.pathname === '/admin/invitations' && !document.getElementById('admin-panel-pending')?.classList.contains('hidden') && /hazırlanmayıb/.test(document.getElementById('admin-pending')?.textContent || '')`,
+    20000,
+    "pending admin route",
+  );
+  current = await state();
+  check("planned admin route shows honest pending page and preserves URL", current.path === "/admin/invitations" && current.activeTab === null && current.heading === "Dəvətlər" && current.primaryAction === "goto-users" && current.breadcrumb === "Dəvətlər", JSON.stringify(current));
+
+  // Mobile Admin Center stays inside the viewport with horizontal nav scrolling.
+  await browser.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await browser.navigate(BASE + "/admin/projects");
+  await browser.waitFor(
+    `location.pathname === '/admin/projects' && !document.getElementById('admin-modal')?.classList.contains('hidden') && !document.getElementById('admin-panel-projects')?.classList.contains('hidden')`,
+    20000,
+    "mobile admin projects route",
+  );
+  await browser.sleep(200);
+  const mobile = await browser.evaluate(`(() => {
+    const rect = (sel) => {
+      const n = document.querySelector(sel);
+      if (!n) return null;
+      const r = n.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+    };
+    const side = document.querySelector('.admin-sidebar');
+    return {
+      viewport: { w: window.innerWidth, h: window.innerHeight },
+      sidebar: rect('.admin-sidebar'),
+      workspace: rect('.admin-workspace'),
+      topbar: rect('.admin-topbar'),
+      content: rect('.admin-content'),
+      navScroll: side ? side.scrollWidth >= side.clientWidth : false,
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      topbarOverflow: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  })()`);
+  check("mobile Admin Center uses a single-column shell without document overflow", mobile.overflowX <= 0 && mobile.sidebar.x === 0 && mobile.sidebar.w === 390 && mobile.sidebar.h < 180 && mobile.workspace.y >= mobile.sidebar.h - 2 && mobile.workspace.w === 390, JSON.stringify(mobile));
+  check("mobile Admin Center topbar and content remain inside viewport", mobile.topbar.x >= 0 && mobile.topbar.x + mobile.topbar.w <= 391 && mobile.content.x >= 0 && mobile.content.x + mobile.content.w <= 391 && !mobile.topbarOverflow, JSON.stringify(mobile));
+  await browser.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 } catch (err) {
   failures.push(err.message);
   console.error("ERROR", err.message);

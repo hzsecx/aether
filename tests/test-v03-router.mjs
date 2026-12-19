@@ -5,7 +5,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRouter, matchPath, normalizePath, parseQuery } from "../public/router.js";
-import { ADMIN_TABS, adminPathForTab, adminTabFromPath, resolveAdminRoute } from "../public/admin-routes.js";
+import { ADMIN_PAGES, ADMIN_PAGE_META, ADMIN_TABS, adminPathForTab, adminTabFromPath, resolveAdminRoute } from "../public/admin-routes.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -79,30 +79,52 @@ check("router pushes, replaces and resolves popstate navigation", () => {
 
 check("admin route helpers map all ten tabs and canonical URLs", () => {
   assert.equal(ADMIN_TABS.length, 10);
+  assert.equal(ADMIN_PAGES.length, 12);
   for (const tab of ADMIN_TABS) {
     assert.equal(adminTabFromPath(adminPathForTab(tab)), tab);
   }
-  assert.equal(adminTabFromPath("/admin"), "users");
+  assert.equal(adminTabFromPath("/admin"), "overview");
+  assert.equal(adminPathForTab("overview"), "/admin");
   assert.equal(adminTabFromPath("/admin/reviews"), "changes");
   assert.equal(adminTabFromPath("/admin/integrations/github"), "github");
   assert.equal(adminTabFromPath("/admin/runtimes"), "system");
   assert.equal(adminTabFromPath("/admin/unknown"), null);
+  assert.equal(adminPathForTab("pending"), "/admin");
+  const pending = resolveAdminRoute("/admin/teams");
+  assert.equal(pending.tab, "pending");
+  assert.equal(pending.pending, true);
+  assert.equal(pending.title, "Komandalar");
+  assert.equal(resolveAdminRoute("/admin/invitations").pending, true);
+  assert.equal(resolveAdminRoute("/admin/providers").pending, true);
   const nested = resolveAdminRoute("/admin/projects/abc/permissions");
   assert.equal(nested.tab, "projects");
   assert.equal(nested.nested, true);
   assert.deepEqual(nested.params, { id: "abc", section: "permissions" });
+  for (const page of ADMIN_PAGES) {
+    const meta = ADMIN_PAGE_META[page];
+    assert.ok(meta.title && meta.subtitle && meta.primary?.label && meta.primary?.action, page);
+  }
 });
 
 check("admin modal integrates router, breadcrumbs and history-backed tab changes", () => {
   const app = fs.readFileSync(path.join(ROOT, "public", "app.js"), "utf8");
   assert.match(app, /import \{ createRouter \} from "\.\/router\.js";/);
-  assert.match(app, /import \{ ADMIN_TABS, ADMIN_TAB_META, adminPathForTab, resolveAdminRoute \} from "\.\/admin-routes\.js";/);
+  assert.match(app, /import \{ ADMIN_PAGES, ADMIN_PAGE_META, adminPathForTab, resolveAdminRoute \} from "\.\/admin-routes\.js";/);
   assert.match(app, /onRoute: \(route\) => handleAppRoute\(route\)/);
   assert.match(app, /function applyAdminRoute\(route\)/);
   assert.match(app, /appRouter\.navigate\(adminPathForTab\(adminTab\)\)/);
   assert.match(app, /appRouter\.start\(\)/);
   assert.match(app, /admin-breadcrumb-current/);
   assert.doesNotMatch(app, /const tabs = \["users"/);
+  assert.match(app, /async function loadAdminOverview\(\)/);
+  assert.match(app, /async function runAdminPrimaryAction\(\)/);
+  const html = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
+  assert.match(html, /id="admin-tab-overview"/);
+  assert.match(html, /id="admin-panel-overview"/);
+  assert.match(html, /id="admin-primary-action"/);
+  assert.match(html, /id="admin-page-subtitle"/);
+  assert.match(html, /class="admin-shell"/);
+  assert.match(html, /class="admin-sidebar"/);
 });
 
 await checkAsync("server serves SPA HTML for admin deep links while keeping API and asset 404s", async () => {
