@@ -215,3 +215,8 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Recovery codes can be regenerated from Settings (`POST /api/auth/mfa/recovery-codes/regenerate`) with current password plus replay-protected TOTP; previous codes are invalidated and the new codes are shown once. Tests: `tests/test-v02-recovery-codes.mjs` 5/5, `tests/test-localization-az.mjs` 7/7.
 - Remaining gaps: existing MFA users without codes must re-enroll; step-up authentication, Argon2id, WebAuthn, password reset, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live container/PostgreSQL verification.
+
+## v0.2 validation preflight update (2026-12-19)
+
+- Added change request validation preflight (`src/validation/preflight.mjs`): snapshot integrity, base commit verification, path permission, file size limits, protected file detection, high-confidence secret scanning, review readiness and report hash. Blocking failures reject submit with `422 VALIDATION_FAILED`; clean changes carry the report. Tests: `tests/test-v02-validation-pipeline.mjs` 4/4; regressions `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `tests/test-terminal-runtime.mjs` 9/9.
+- Remaining gaps: isolated validation container execution with static/dependency/test/build analysis, artifact/approval hash binding, validation detail UI/API, Gitleaks/Semgrep/Trivy/OSV integration, step-up authentication, Argon2id, WebAuthn, password reset, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live container/PostgreSQL verification.

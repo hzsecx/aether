@@ -564,3 +564,16 @@ Tests executed after this update:
 - `tests/test-localization-az.mjs`: 7/7.
 
 Remaining gaps: existing MFA users who have no stored codes must still disable/re-enable MFA or regenerate once (after re-enrollment); no step-up token mechanism, no Argon2id, no recovery-code-only MFA disable.
+
+## v0.2 validation preflight update (2026-12-19, root agent)
+
+- Added `src/validation/preflight.mjs` and run it on change request submit before writing a snapshot. Blocking checks: `snapshot_integrity` (unsafe/duplicate paths, malformed base64, hash mismatch, empty snapshot), `path_permission` (unauthorized diff paths), `file_size` (5 MiB per file, 25 MiB total new content) and `secret_scanning` (private key blocks, AWS/GitHub/Slack/OpenAI/Google token patterns). Warnings: `protected_files` (workflow/deploy/Docker/env/package files) and `base_commit` divergence. Execution checks (`static_analysis`, `dependency_analysis`, unit/integration tests, build) are explicitly `skipped` with reasons.
+- Failed preflight returns `422 { error: "Validation failed", code: "VALIDATION_FAILED", validation }`, writes audit `change.validation_failed` with blocking ids and report hash, and does not create a change request. Clean submissions store `validation` on the change request metadata (including SHA-256 `reportHash`) and audit `validation`/`validationReportHash`. Findings contain path, line and rule id only, never the matched secret value.
+- Design and limits are in `docs/audit/VALIDATION_PIPELINE.md`; frontend maps `Validation failed` to Azerbaijani (localization test now 84 backend errors / 104 entries).
+
+Tests executed after this update:
+
+- `tests/test-v02-validation-pipeline.mjs`: 4/4 (unit checks for clean/secret/integrity/size/base/protected cases, report hash determinism, API blocking and clean submission integration with audit).
+- Regressions: `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `tests/test-terminal-runtime.mjs` 9/9.
+
+Remaining gaps: static/dependency/test/build analysis and isolated validation container execution are unimplemented; reports are not separately chained to snapshots or approvals; no validation detail API/UI (only localized error); secret scanning is regex best-effort with false-positive/negative risk; no full Gitleaks/Semgrep/Trivy/OSV integration.

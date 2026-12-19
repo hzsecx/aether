@@ -249,3 +249,8 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 ## v0.2 recovery code regeneration API addition (2026-12-19)
 
 - `POST /api/auth/mfa/recovery-codes/regenerate` body `{ password, code }`: authenticated MFA-enabled user only. `400 { error: "MFA is not enabled" }` when MFA is off; `401 { error: "Invalid password or code" }` on wrong password or invalid/replayed TOTP; `200 { user, recoveryCodes: string[] }` returns 10 new one-time codes and invalidates all previous codes. Records audit `auth.mfa.recovery_regenerate` and security event `auth.mfa.recovery_regenerated`.
+
+## v0.2 change validation preflight API additions (2026-12-19)
+
+- `POST /api/projects/:id/submit`: adds validation preflight. On blocking failure (`snapshot_integrity`, `path_permission`, `file_size`, `secret_scanning`) returns `422 { error: "Validation failed", code: "VALIDATION_FAILED", validation: { version, generatedAt, status, ready, blockingFailures, summary, checks, reportHash } }`; no change request or snapshot is created. Clean submissions return existing `201` change request metadata with additive `validation` report (including skipped execution checks and `reportHash`). `GET /api/change-requests` and `GET /api/change-requests/:id` expose the stored `validation` object; audit detail adds `validation` and `validationReportHash`, failed preflight audit action is `change.validation_failed`.
+- New audit action label localized; no other endpoint shapes changed.

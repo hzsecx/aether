@@ -223,3 +223,10 @@ Not verified or not claimed:
 - `server.mjs`: added `POST /api/auth/mfa/recovery-codes/regenerate` before the MFA setup/enable/disable handler, requiring password and replay-protected TOTP, replacing hashes, returning new codes once, updating `mfaLastStep`, and writing audit/security events.
 - `public/index.html` adds `#mfa-regenerate-btn`; `public/app.js` adds `regenerateMfaRecoveryCodes()`, audit action label, button binding, and clears password/code inputs after success.
 - `tests/test-v02-recovery-codes.mjs` expanded to 5 checks.
+
+## v0.2 validation preflight update (2026-12-19)
+
+- Added `src/validation/preflight.mjs`: `computeSnapshotHash` and `runValidationPreflight` with checks and SHA-256 report hash; deterministic with fixed timestamp.
+- `server.mjs` imports the preflight and runs it in `POST /api/projects/:id/submit` after snapshot hash verification; returns `422 VALIDATION_FAILED` with report on failure, stores `validation` on created change requests and audit details on success. `public/app.js` maps the error and adds audit label `change.validation_failed`.
+- Added `docs/audit/VALIDATION_PIPELINE.md` and `tests/test-v02-validation-pipeline.mjs` (4 checks).
+- Limits: static/dependency/test/build checks are `skipped`; no isolated validation container; no report detail route or UI; report hash not chained to approvals.

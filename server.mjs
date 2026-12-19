@@ -35,6 +35,7 @@ import {
   hashRecoveryCodes,
 } from "./src/auth/recovery-codes.mjs";
 import { isAdminMfaBlocked, isAdminMfaGuardedRequest, isAdminMfaRequired } from "./src/auth/admin-mfa.mjs";
+import { runValidationPreflight } from "./src/validation/preflight.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -4458,6 +4459,24 @@ async function handleApi(req, res, url) {
         if (computeSnapshotDiffHash(snapshotFiles) !== diffHash) {
           return json(res, 500, { error: "Could not hash change request snapshot" });
         }
+        const validation = runValidationPreflight({
+          files: snapshotFiles,
+          expectedDiffHash: diffHash,
+          baseSha: w.baseSha ?? project.baseSha ?? null,
+          projectBaseSha: project.baseSha ?? null,
+          unauthorizedPaths: diff.unauthorized || [],
+        });
+        if (!validation.ready) {
+          auditAction(user, "change.validation_failed", project.id, null, {
+            blockingFailures: validation.blockingFailures,
+            reportHash: validation.reportHash,
+          }, req);
+          return json(res, 422, {
+            error: "Validation failed",
+            code: "VALIDATION_FAILED",
+            validation,
+          });
+        }
         const duplicate = changeRequests.find(
           (c) => c.projectId === project.id && c.userId === user.id && c.diffHash === diffHash && c.status !== "rejected",
         );
@@ -4483,6 +4502,7 @@ async function handleApi(req, res, url) {
           })),
           additions: diff.summary.additions,
           deletions: diff.summary.deletions,
+          validation,
           comment: null,
           reviewComment: null,
           pushed: null,
@@ -4502,7 +4522,11 @@ async function handleApi(req, res, url) {
           link: `review:${crId}`,
           meta: { changeRequestId: crId, projectId: project.id },
         });
-        auditAction(user, "change.submit", project.id, crId, { files: diff.files.length }, req);
+        auditAction(user, "change.submit", project.id, crId, {
+          files: diff.files.length,
+          validation: validation.status,
+          validationReportHash: validation.reportHash,
+        }, req);
         return json(res, 201, meta);
       }
     }

@@ -440,3 +440,14 @@ Blocked/remaining: path-based admin MFA gate, no first-run enrollment wizard/gra
 Added `POST /api/auth/mfa/recovery-codes/regenerate` (password plus replay-protected TOTP) and Settings UI button, closing the earlier regeneration gap. Tests: `tests/test-v02-recovery-codes.mjs` 5/5, `tests/test-localization-az.mjs` 7/7.
 
 Blocked/remaining: existing MFA users without codes must re-enroll; step-up authentication, Argon2id, WebAuthn, password reset, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.
+
+## Validation preflight addendum (2026-12-19, root agent)
+
+Started FAZ 05 with `src/validation/preflight.mjs` and submit integration: snapshot integrity, base commit, path permission, file size, protected file warning, high-confidence secret scanning, review readiness and SHA-256 report hash. Blocking failures reject with `422 VALIDATION_FAILED`; clean submissions store the report. Design and gaps: `docs/audit/VALIDATION_PIPELINE.md`.
+
+Tests executed after this update:
+
+- `tests/test-v02-validation-pipeline.mjs`: 4/4
+- Regressions: `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `tests/test-terminal-runtime.mjs` 9/9.
+
+Blocked/remaining: static analysis, dependency analysis, unit/integration tests and build verification are `skipped` until an isolated validation container runner exists; report hash not bound to approval/artifact; no validation detail UI; Linux container runtime and PostgreSQL dry run absent on this host; step-up auth, Argon2id, WebAuthn, password reset, frontend module split, Monaco/CodeMirror, interactive terminal, CI; no phase is marked PASS.
