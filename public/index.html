@@ -905,6 +905,19 @@
                   <button id="mfa-regenerate-btn" class="btn-ghost btn-sm" type="button">Bərpa kodlarını yenilə</button>
                 </div>
               </div>
+              <div class="settings-row">
+                <div class="settings-row-text"><span class="settings-row-label">Şifrəni dəyiş</span><span class="settings-row-desc" id="settings-password-status">Cari şifrənizi və yeni şifrəni daxil edin.</span></div>
+              </div>
+              <div id="password-change-box" class="mfa-panel hidden">
+                <div class="row-wrap">
+                  <input id="password-current" class="ws-input" type="password" autocomplete="current-password" placeholder="Cari şifrə" aria-label="Cari şifrə" style="width: 190px" />
+                  <input id="password-new" class="ws-input" type="password" autocomplete="new-password" placeholder="Yeni şifrə (min 10 simvol)" aria-label="Yeni şifrə" style="width: 220px" />
+                  <input id="password-confirm" class="ws-input" type="password" autocomplete="new-password" placeholder="Yeni şifrəni təsdiqlə" aria-label="Yeni şifrəni təsdiqlə" style="width: 220px" />
+                  <button id="password-change-btn" class="btn-primary btn-sm" type="button">Şifrəni dəyiş</button>
+                </div>
+              </div>
+              <div id="settings-password-success" class="ws-status hidden" role="status"></div>
+              <div id="settings-password-error" class="ws-status error hidden" role="alert"></div>
             </section>
           </div>
         </div>

@@ -577,3 +577,16 @@ Tests executed after this update:
 - Regressions: `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `tests/test-terminal-runtime.mjs` 9/9.
 
 Remaining gaps: static/dependency/test/build analysis and isolated validation container execution are unimplemented; reports are not separately chained to snapshots or approvals; no validation detail API/UI (only localized error); secret scanning is regex best-effort with false-positive/negative risk; no full Gitleaks/Semgrep/Trivy/OSV integration.
+
+## v0.2 password change and session rotation update (2026-12-19, root agent)
+
+- Added `POST /api/auth/password` for authenticated multi-user accounts. Requires current password verification, new password length >= 10, and new password different from current. Legacy mode returns `400 "Password change is not available in legacy mode"`. Wrong current password attempts are throttled per user in the bounded `loginAttempts` map (10 attempts per login window, then `429 "Too many failed login attempts"` with `retryAfter`).
+- On success: password hash is updated with scrypt (existing algorithm, not Argon2id), all web sessions for the user are revoked and closed (including other devices), pending MFA challenges are cleared, and a fresh session cookie is issued for the current request (`rotated: true`); SSE connections are closed and frontend reconnects. Audit `auth.password.change` with `sessionsRevoked: true`; security events `auth.password.changed` and `auth.password.change_failed`.
+- Settings account section adds `#password-change-box` with current/new/confirm inputs and localized messages; hidden in legacy mode. New backend errors are mapped to Azerbaijani (localization test now 87 backend errors / 106 entries).
+
+Tests executed after this update:
+
+- `tests/test-v02-password-change.mjs`: 3/3 (unauthenticated/wrong/weak/unchanged rejection; successful rotation, old password rejection, other-session revocation, stored hash check, audit/security event; repeated wrong attempts rate limited).
+- `tests/test-localization-az.mjs`: 7/7.
+
+Remaining gaps: Argon2id migration, self-service password reset (email/token delivery), password complexity/breach checks, WebAuthn, step-up reauthentication, persistent rate limits; password change does not require step-up beyond knowing the current password.

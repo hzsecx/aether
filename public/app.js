@@ -1348,6 +1348,8 @@ const SERVER_ERROR_AZ = {
   "Invalid code": "Yanlış kod",
   "Admin MFA is required": "İdarəçi hesabı üçün ikiaddımlı doğrulama tələb olunur. Tənzimləmələr → Hesab bölməsində MFA-nı aktivləşdirin.",
   "Validation failed": "Dəyişiklik yoxlamadan keçmədi",
+  "Password change is not available in legacy mode": "Lokal (tək istifadəçili) rejimdə şifrə dəyişmək mümkün deyil",
+  "New password must differ from current password": "Yeni şifrə cari şifrədən fərqli olmalıdır",
   "Invalid secret": "Yanlış sirr",
   "Invalid state": "Yanlış vəziyyət",
   "Invalid role": "Yanlış rol",
@@ -1524,6 +1526,7 @@ function eventTypeLabel(type) {
   if (v.startsWith("auth.login")) return "Giriş";
   if (v.startsWith("auth.logout")) return "Çıxış";
   if (v.startsWith("auth.mfa")) return "MFA";
+  if (v.startsWith("auth.password")) return "Şifrə dəyişikliyi";
   if (v.startsWith("security.session")) return "Təhlükəsizlik sessiyası";
   if (v.startsWith("workspace.")) return "İş sahəsi";
   if (v.startsWith("change.")) return "Dəyişiklik";
@@ -1548,6 +1551,7 @@ function auditActionLabel(action) {
   const map = {
     "auth.login": "Giriş", "auth.logout": "Çıxış", "auth.mfa.disable": "MFA deaktiv edildi",
     "auth.mfa.enable": "MFA aktiv edildi", "auth.mfa.recovery_regenerate": "Bərpa kodları yeniləndi", "auth.setup": "Hesab qurulması",
+    "auth.password.change": "Şifrə dəyişdirildi",
     "change.approve": "Dəyişiklik təsdiqləndi", "change.push": "Dəyişiklik göndərildi",
     "change.push_failed": "Dəyişiklik göndərilmədi", "change.reject": "Dəyişiklik rədd edildi",
     "change.validation_failed": "Dəyişiklik yoxlamadan keçmədi",
@@ -4518,6 +4522,14 @@ function updateSettingsAccountUi() {
   if (setupBtn) setupBtn.classList.toggle("hidden", enabled || !isMultiUser());
   if (disableBox) disableBox.classList.toggle("hidden", !enabled);
   if (setupBtn && !isMultiUser()) setupBtn.disabled = true;
+  const passwordStatus = $("#settings-password-status");
+  const passwordBox = $("#password-change-box");
+  if (passwordStatus) {
+    passwordStatus.textContent = isMultiUser()
+      ? "Cari şifrənizi və yeni şifrəni daxil edin."
+      : "Lokal (tək istifadəçili) rejimdə əlçatan deyil.";
+  }
+  if (passwordBox) passwordBox.classList.toggle("hidden", !isMultiUser());
 }
 
 function openSettingsModal(tab) {
@@ -4678,6 +4690,60 @@ async function regenerateMfaRecoveryCodes() {
     toast("Bərpa kodları yeniləndi");
   } catch (err) {
     showMfaMessage(err.message || "Bərpa kodları yenilənmədi", true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function clearPasswordMessages() {
+  const ok = $("#settings-password-success");
+  const err = $("#settings-password-error");
+  if (ok) { ok.textContent = ""; ok.classList.add("hidden"); }
+  if (err) { err.textContent = ""; err.classList.add("hidden"); }
+}
+
+function showPasswordMessage(text, isError) {
+  const ok = $("#settings-password-success");
+  const err = $("#settings-password-error");
+  if (isError) {
+    if (ok) { ok.textContent = ""; ok.classList.add("hidden"); }
+    if (err) { err.textContent = text; err.classList.remove("hidden"); }
+  } else {
+    if (err) { err.textContent = ""; err.classList.add("hidden"); }
+    if (ok) { ok.textContent = text; ok.classList.remove("hidden"); }
+  }
+}
+
+async function changePassword() {
+  clearPasswordMessages();
+  const currentPassword = $("#password-current")?.value || "";
+  const newPassword = $("#password-new")?.value || "";
+  const confirmPassword = $("#password-confirm")?.value || "";
+  if (!currentPassword || newPassword.length < 10) {
+    showPasswordMessage("Cari şifrənizi və ən azı 10 simvolluq yeni şifrəni daxil edin.", true);
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    showPasswordMessage("Yeni şifrə və təsdiq eyni deyil.", true);
+    return;
+  }
+  if (newPassword === currentPassword) {
+    showPasswordMessage("Yeni şifrə cari şifrədən fərqli olmalıdır.", true);
+    return;
+  }
+  const btn = $("#password-change-btn");
+  if (btn) btn.disabled = true;
+  try {
+    await api("/api/auth/password", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) });
+    for (const sel of ["#password-current", "#password-new", "#password-confirm"]) {
+      const input = $(sel);
+      if (input) input.value = "";
+    }
+    showPasswordMessage("Şifrə dəyişdirildi. Digər sessiyalar bağlandı və cari sessiya yeniləndi.", false);
+    toast("Şifrə dəyişdirildi");
+    if (typeof connectEvents === "function") connectEvents();
+  } catch (err) {
+    showPasswordMessage(err.message || "Şifrə dəyişdirilmədi", true);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -7221,6 +7287,7 @@ function initFeatureUi() {
   $("#mfa-setup-cancel")?.addEventListener("click", () => { $("#mfa-setup-box")?.classList.add("hidden"); pendingMfaSecret = ""; clearMfaMessages(); });
   $("#mfa-disable-btn")?.addEventListener("click", disableMfa);
   $("#mfa-regenerate-btn")?.addEventListener("click", regenerateMfaRecoveryCodes);
+  $("#password-change-btn")?.addEventListener("click", changePassword);
   $("#theme-select-top")?.addEventListener("change", (e) => setTheme(e.target.value));
   $("#palette-btn")?.addEventListener("click", openPalette);
 

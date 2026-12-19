@@ -3219,6 +3219,61 @@ async function handleApi(req, res, url) {
       if (current) auditAction(current, "auth.logout", null, current.id, null, req);
       return json(res, 200, { ok: true });
     }
+    if (action === "password" && method === "POST") {
+      if (!MULTI_USER) return json(res, 400, { error: "Password change is not available in legacy mode" });
+      const current = authenticate(req);
+      if (!current) return json(res, 401, { error: "authentication required" });
+      const pwKey = `password-change|${current.id}`;
+      const now = Date.now();
+      const pwAttempts = (loginAttempts.get(pwKey) || []).filter((t) => now - t < LOGIN_WINDOW_MS);
+      if (pwAttempts.length >= LOGIN_MAX_ATTEMPTS) {
+        const retryAfter = Math.max(1, Math.ceil((pwAttempts[0] + LOGIN_WINDOW_MS - now) / 1000));
+        loginAttempts.set(pwKey, pwAttempts);
+        recordSecurityEvent("auth.password.change_failed", {
+          req,
+          userId: current.id,
+          username: current.username,
+          detail: { reason: "rate_limited", retryAfter },
+        });
+        return json(res, 429, { error: "Too many failed login attempts", retryAfter });
+      }
+      const body = await readBody(req);
+      const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
+      const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
+      if (!verifyPassword(currentPassword, current.passwordHash)) {
+        pwAttempts.push(now);
+        loginAttempts.set(pwKey, pwAttempts);
+        if (loginAttempts.size > AUTH_THROTTLE_MAX_ENTRIES) pruneLoginAttempts(now);
+        recordSecurityEvent("auth.password.change_failed", {
+          req,
+          userId: current.id,
+          username: current.username,
+          detail: { reason: "current_password" },
+        });
+        return json(res, 401, { error: "Invalid password" });
+      }
+      if (newPassword.length < 10) {
+        return json(res, 400, { error: "Password must be at least 10 characters" });
+      }
+      if (newPassword === currentPassword) {
+        return json(res, 400, { error: "New password must differ from current password" });
+      }
+      const oldToken = parseCookies(req).aether_session;
+      const oldHash = oldToken ? sha256Hex(oldToken) : null;
+      loginAttempts.delete(pwKey);
+      current.passwordHash = hashPassword(newPassword);
+      current.updatedAt = Date.now();
+      saveUsers();
+      webSessions = webSessions.filter((s) => s.userId !== current.id);
+      saveWebSessions();
+      clearChallengesForUser(current.id);
+      if (oldHash) closeSseClientsForTokenHash(oldHash);
+      closeSseClientsForUser(current.id);
+      startWebSession(req, res, current);
+      auditAction(current, "auth.password.change", null, current.id, { sessionsRevoked: true }, req);
+      recordSecurityEvent("auth.password.changed", { req, userId: current.id, username: current.username, detail: { sessionsRevoked: true } });
+      return json(res, 200, { user: authUserSummary(current), rotated: true });
+    }
     if (action === "mfa" && parts[3] === "recovery-codes" && parts[4] === "regenerate" && method === "POST") {
       const current = authenticate(req);
       if (!current) return json(res, 401, { error: "authentication required" });

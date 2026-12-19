@@ -451,3 +451,14 @@ Tests executed after this update:
 - Regressions: `tests/test-localization-az.mjs` 7/7, `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `tests/test-terminal-runtime.mjs` 9/9.
 
 Blocked/remaining: static analysis, dependency analysis, unit/integration tests and build verification are `skipped` until an isolated validation container runner exists; report hash not bound to approval/artifact; no validation detail UI; Linux container runtime and PostgreSQL dry run absent on this host; step-up auth, Argon2id, WebAuthn, password reset, frontend module split, Monaco/CodeMirror, interactive terminal, CI; no phase is marked PASS.
+
+## Password change addendum (2026-12-19, root agent)
+
+Added self-service password change (`POST /api/auth/password`) with session rotation, other-session revocation, failed-attempt throttling and Azerbaijani Settings UI.
+
+Tests executed after this update:
+
+- `tests/test-v02-password-change.mjs`: 3/3
+- Regressions: `tests/test-localization-az.mjs` 7/7.
+
+Blocked/remaining: self-service password reset, Argon2id, WebAuthn, step-up auth, complexity/breach checks, persistent rate limits, validation container/tool execution, artifact/approval hash binding, validation detail UI, frontend module split, Monaco/CodeMirror, interactive terminal, CI, live Docker/Podman, live PostgreSQL migration dry run and runtime storage adapter; no phase is marked PASS.

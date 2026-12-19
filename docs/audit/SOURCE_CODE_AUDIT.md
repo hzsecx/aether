@@ -230,3 +230,10 @@ Not verified or not claimed:
 - `server.mjs` imports the preflight and runs it in `POST /api/projects/:id/submit` after snapshot hash verification; returns `422 VALIDATION_FAILED` with report on failure, stores `validation` on created change requests and audit details on success. `public/app.js` maps the error and adds audit label `change.validation_failed`.
 - Added `docs/audit/VALIDATION_PIPELINE.md` and `tests/test-v02-validation-pipeline.mjs` (4 checks).
 - Limits: static/dependency/test/build checks are `skipped`; no isolated validation container; no report detail route or UI; report hash not chained to approvals.
+
+## v0.2 password change update (2026-12-19)
+
+- `server.mjs`: added `POST /api/auth/password` in the public auth block with authenticated context; verifies current password, length and difference, throttles failed attempts in the bounded `loginAttempts` map, revokes all user sessions, closes SSE, clears MFA challenges, rotates the session cookie, and writes audit/security events.
+- Frontend: `public/index.html` adds settings password form (`#password-current`, `#password-new`, `#password-confirm`, `#password-change-btn`, success/error areas); `public/app.js` adds `changePassword`, message helpers, error mappings, audit/security labels, legacy hide logic, and SSE reconnect after rotation; `public/styles/views.css` reuses panel styling.
+- Added `tests/test-v02-password-change.mjs` (3 checks).
+- Limits: scrypt remains (no Argon2id), no self-service reset flow, no breach/complexity policy, in-memory throttle only.
