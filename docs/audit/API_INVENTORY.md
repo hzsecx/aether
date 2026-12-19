@@ -208,3 +208,11 @@ Confirmed calls in `public/app.js` cover every route above except some admin-onl
 - Strict mode (`AETHER_CSRF_STRICT=1` or production) rejects mutating requests that provide no `Origin`, `Referer` or `Sec-Fetch-Site`. Safe methods, legacy single-user mode and `POST /api/github/webhook` are exempt.
 - Host comparison uses the first `x-forwarded-host` value when present, otherwise `host`. No response shape changed for allowed requests.
 - Source module (not a route): `src/security/csrf.mjs`.
+
+## v0.2 SSE event additions (2026-12-19)
+
+- `GET /api/events` frames now include `id: <seq>` before `data:` for every broadcast event. Initial `ready` frame remains id-less.
+- Reconnect accepts `Last-Event-ID` header or `?lastEventId=<number>` query. Valid retained cursors replay allowed missed frames with their original ids. Invalid or ahead cursors produce `{type:"events_reset", reason:"sequence_reset"|"replay_unavailable", latest}`.
+- Replay respects the same audience rules as live delivery: notifications by `userId`, session events by session owner/admin, change-request updates by owner/admin, isolated runtime exits by owner/admin, and unscoped agent requests admin-only. Multi-user `ready` broadcasts omit `workspace`.
+- Duplicate/unallowed events are omitted from replay for that user; history is in-memory only (500 entries / 4 MiB cap).
+- Source module (not a route): `src/gateway/sse-events.mjs`.

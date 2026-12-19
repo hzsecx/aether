@@ -3686,6 +3686,13 @@ function handleEvent(msg) {
       onTaskUpdatedEvent(msg);
       break;
     }
+    case "events_reset": {
+      refreshState().catch(() => {});
+      loadChangeRequestSummary().catch(() => {});
+      loadNotifications().catch(() => {});
+      refreshChangesIfOpen();
+      break;
+    }
     default:
       break;
   }

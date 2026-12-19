@@ -174,3 +174,9 @@ Legend: **Implemented** = code path exists and is reachable; **Partial** = exist
 
 - Centralized CSRF policy (`src/security/csrf.mjs`): Origin/Referer/Sec-Fetch-Site validation in multi-user mode, 403 `invalid origin` on mismatch, strict mode in production or via `AETHER_CSRF_STRICT=1` requiring same-origin evidence for mutating requests; webhook and safe methods exempt. Tests: `tests/test-v02-csrf.mjs` 3/3, `data/test-multiuser-api.mjs` 41/41.
 - Remaining gaps: SSE replay, budget reservation, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI.
+
+## v0.2 SSE scoping and replay update (2026-12-19)
+
+- SSE events now carry monotonic `id` sequence numbers, a bounded in-memory replay history (500 entries / 4 MiB) supports `Last-Event-ID` replay, gaps produce an explicit `events_reset` (client refreshes state), and broadcasts are scoped (change-request owner + admins, isolated runtime owner + admins, session owner/admin, admin-only unscoped agent requests, no host workspace path in multi-user `ready`).
+- Tests: `tests/test-v02-sse-replay.mjs` 3/3 plus API regressions. Browser suites rerun after this slice.
+- Remaining gaps: budget reservation, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI; replay is process-local memory.

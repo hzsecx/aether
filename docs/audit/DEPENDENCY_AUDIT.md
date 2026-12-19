@@ -131,3 +131,7 @@ Risks and gaps:
 ## v0.2 CSRF module dependency update (2026-12-19)
 
 - `src/security/csrf.mjs` uses only global `URL` and string parsing; no Node modules, npm packages or external services were added. `deploy/aether.env.example` documents one new optional variable, `AETHER_CSRF_STRICT`.
+
+## v0.2 SSE replay dependency update (2026-12-19)
+
+- `src/gateway/sse-events.mjs` uses only `JSON.stringify` and array operations; no Node modules, npm packages or external services were added. Replay history is bounded in memory (500 entries, 4 MiB) and is not persisted.

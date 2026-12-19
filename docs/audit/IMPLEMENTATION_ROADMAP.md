@@ -358,3 +358,21 @@ Tests executed after this update:
 - `data/test-multiuser-e2e.mjs` with `AETHER_CSRF_STRICT=1`: 24/24
 
 Remaining gaps: no per-session CSRF token, non-browser production clients must send same-origin Origin/Referer, SSE replay, budget reservation, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.
+
+## SSE scoping and replay verification addendum (2026-12-19, root agent)
+
+Implemented `src/gateway/sse-events.mjs` (monotonic sequence ids, 500-entry / 4 MiB history cap, Last-Event-ID replay with reset reasons, centralized audience scoping) and wired it into `broadcast`, `/api/events`, ACP exit/agent-request events, `change_request_updated`, and the `ready` workspace field. `public/app.js` handles `events_reset` with state/notification refreshes.
+
+Tests executed after this update:
+
+- `tests/test-v02-sse-replay.mjs`: 3/3
+- `data/test-optionc-api.mjs`: 28/28
+- `data/test-multiuser-api.mjs`: 41/41
+- `tests/test-v02-webhook-dedup.mjs`: 7/7
+- `tests/test-v02-csrf.mjs`: 3/3
+- `tests/test-v02-mfa-vault-api.mjs`: 5/5
+- `tests/test-v02-acp-manager.mjs`: 9/9
+- `data/test-az-ui.mjs`: 38/38
+- `data/test-optionc-ui.mjs`: 50/50
+
+Remaining gaps: replay is in-memory and process-local, reset triggers refresh rather than full transcript replay, no typed visibility enum or SSE load/storm test, budget reservation, PostgreSQL migration, container isolation, Argon2id, recovery codes, step-up auth, validation pipeline, frontend module split, Monaco/CodeMirror, interactive terminal, CI. No phase is marked PASS.

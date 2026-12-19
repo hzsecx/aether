@@ -306,6 +306,8 @@ export function createAcpManager({
           runtimeId: runtime.id,
           key: runtime.key,
           isDefault: runtime.isDefault === true,
+          ownerId: runtime.ownerId || null,
+          isolated: runtime.isolated === true,
           code,
           signal,
           error: err?.message || null,

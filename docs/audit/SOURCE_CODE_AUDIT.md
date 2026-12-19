@@ -169,3 +169,12 @@ Not verified or not claimed:
 - `server.mjs` creates `csrfPolicy` at startup and replaces the inline Origin check in `handleApi` with `csrfPolicy.evaluate({method, headers})`; denied requests return 403 `{error: "invalid origin"}`. The GitHub webhook remains before the CSRF check.
 - Added `tests/test-v02-csrf.mjs` (3 checks). `deploy/aether.env.example` documents `AETHER_CSRF_STRICT=1`.
 - Limits: no CSRF token/double-submit; strict mode requires browser same-origin evidence; production legacy and non-strict dev behavior unchanged.
+
+## v0.2 SSE scoping and replay update (2026-12-19)
+
+- Added `src/gateway/sse-events.mjs`: `createEventHistory` (sequence ids, count/byte caps, replay/reset modes), `isSseEventAllowed` (adminOnly, userId/userIds, includeAdmins, session owner rules), `sanitizeSseOptions`, `formatSseFrame`.
+- `server.mjs` `broadcast(payload, options)` records every event in `sseHistory`, emits `id:` frames, applies centralized allowed checks for live clients, and returns the sequence id. SSE frames for notifications/system events now carry ids; `/api/events` handles `Last-Event-ID`/`lastEventId` and writes `events_reset` or replayed frames.
+- Scoped call sites: `change_request_updated` (`userIds:[owner], includeAdmins`), isolated `acp_exit` (`userIds:[owner], includeAdmins`), `agent_request` (session-scoped or adminOnly), `ready` workspace hidden in multi-user mode. `acp-manager` `onExit` now includes `ownerId` and `isolated`.
+- `public/app.js` handles `events_reset` by calling `refreshState`, `loadChangeRequestSummary`, `loadNotifications` and `refreshChangesIfOpen`.
+- Added `tests/test-v02-sse-replay.mjs` (3 checks).
+- Limits: history is in-memory only, reset does not replay transcripts, no shared multi-instance bus, no typed visibility enum.

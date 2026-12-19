@@ -451,3 +451,20 @@ Remaining gaps:
 
 - No per-session CSRF token or double-submit cookie; protection relies on SameSite=Lax plus Origin/Referer/Fetch Metadata. Non-browser API clients in production must send a same-origin `Origin` or `Referer` header (or run outside production strict mode); document this for integrations.
 - Strict mode is verified with isolated server tests and the multi-user browser E2E; the az-ui/optionc-ui suites were not rerun for this slice. Production multi-user still fails earlier on missing container isolation; production legacy mode keeps CSRF disabled by design.
+
+## v0.2 SSE scoping and replay update (2026-12-19, root agent)
+
+S-12 (SSE broadcast scope gaps and missing replay controls) is partially mitigated:
+
+- Added `src/gateway/sse-events.mjs` (zero dependencies): `createEventHistory` assigns monotonic `seq` ids, keeps an in-memory ring buffer capped at 500 entries and 4 MiB of serialized data, and implements `Last-Event-ID` replay with explicit `sequence_reset`, `replay_unavailable`, `uptodate` and `replay` modes. `isSseEventAllowed` centralizes audience rules; `formatSseFrame` emits `id: <seq>\ndata: <json>\n\n`.
+- Every server broadcast now carries an SSE `id`. `GET /api/events` accepts `Last-Event-ID` header or `?lastEventId=` and replays only events allowed for the connecting user; when the cursor is ahead of the server sequence or older than retained history it sends `{type:"events_reset", reason, latest}` so the client explicitly refreshes instead of silently assuming continuity.
+- Audience changes: session updates and prompts stay owner/admin scoped; `notification` remains targeted to `userId`; `change_request_updated` is now sent only to the change-request owner and admins (`userIds:[owner], includeAdmins:true`); isolated runtime `acp_exit` goes to its owner and admins; `agent_request` is session-scoped when a session id is present, otherwise admin-only; the startup `ready` broadcast no longer includes the host `workspace` path in multi-user mode.
+- `public/app.js` handles `events_reset` by refreshing state, change-request summary, notifications and the open changes view. Existing EventSource reconnect uses the browser-managed `Last-Event-ID` automatically.
+- Added `tests/test-v02-sse-replay.mjs`: 3/3 (history trimming/replay/reset/filtering and visibility unit cases; HTTP SSE sequence id, targeted notification non-leak to another user, Last-Event-ID replay and replay_unavailable/sequence_reset behavior). Regression: `data/test-optionc-api.mjs` 28/28, `data/test-multiuser-api.mjs` 41/41, `tests/test-v02-webhook-dedup.mjs` 7/7, `tests/test-v02-csrf.mjs` 3/3, `tests/test-v02-mfa-vault-api.mjs` 5/5, `tests/test-v02-acp-manager.mjs` 9/9.
+
+Remaining gaps:
+
+- The event history is in-memory per server process and is lost on restart; a reconnect after restart can receive a reset but missed events are not durably replayed. Multi-instance deployments need a shared event bus/store.
+- `events_reset` triggers a client refresh of state summaries, not a full transcript replay; active chat transcripts rely on the existing `/api/sessions/:id/load` path.
+- Some global events remain intentionally unscoped (`ready` with minimal agent info, default shared runtime `acp_exit`); there is no typed visibility enum on every event payload, only centralized server-side rules. Event history memory is capped by count and bytes but is not persisted or sampled.
+- Browser suites rerun after this slice: `data/test-az-ui.mjs` 38/38, `data/test-optionc-ui.mjs` 50/50 (`badSig=401`, webhook merge and SSE live updates still pass). No penetration/load test for SSE reconnect storms was run.

@@ -21,6 +21,11 @@ import { createCsrfPolicy, isCsrfStrictConfigured } from "./src/security/csrf.mj
 import { createAcpManager } from "./src/runtime/acp-manager.mjs";
 import { createSecretVault } from "./src/auth/secret-vault.mjs";
 import { createDeliveryTracker, deriveDeliveryId } from "./src/gateway/webhook-dedup.mjs";
+import {
+  createEventHistory,
+  formatSseFrame,
+  isSseEventAllowed,
+} from "./src/gateway/sse-events.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -834,12 +839,12 @@ async function applyPreferredModel(sessionId, configOptions, { force = false } =
 // ACP process: jcode speaks JSON-RPC 2.0 (NDJSON) over stdin/stdout.
 // ---------------------------------------------------------------------------
 const sseClients = new Set();
-function broadcast(payload) {
-  const frame = `data: ${JSON.stringify(payload)}\n\n`;
+const sseHistory = createEventHistory({ maxEntries: 500, maxBytes: 4 * 1024 * 1024 });
+function broadcast(payload, options = {}) {
+  const record = sseHistory.add(payload, options);
+  const frame = formatSseFrame(record);
   const sessionId = payload && typeof payload.sessionId === "string" ? payload.sessionId : null;
-  const ownerId = sessionId ? sessionsMeta.find((s) => s.id === sessionId)?.ownerId : null;
-  const targetUserId =
-    payload && payload.userId !== undefined && payload.userId !== null ? String(payload.userId) : null;
+  const sessionOwnerId = sessionId ? sessionsMeta.find((s) => s.id === sessionId)?.ownerId || null : null;
   for (const client of [...sseClients]) {
     let liveUser = client.user;
     if (MULTI_USER && client.user && client.user.id !== "local") {
@@ -854,10 +859,16 @@ function broadcast(payload) {
         continue;
       }
     }
-    if (targetUserId && (liveUser?.id || "local") !== targetUserId) continue;
-    if (MULTI_USER && sessionId) {
-      const isAdmin = !liveUser || liveUser.role === "admin";
-      if (!isAdmin && (!ownerId || ownerId !== liveUser.id)) continue;
+    if (
+      !isSseEventAllowed({
+        user: liveUser,
+        payload,
+        options: record.options,
+        sessionOwnerId,
+        multiUser: MULTI_USER,
+      })
+    ) {
+      continue;
     }
     try {
       if (client.res.writableLength > MAX_SSE_BUFFER_BYTES) {
@@ -870,6 +881,7 @@ function broadcast(payload) {
       sseClients.delete(client);
     }
   }
+  return record.seq;
 }
 
 let childReady = false;
@@ -921,13 +933,20 @@ function handleAcpNotification(runtime, msg) {
     return;
   }
   if (msg.method && msg.id != null) {
-    broadcast({ type: "agent_request", id: msg.id, method: msg.method, params: msg.params });
+    const requestSessionId =
+      msg.params && typeof msg.params === "object" && typeof msg.params.sessionId === "string"
+        ? msg.params.sessionId
+        : null;
+    const payload = { type: "agent_request", id: msg.id, method: msg.method, params: msg.params };
+    if (requestSessionId) payload.sessionId = requestSessionId;
+    broadcast(payload, requestSessionId ? {} : { adminOnly: true });
   }
 }
 
-function handleAcpExit({ isDefault, code, signal, error, runtimeId }) {
+function handleAcpExit({ isDefault, code, signal, error, runtimeId, ownerId, isolated }) {
   if (isDefault) childReady = false;
-  broadcast({ type: "acp_exit", code, signal, error, runtimeId });
+  const options = MULTI_USER && isolated && ownerId ? { userIds: [ownerId], includeAdmins: true } : {};
+  broadcast({ type: "acp_exit", code, signal, error, runtimeId }, options);
 }
 
 function runtimeOptionsForSession(sessionId, extra = {}) {
@@ -957,7 +976,11 @@ async function boot() {
   const runtime = await acpManager.bootDefault();
   acpInfo = runtime.info;
   childReady = true;
-  broadcast({ type: "ready", agentInfo: acpInfo?.agentInfo, workspace: WORKSPACE });
+  broadcast({
+    type: "ready",
+    agentInfo: acpInfo?.agentInfo,
+    workspace: MULTI_USER ? undefined : WORKSPACE,
+  });
 }
 
 function assertSecretVaultPolicy() {
@@ -2845,7 +2868,10 @@ async function handleGithubWebhook(req, res) {
         },
         req,
       );
-      broadcast({ type: "change_request_updated", changeRequestId: cr.id });
+      broadcast(
+        { type: "change_request_updated", changeRequestId: cr.id },
+        { userIds: [cr.userId], includeAdmins: true },
+      );
     }
     return json(res, 200, { ok: true });
   }
@@ -4541,6 +4567,32 @@ async function handleApi(req, res, url) {
         ready: childReady,
       })}\n\n`,
     );
+    const lastEventHeader = req.headers["last-event-id"] ?? url.searchParams.get("lastEventId");
+    if (lastEventHeader !== undefined && String(lastEventHeader).trim()) {
+      const replay = sseHistory.replay({
+        lastEventId: lastEventHeader,
+        isAllowed: (record) => {
+          const sessionId = record.payload && typeof record.payload.sessionId === "string" ? record.payload.sessionId : null;
+          const sessionOwnerId = sessionId
+            ? sessionsMeta.find((s) => s.id === sessionId)?.ownerId || null
+            : null;
+          return isSseEventAllowed({
+            user,
+            payload: record.payload,
+            options: record.options,
+            sessionOwnerId,
+            multiUser: MULTI_USER,
+          });
+        },
+      });
+      if (replay.mode === "reset") {
+        res.write(
+          `data: ${JSON.stringify({ type: "events_reset", reason: replay.reason, latest: replay.latest })}\n\n`,
+        );
+      } else if (replay.mode === "replay") {
+        for (const record of replay.records) res.write(formatSseFrame(record));
+      }
+    }
     const client = { res, user, tokenHash };
     sseClients.add(client);
     const ping = setInterval(() => {
